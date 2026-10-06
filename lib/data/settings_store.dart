@@ -82,6 +82,9 @@ class SettingsStore extends ChangeNotifier {
   GalleryAxis _galleryAxis = GalleryAxis.vertical;
   bool _readerTwoPage = false;
   bool _readerCrop = false;
+
+  /// 리딩모드로 연 단일 파일(그 외 파일)도 히스토리에 기록할지.
+  bool _recordOtherFiles = false;
   PhotoSort _photoSort = PhotoSort.createdNewest;
   Set<String> _galleryAlbumIds = <String>{};
   String _fsMode = ''; // '' | 'saf' | 'direct'
@@ -141,6 +144,7 @@ class SettingsStore extends ChangeNotifier {
   GalleryAxis get galleryAxis => _galleryAxis;
   bool get readerTwoPage => _readerTwoPage;
   bool get readerCrop => _readerCrop;
+  bool get recordOtherFiles => _recordOtherFiles;
   PhotoSort get photoSort => _photoSort;
 
   /// Album ids the gallery loads from. Empty = every photo (the "all" path).
@@ -237,6 +241,7 @@ class SettingsStore extends ChangeNotifier {
         (p.getInt('galleryAxis') ?? 0).clamp(0, GalleryAxis.values.length - 1)];
     s._readerTwoPage = p.getBool('readerTwoPage') ?? false;
     s._readerCrop = p.getBool('readerCrop') ?? false;
+    s._recordOtherFiles = p.getBool('recordOtherFiles') ?? false;
     s._photoSort =
         PhotoSort.values[(p.getInt('photoSort') ?? 0).clamp(0, PhotoSort.values.length - 1)];
     s._galleryAlbumIds = (p.getStringList('galleryAlbumIds') ?? const <String>[]).toSet();
@@ -583,6 +588,13 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setRecordOtherFiles(bool v) {
+    if (_recordOtherFiles == v) return;
+    _recordOtherFiles = v;
+    _persist();
+    notifyListeners();
+  }
+
   void setTabOrder(List<String> order) {
     final List<String> next = normalizeTabOrder(order);
     if (listEquals(next, _tabOrder)) return;
@@ -634,6 +646,7 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('galleryAxis', _galleryAxis.index);
       p.setBool('readerTwoPage', _readerTwoPage);
       p.setBool('readerCrop', _readerCrop);
+      p.setBool('recordOtherFiles', _recordOtherFiles);
       p.setInt('photoSort', _photoSort.index);
       p.setStringList('galleryAlbumIds', _galleryAlbumIds.toList());
       p.setString('fsMode', _fsMode);

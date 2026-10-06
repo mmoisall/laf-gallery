@@ -16,10 +16,13 @@ import 'package:video_player/video_player.dart';
 
 import '../data/archive_cache.dart';
 import '../data/book_document.dart';
+import '../data/cover_cache.dart';
 import '../data/external_open.dart';
+import '../data/history_store.dart';
 import '../data/image_size_probe.dart';
 import '../data/rar_comic_source.dart';
 import '../data/reading_settings.dart';
+import '../data/settings_store.dart';
 import '../data/text_preview.dart';
 import '../widgets/tab_stack.dart';
 
@@ -134,12 +137,16 @@ class ReadingModeScreen extends StatefulWidget {
   /// 시작할 항목의 고유 id(있으면 [start]보다 우선해 이 항목으로 연다).
   final String? startId;
 
+  /// 책을 열 때 시작할 페이지(0-based). null/0이면 처음부터.
+  final int? startPage;
+
   const ReadingModeScreen({
     super.key,
     required this.items,
     this.start = 0,
     required this.title,
     this.startId,
+    this.startPage,
   });
 
   @override
@@ -210,6 +217,12 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   int _videoToken = 0;
   late final PageController _videoController;
 
+  // 히스토리 기록(위치 변경 시 디바운스, dispose 시 즉시 반영)
+  Timer? _historyTimer;
+
+  /// 처음 열린 항목 인덱스([startPage]를 적용할 대상 판단용).
+  int _startItemIndex = 0;
+
   ReadingItem get _current => widget.items[_itemIndex];
 
   /// 지금 화면에 보이는 항목(정보 표시용).
@@ -255,6 +268,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   void initState() {
     super.initState();
     _itemIndex = _resolveStartIndex();
+    _startItemIndex = _itemIndex;
     _contentKey = widget.items.isEmpty
         ? widget.title
         : (_current.key.isNotEmpty ? _current.key : _current.name);
@@ -299,6 +313,9 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       stack.interceptBack = _prevIntercept;
     }
     _labelTimer?.cancel();
+    _historyTimer?.cancel();
+    // 화면을 닫을 때 마지막 위치를 즉시 반영한다.
+    _commitHistory();
     _imageController.dispose();
     _imageScroll.dispose();
     _bookController.dispose();
@@ -382,6 +399,151 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     }
   }
 
+  // ---------------------------------------------------------------- history
+
+  /// 처음 열린 항목이 책일 때 [ReadingModeScreen.startPage]를 적용한다.
+  int _initialBookPage(int pageCount) {
+    if (_itemIndex != _startItemIndex) return 0;
+    final int? sp = widget.startPage;
+    if (sp == null || sp <= 0) return 0;
+    return sp.clamp(0, pageCount <= 0 ? 0 : pageCount - 1);
+  }
+
+  /// [startPage]로 연 책을 그 페이지 자리로 맞춘다(페이지/스크롤 모드).
+  void _jumpToInitialBookPage() {
+    if (_bookPage <= 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (!mounted) return;
+      if (_settings.pages == ReadingPages.off) {
+        _scheduleStartJump();
+      } else if (_bookController.hasClients) {
+        _bookController.jumpToPage(_bookViewIndexForPage(_bookPage));
+      }
+    });
+  }
+
+  /// 위치가 바뀔 때마다 호출. 마지막 변경 후 1.5초 뒤에 기록한다.
+  void _scheduleHistory() {
+    _historyTimer?.cancel();
+    _historyTimer = Timer(const Duration(milliseconds: 1500), _commitHistory);
+  }
+
+  /// 로드 직후처럼 곧바로 남겨야 할 때.
+  void _recordHistoryNow() {
+    _historyTimer?.cancel();
+    _historyTimer = null;
+    _commitHistory();
+  }
+
+  /// 현재 상태를 히스토리에 반영한다(대상이 아니면 조용히 넘어간다).
+  Future<void> _commitHistory() async {
+    try {
+      final HistoryStore store = HistoryStore.instance;
+      // 폴더 세션: 항목이 여럿인 이미지/영상 묶음.
+      if (widget.items.length > 1 && _current.kind != ReadingItemKind.book) {
+        final int pageCount = _imageItems.length + _videoItems.length;
+        if (pageCount == 0) return;
+        store.record(
+          id: _folderHistoryId(),
+          name: widget.title,
+          kind: HistoryKind.folder,
+          pageCount: pageCount,
+          lastPage: _activeIndex + 1,
+          thumb: await _resolvedHistoryPath(_visibleItem),
+        );
+        return;
+      }
+      switch (_current.kind) {
+        case ReadingItemKind.book:
+          final BookDocument? doc = _book;
+          if (doc == null) return;
+          final String path = _bookPath ?? _path;
+          store.record(
+            id: path,
+            name: doc.title,
+            kind: HistoryKind.book,
+            location: _parentOf(path),
+            pageCount: doc.pageCount,
+            lastPage: _bookPage + 1,
+            thumb: await _bookHistoryThumb(path),
+          );
+        case ReadingItemKind.image:
+        case ReadingItemKind.video:
+        case ReadingItemKind.text:
+          if (!SettingsStore.instance.recordOtherFiles) return;
+          final String? path = await _resolvedHistoryPath(_current);
+          if (path == null || path.isEmpty) return;
+          store.record(
+            id: path,
+            name: _current.name,
+            kind: switch (_current.kind) {
+              ReadingItemKind.video => HistoryKind.video,
+              ReadingItemKind.text => HistoryKind.text,
+              _ => HistoryKind.image,
+            },
+            location: _parentOf(path),
+            thumb: _current.kind == ReadingItemKind.image ? path : null,
+          );
+      }
+    } catch (_) {
+      // 기록 실패는 화면 동작을 막지 않는다.
+    }
+  }
+
+  /// 폴더 세션의 기록 id. 항목들이 모두 로컬이면 공통 부모로, 아니면 제목으로.
+  String _folderHistoryId() {
+    final String? dir = _commonLocalParent();
+    return dir == null || dir.isEmpty ? 'folder:${widget.title}' : 'folder:$dir';
+  }
+
+  String? _commonLocalParent() {
+    String? dir;
+    for (final ReadingItem it in widget.items) {
+      if (it.resolvePath != null) return null; // 원격/SAF는 경로를 모른다
+      final String parent = _parentOf(it.path);
+      if (parent.isEmpty) return null;
+      if (dir == null) {
+        dir = parent;
+      } else if (dir != parent) {
+        return null;
+      }
+    }
+    return dir;
+  }
+
+  /// 이미 해석된 경로만 돌려준다(원격/SAF를 새로 내려받지 않는다).
+  Future<String?> _resolvedHistoryPath(ReadingItem item) async {
+    if (item.resolvePath == null) return item.path;
+    final Future<String?>? cached = _pathCache[item];
+    if (cached != null) return cached;
+    if (identical(item, _current)) return _resolvedPath;
+    return null;
+  }
+
+  /// 책 커버 캐시에서 첫 장 썸네일 경로를 얻는다(실패하면 null).
+  Future<String?> _bookHistoryThumb(String path) async {
+    if (path.isEmpty) return null;
+    try {
+      final File f = File(path);
+      if (!f.existsSync()) return null;
+      final FileStat st = f.statSync();
+      return await CoverCache.instance.coverFor(
+        path,
+        mtimeMs: st.modified.millisecondsSinceEpoch,
+        sizeBytes: st.size,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static String _parentOf(String path) {
+    final String p = path.replaceAll('\\', '/');
+    final int i = p.lastIndexOf('/');
+    if (i <= 0) return '';
+    return p.substring(0, i);
+  }
+
   /// 항목별 경로(지연 경로는 한 번만 해석해 캐시).
   Future<String?> _pathFor(ReadingItem item) =>
       _pathCache.putIfAbsent(item, () => item.resolvedPath());
@@ -402,6 +564,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       }
     }
     setState(() => _imageError = null);
+    _recordHistoryNow();
   }
 
   Future<void> _openBook() async {
@@ -411,7 +574,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       _bookNeedsPassword = false;
     });
     _bookPageCache.clear();
-    BookDocument? doc;
+    late BookDocument doc;
     try {
       doc = await openBookDocument(_path);
     } on PasswordRequiredException catch (e) {
@@ -439,9 +602,11 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       _book = doc;
       _bookPath = _path;
       _bookLoading = false;
-      _bookPage = 0;
+      _bookPage = _initialBookPage(doc.pageCount);
     });
     await old?.dispose();
+    _jumpToInitialBookPage();
+    _recordHistoryNow();
   }
 
   Future<void> _promptBookPassword() async {
@@ -490,10 +655,13 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       final BookDocument? old = _book;
       setState(() {
         _book = doc;
+        _bookPath = _path;
         _bookLoading = false;
-        _bookPage = 0;
+        _bookPage = _initialBookPage(doc.pageCount);
       });
       await old?.dispose();
+      _jumpToInitialBookPage();
+      _recordHistoryNow();
     } on PasswordRequiredException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -529,6 +697,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       _textLoading = false;
       _textError = false;
     });
+    _recordHistoryNow();
   }
 
   Future<void> _loadVideo() async {
@@ -575,6 +744,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         _videoError = false;
       });
       await old?.dispose();
+      _recordHistoryNow();
     } catch (_) {
       await controller.dispose();
       if (!mounted || token != _videoToken) return;
@@ -1094,7 +1264,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     );
     _anchorIndex = idx;
     _anchorOffset = start;
-    if (idx != _imageIndex) setState(() => _imageIndex = idx);
+    if (idx != _imageIndex) {
+      setState(() => _imageIndex = idx);
+      _scheduleHistory();
+    }
   }
 
   void _onBookScroll() {
@@ -1112,7 +1285,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     );
     _anchorIndex = idx;
     _anchorOffset = start;
-    if (idx != _bookPage) setState(() => _bookPage = idx);
+    if (idx != _bookPage) {
+      setState(() => _bookPage = idx);
+      _scheduleHistory();
+    }
     // 다음 페이지들을 미리 받아 두어 스크롤이 걸리지 않게 한다(상한 있음).
     if (_settings.pages == ReadingPages.off) {
       for (int i = idx; i <= idx + 2 && i < count; i++) {
@@ -1419,7 +1595,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         controller: _imageController,
         scrollDirection: vertical ? Axis.vertical : Axis.horizontal,
         itemCount: _imageItems.length,
-        onPageChanged: (int i) => setState(() => _imageIndex = i),
+        onPageChanged: (int i) {
+          setState(() => _imageIndex = i);
+          _scheduleHistory();
+        },
         itemBuilder: (BuildContext c, int i) => _pagedItem(
           vp: vp,
           aspect: _aspectForImage(_imageItems[i]),
@@ -2019,8 +2198,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         controller: _bookController,
         scrollDirection: axis,
         itemCount: spreads.length,
-        onPageChanged: (int i) =>
-            setState(() => _bookPage = spreads[i].left ?? 0),
+        onPageChanged: (int i) {
+          setState(() => _bookPage = spreads[i].left ?? 0);
+          _scheduleHistory();
+        },
         itemBuilder: (BuildContext c, int i) => _spread(spreads[i]),
       );
     }
@@ -2029,7 +2210,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       controller: _bookController,
       scrollDirection: axis,
       itemCount: doc.pageCount,
-      onPageChanged: (int i) => setState(() => _bookPage = i),
+      onPageChanged: (int i) {
+        setState(() => _bookPage = i);
+        _scheduleHistory();
+      },
       itemBuilder: (BuildContext c, int i) => Padding(
         padding: EdgeInsets.all(_settings.gap / 2),
         child: _pagedItem(
@@ -2131,6 +2315,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         if (i == _videoIndex) return;
         _videoIndex = i;
         _startVideo(i);
+        _scheduleHistory();
       },
       itemBuilder: (BuildContext c, int i) => i == _videoIndex
           ? _buildVideoView()

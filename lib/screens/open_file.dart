@@ -4,6 +4,7 @@ import '../data/archive_utils.dart';
 import '../data/external_open.dart';
 import '../data/file_kinds.dart';
 import '../data/history_store.dart';
+import '../data/settings_store.dart';
 import '../widgets/tab_stack.dart';
 import 'reading_mode_screen.dart';
 
@@ -14,16 +15,21 @@ import 'reading_mode_screen.dart';
 /// - 그 밖의 파일 → 연결프로그램
 Future<void> openLocalFile(BuildContext context, String path) async {
   final String name = baseName(path);
-  HistoryStore.instance.record(
-    id: path,
-    name: name,
-    isFolder: false,
-    location: path.length > name.length
-        ? path.substring(0, path.length - name.length)
-        : '',
-  );
-
   final FileKind kind = fileKindOf(name);
+  final HistoryKind hk = historyKindOf(kind);
+  // 책은 항상 기록한다. 그 밖의 단일 파일은 '그 외 파일도 기록' 설정을 따른다.
+  if (hk == HistoryKind.book || SettingsStore.instance.recordOtherFiles) {
+    HistoryStore.instance.record(
+      id: path,
+      name: name,
+      kind: hk,
+      location: path.length > name.length
+          ? path.substring(0, path.length - name.length)
+          : '',
+      thumb: hk == HistoryKind.image ? path : null,
+    );
+  }
+
   switch (kind) {
     case FileKind.image:
       _openReadingMode(context, ReadingItem.image(name, path), name);

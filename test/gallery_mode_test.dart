@@ -204,7 +204,7 @@ void main() {
     expect(find.text('a.png'), findsOneWidget);
   });
 
-  testWidgets('스크롤로 상단 바가 숨겨도 경로(브레드크럼)는 남는다',
+  testWidgets('스크롤로 상단 바가 숨으면 경로(브레드크럼)도 함께 사라진다',
       (WidgetTester tester) async {
     final ScrollChromeController chrome = ScrollChromeController();
     await _boot(
@@ -216,16 +216,20 @@ void main() {
     final Finder crumb = find.byKey(const Key('gm_breadcrumb'));
     expect(crumb, findsOneWidget);
     final double y0 = tester.getTopLeft(crumb).dy;
+    expect(y0, greaterThanOrEqualTo(0));
 
-    // 아래로 스크롤하면 상단 바가 숨는다.
+    // 아래로 스크롤하면 제목 줄과 함께 경로 줄도 위로 사라진다.
     chrome.applyScroll(120, userDriven: true, atTop: false);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(chrome.visible, isFalse);
+    expect(tester.getTopLeft(crumb).dy, lessThan(0));
 
-    // 제목 줄은 위로 사라지지만 경로 줄은 화면에 그대로 남는다.
+    // 위로 되돌리면 다시 나온다.
+    chrome.applyScroll(-120, userDriven: true, atTop: true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
     expect(tester.getTopLeft(crumb).dy, closeTo(y0, 1));
-    expect(tester.getRect(crumb).top, greaterThanOrEqualTo(0));
   });
 
   testWidgets('보기 방식 메뉴 아이콘이 배치와 맞는다', (WidgetTester tester) async {

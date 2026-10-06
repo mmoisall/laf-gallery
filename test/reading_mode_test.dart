@@ -3,9 +3,12 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/reading_settings.dart';
+import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/reading_mode_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -40,6 +43,8 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     ReadingSettingsStore.tabletProbeOverride = () => false;
     await ReadingSettingsStore.init();
+    await SettingsStore.init();
+    await HistoryStore.init();
     dir = Directory.systemTemp.createTempSync('laf_rm');
     img1 = '${dir.path}${Platform.pathSeparator}a.png';
     img2 = '${dir.path}${Platform.pathSeparator}b.png';
@@ -600,5 +605,99 @@ void main() {
     );
     await tester.pump();
     expect(state.showChrome, isTrue);
+  });
+
+  // -------------------------------------------------------- 히스토리 기록
+
+  /// 4장짜리 cbz를 만들어 경로를 돌려준다.
+  Future<String> writeBook(WidgetTester tester, {int pages = 4}) async {
+    final Archive archive = Archive();
+    for (int i = 1; i <= pages; i++) {
+      archive.addFile(
+        ArchiveFile.bytes('p$i.png', Uint8List.fromList(<int>[1, 2, 3, 4])),
+      );
+    }
+    final String path = '${dir.path}${Platform.pathSeparator}test.cbz';
+    File(path).writeAsBytesSync(ZipEncoder().encode(archive));
+    return path;
+  }
+
+  testWidgets('폴더 세션(여러 이미지)을 열면 기록이 남는다',
+      (WidgetTester tester) async {
+    await writeImages(tester);
+    await pumpScreen(
+      tester,
+      <ReadingItem>[
+        ReadingItem.image('a', img1),
+        ReadingItem.image('b', img2),
+      ],
+      title: '내 폴더',
+    );
+    await tester.pump();
+
+    final HistoryEntry e = HistoryStore.instance.entries.single;
+    expect(e.kind, HistoryKind.folder);
+    expect(e.name, '내 폴더');
+    expect(e.pageCount, 2);
+    expect(e.lastPage, 1);
+    expect(e.id, startsWith('folder:'));
+  });
+
+  testWidgets('그 외 파일 기록이 꺼져 있으면 단일 파일은 기록하지 않는다',
+      (WidgetTester tester) async {
+    await writeImages(tester);
+    await pumpScreen(tester, <ReadingItem>[ReadingItem.image('a', img1)]);
+    await tester.pump();
+    expect(HistoryStore.instance.entries, isEmpty);
+  });
+
+  testWidgets('그 외 파일 기록을 켜면 단일 파일도 기록한다',
+      (WidgetTester tester) async {
+    SettingsStore.instance.setRecordOtherFiles(true);
+    await writeImages(tester);
+    await pumpScreen(tester, <ReadingItem>[ReadingItem.image('a', img1)]);
+    await tester.pump();
+
+    final HistoryEntry e = HistoryStore.instance.entries.single;
+    expect(e.kind, HistoryKind.image);
+    expect(e.id, img1);
+    expect(e.name, 'a');
+  });
+
+  testWidgets('책을 열면 pageCount/lastPage가 기록된다', (WidgetTester tester) async {
+    final String cbz = await writeBook(tester);
+    await pumpScreen(tester, <ReadingItem>[ReadingItem.book('test.cbz', cbz)]);
+    await settleAsync(tester);
+
+    final HistoryEntry e = HistoryStore.instance.entries.single;
+    expect(e.kind, HistoryKind.book);
+    expect(e.id, cbz);
+    expect(e.pageCount, 4);
+    expect(e.lastPage, 1);
+  });
+
+  testWidgets('startPage로 책을 열면 그 페이지부터 시작한다',
+      (WidgetTester tester) async {
+    await ReadingSettingsStore.instance.saveGlobal(
+      const ReadingSettings(pages: ReadingPages.one),
+    );
+    final String cbz = await writeBook(tester);
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReadingModeScreen(
+          items: <ReadingItem>[ReadingItem.book('test.cbz', cbz)],
+          title: 'test.cbz',
+          startPage: 2,
+        ),
+      ),
+    );
+    await settleAsync(tester);
+
+    final ReadingModeScreenState state =
+        tester.state<ReadingModeScreenState>(find.byType(ReadingModeScreen));
+    expect(state.bookPage, 2);
   });
 }

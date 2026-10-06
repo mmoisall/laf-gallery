@@ -646,39 +646,36 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
       preferredSize: Size.fromHeight(height + strip),
       child: Padding(
         padding: EdgeInsets.only(top: strip),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            // 제목 줄만 스크롤할 때 위로 숨는다.
-            ClipRect(
-              child: ListenableBuilder(
-                listenable: _chrome,
-                builder: (BuildContext context, Widget? child) => AnimatedSlide(
-                  offset: _chrome.visible
-                      ? Offset.zero
-                      : const Offset(0, -1),
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOut,
-                  child: child,
-                ),
-                child: bar,
-              ),
+        // 제목 줄과 경로 줄이 함께 스크롤에 따라 숨는다(본문은 앱바 뒤로 이어짐).
+        child: ClipRect(
+          child: ListenableBuilder(
+            listenable: _chrome,
+            builder: (BuildContext context, Widget? child) => AnimatedSlide(
+              offset: _chrome.visible ? Offset.zero : const Offset(0, -1),
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              child: child,
             ),
-            // 경로(브레드크럼)는 스크롤해도 사라지지 않는다.
-            Material(
-              key: const Key('alb_breadcrumb'),
-              color: Theme.of(context).colorScheme.surface,
-              child: SizedBox(
-                height: 36,
-                child: _Breadcrumb(
-                  crumbs: _nav,
-                  index: _navIndex,
-                  onGoTo: _goTo,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                bar,
+                Material(
+                  key: const Key('alb_breadcrumb'),
+                  color: Theme.of(context).colorScheme.surface,
+                  child: SizedBox(
+                    height: 36,
+                    child: _Breadcrumb(
+                      crumbs: _nav,
+                      index: _navIndex,
+                      onGoTo: _goTo,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

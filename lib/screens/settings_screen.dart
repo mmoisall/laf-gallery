@@ -492,6 +492,15 @@ class SettingsScreen extends StatelessWidget {
               onChanged: s.setReaderCrop,
             ),
             const Divider(),
+            const _SectionHeader('히스토리'),
+            SwitchListTile(
+              secondary: const Icon(Icons.history),
+              title: const Text('그 외 파일도 기록'),
+              subtitle: const Text('리딩모드로 연 단일 이미지·영상·텍스트도 기록에 남깁니다'),
+              value: s.recordOtherFiles,
+              onChanged: s.setRecordOtherFiles,
+            ),
+            const Divider(),
             const _SectionHeader('탐색기(갤러리모드)'),
             ListTile(
               leading: const Icon(Icons.folder_open_outlined),

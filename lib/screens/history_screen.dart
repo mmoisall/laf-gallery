@@ -1,13 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../data/history_store.dart';
-import '../data/settings_store.dart';
-import '../widgets/entry_view.dart';
+import '../widgets.dart' show ScrollChromeController;
 import '../widgets/shell_insets.dart';
+import '../widgets/tab_stack.dart';
+import 'gallery_mode_screen.dart';
 import 'open_file.dart';
+import 'reading_mode_screen.dart';
 
-/// 최근 열람한 파일/폴더와 읽기 진행도를 보여준다.
-/// 그리드/스태거드/자세히/간결 보기와 핀치 줌을 지원한다.
+/// 최근 열람 기록과 보던 위치를 보여주고 이어보기를 제공한다.
 class HistoryScreen extends StatelessWidget {
   const HistoryScreen({super.key});
 
@@ -40,54 +43,224 @@ class HistoryScreen extends StatelessWidget {
         listenable: HistoryStore.instance,
         builder: (BuildContext context, _) {
           final List<HistoryEntry> entries = HistoryStore.instance.entries;
-          return EntryView(
-            mode: SettingsStore.instance.entryViewMode,
-            columns: SettingsStore.instance.entryColumns,
-            onZoomIn: SettingsStore.instance.zoomInEntries,
-            onZoomOut: SettingsStore.instance.zoomOutEntries,
-            empty: const Center(child: Text('아직 열람 기록이 없습니다')),
-            items: <EntryItem>[
-              for (final HistoryEntry e in entries)
-                EntryItem(
-                  id: e.id,
-                  title: e.name,
-                  subtitle: _subtitle(e),
-                  group: e.location.isEmpty ? null : ancestorLabel(e.location),
-                  thumb: Icon(
-                    e.isFolder
-                        ? Icons.folder_outlined
-                        : Icons.insert_drive_file_outlined,
-                    size: 40,
-                  ),
-                  trailing: IconButton(
-                    tooltip: '기록에서 제거',
-                    icon: const Icon(Icons.close, size: 20),
-                    onPressed: () => HistoryStore.instance.remove(e.id),
-                  ),
-                  onTap: () {
-                    if (e.isFolder) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('폴더: ${e.location}')),
-                      );
-                      return;
-                    }
-                    openLocalFile(context, e.id);
-                  },
-                ),
-            ],
+          if (entries.isEmpty) {
+            return const Center(child: Text('아직 열람 기록이 없습니다'));
+          }
+          return ListView.separated(
+            padding: EdgeInsets.only(top: strip + 4, bottom: 24),
+            itemCount: entries.length,
+            separatorBuilder: (BuildContext _, int _) =>
+                const Divider(height: 1),
+            itemBuilder: (BuildContext context, int i) {
+              final HistoryEntry e = entries[i];
+              return _HistoryTile(
+                entry: e,
+                onOpen: () => _resume(context, e),
+                onDelete: () => HistoryStore.instance.remove(e.id),
+              );
+            },
           );
         },
       ),
     );
   }
 
-  String? _subtitle(HistoryEntry e) {
-    final String progress =
-        e.progress > 0 ? '${(e.progress * 100).floor()}%' : '';
-    final String where = e.location;
-    if (progress.isEmpty && where.isEmpty) return null;
-    if (progress.isEmpty) return where;
-    if (where.isEmpty) return progress;
-    return '$progress · $where';
+  /// 기록을 눌렀을 때 그 위치로 이어서 연다.
+  static void _resume(BuildContext context, HistoryEntry e) {
+    switch (e.kind) {
+      case HistoryKind.book:
+        _push(
+          context,
+          ReadingModeScreen(
+            items: <ReadingItem>[ReadingItem.book(e.name, e.id)],
+            start: 0,
+            startPage: e.lastPage > 0 ? e.lastPage - 1 : 0,
+            title: e.name,
+          ),
+        );
+      case HistoryKind.folder:
+        const String prefix = 'folder:';
+        if (!e.id.startsWith(prefix)) {
+          _toast(context, '폴더 위치를 알 수 없습니다');
+          return;
+        }
+        final String path = e.id.substring(prefix.length);
+        if (path.isEmpty || (!path.contains('/') && !path.contains('\\'))) {
+          _toast(context, '폴더 위치를 알 수 없습니다');
+          return;
+        }
+        _push(
+          context,
+          GalleryModeScreen(
+            chrome: ScrollChromeController(),
+            startPath: path,
+          ),
+        );
+      case HistoryKind.image:
+      case HistoryKind.video:
+      case HistoryKind.text:
+      case HistoryKind.other:
+        openLocalFile(context, e.id);
+    }
   }
+
+  static void _push(BuildContext context, Widget screen) {
+    final TabStack? stack = TabStackScope.maybeOf(context);
+    if (stack != null) {
+      stack.push(screen);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => screen),
+    );
+  }
+
+  static void _toast(BuildContext context, String message) {
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+}
+
+/// 기록 한 건(썸네일 + 이름 + 종류/진행도 + 보던 위치).
+class _HistoryTile extends StatelessWidget {
+  final HistoryEntry entry;
+  final VoidCallback onOpen;
+  final VoidCallback onDelete;
+
+  const _HistoryTile({
+    required this.entry,
+    required this.onOpen,
+    required this.onDelete,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool hasFraction = entry.pageCount > 0;
+    final String fraction =
+        '${entry.lastPage} / ${entry.pageCount} · ${(entry.progress * 100).round()}%';
+    return InkWell(
+      onTap: onOpen,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          ListTile(
+            leading: _Thumb(entry: entry),
+            title: Text(
+              entry.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            subtitle: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const SizedBox(height: 2),
+                Text(
+                  hasFraction
+                      ? '${_kindLabel(entry.kind)} · $fraction'
+                      : _kindLabel(entry.kind),
+                  style: TextStyle(color: scheme.onSurfaceVariant),
+                ),
+                if (entry.lastPage > 0)
+                  Text(
+                    '${entry.lastPage}페이지에서 계속',
+                    style: TextStyle(color: scheme.primary, fontSize: 12),
+                  ),
+                Text(
+                  _relativeTime(entry.viewedAt),
+                  style: TextStyle(
+                    color: scheme.onSurfaceVariant,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+            trailing: IconButton(
+              tooltip: '기록에서 제거',
+              icon: const Icon(Icons.close, size: 20),
+              onPressed: onDelete,
+            ),
+          ),
+          if (hasFraction)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: entry.progress,
+                  minHeight: 4,
+                  backgroundColor: scheme.surfaceContainerHighest,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 썸네일 파일이 있으면 사진으로, 없으면 종류 아이콘으로 보여준다.
+class _Thumb extends StatelessWidget {
+  final HistoryEntry entry;
+
+  const _Thumb({required this.entry});
+
+  @override
+  Widget build(BuildContext context) {
+    final String? thumb = entry.thumb;
+    final Widget child = thumb != null &&
+            thumb.isNotEmpty &&
+            File(thumb).existsSync()
+        ? Image.file(
+            File(thumb),
+            fit: BoxFit.cover,
+            errorBuilder: (BuildContext _, Object _, StackTrace? _) =>
+                _icon(context),
+          )
+        : _icon(context);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(6),
+      child: SizedBox(width: 48, height: 48, child: child),
+    );
+  }
+
+  Widget _icon(BuildContext context) => Center(
+        child: Icon(
+          _kindIcon(entry.kind),
+          size: 28,
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      );
+}
+
+String _kindLabel(HistoryKind kind) => switch (kind) {
+      HistoryKind.folder => '폴더',
+      HistoryKind.book => '책',
+      HistoryKind.image => '이미지',
+      HistoryKind.video => '동영상',
+      HistoryKind.text => '텍스트',
+      HistoryKind.other => '기타',
+    };
+
+IconData _kindIcon(HistoryKind kind) => switch (kind) {
+      HistoryKind.folder => Icons.folder_outlined,
+      HistoryKind.book => Icons.menu_book_outlined,
+      HistoryKind.image => Icons.image_outlined,
+      HistoryKind.video => Icons.movie_outlined,
+      HistoryKind.text => Icons.description_outlined,
+      HistoryKind.other => Icons.insert_drive_file_outlined,
+    };
+
+/// 본 시각을 간단히 표기한다(방금/오늘/어제/M월 D일).
+String _relativeTime(DateTime t) {
+  final DateTime now = DateTime.now();
+  final DateTime today = DateTime(now.year, now.month, now.day);
+  final DateTime day = DateTime(t.year, t.month, t.day);
+  final int diff = today.difference(day).inDays;
+  if (diff <= 0) {
+    if (now.difference(t).inMinutes < 1) return '방금';
+    return '오늘';
+  }
+  if (diff == 1) return '어제';
+  return '${t.month}월 ${t.day}일';
 }

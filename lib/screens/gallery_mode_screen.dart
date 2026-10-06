@@ -797,41 +797,39 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       preferredSize: Size.fromHeight(height + strip),
       child: Padding(
         padding: EdgeInsets.only(top: strip),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            // 제목 줄만 스크롤할 때 위로 숨는다. 본문은 앱바 뒤로 이어지므로
-            // (extendBodyBehindAppBar) 숨어도 빈 띠가 남지 않는다.
-            ClipRect(
-              child: ListenableBuilder(
-                listenable: widget.chrome,
-                builder: (BuildContext context, Widget? child) => AnimatedSlide(
-                  offset: widget.chrome.visible
-                      ? Offset.zero
-                      : const Offset(0, -1),
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOut,
-                  child: child,
-                ),
-                child: bar,
-              ),
+        // 제목 줄과 경로 줄이 함께 스크롤에 따라 숨는다. 본문은 앱바 뒤로
+        // 이어지므로(extendBodyBehindAppBar) 숨어도 빈 띠가 남지 않는다.
+        child: ClipRect(
+          child: ListenableBuilder(
+            listenable: widget.chrome,
+            builder: (BuildContext context, Widget? child) => AnimatedSlide(
+              offset:
+                  widget.chrome.visible ? Offset.zero : const Offset(0, -1),
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              child: child,
             ),
-            // 경로(브레드크럼)는 스크롤해도 사라지지 않는다.
-            if (showCrumb)
-              Material(
-                key: const Key('gm_breadcrumb'),
-                color: Theme.of(context).colorScheme.surface,
-                child: SizedBox(
-                  height: 36,
-                  child: _Breadcrumb(
-                    stack: _navStack,
-                    index: _navIndex,
-                    onGoTo: _goTo,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                bar,
+                if (showCrumb)
+                  Material(
+                    key: const Key('gm_breadcrumb'),
+                    color: Theme.of(context).colorScheme.surface,
+                    child: SizedBox(
+                      height: 36,
+                      child: _Breadcrumb(
+                        stack: _navStack,
+                        index: _navIndex,
+                        onGoTo: _goTo,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-          ],
+              ],
+            ),
+          ),
         ),
       ),
     );
