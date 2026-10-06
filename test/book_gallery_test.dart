@@ -1,0 +1,168 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/book_document.dart';
+import 'package:laf_gallery/data/reading_settings.dart';
+import 'package:laf_gallery/screens/book_gallery_screen.dart';
+import 'package:laf_gallery/screens/reading_mode_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// 1x1 투명 PNG (페이지 픽스처).
+final Uint8List _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+);
+
+/// 이름 있는 항목들을 담은 zip 바이트.
+Uint8List _buildZip(Map<String, List<int>> files) {
+  final Archive archive = Archive();
+  files.forEach((String name, List<int> data) {
+    archive.addFile(ArchiveFile.bytes(name, data));
+  });
+  return Uint8List.fromList(ZipEncoder().encode(archive));
+}
+
+/// 화면이 넉넉히 보이도록 큰 표면에 위젯을 올린다.
+Future<void> _pump(WidgetTester tester, Widget child) async {
+  tester.view.physicalSize = const Size(1000, 2000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(home: child));
+}
+
+/// 실제 파일 IO(FutureBuilder)가 끝날 때까지 프레임을 돌린다.
+Future<void> _settleIO(WidgetTester tester) async {
+  for (int i = 0; i < 25; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pump();
+    if (find.byType(CircularProgressIndicator).evaluate().isEmpty) return;
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory dir;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    ReadingSettingsStore.tabletProbeOverride = () => false;
+    await ReadingSettingsStore.init();
+    dir = Directory.systemTemp.createTempSync('laf_book_gallery');
+  });
+
+  tearDown(() {
+    ReadingSettingsStore.tabletProbeOverride = null;
+    try {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    } catch (_) {
+      // Windows에서 열린 핸들이 남아 있으면 삭제가 실패할 수 있다.
+    }
+  });
+
+  String p(String name) => '${dir.path}${Platform.pathSeparator}$name';
+
+  File writeZip(String name, int pages) {
+    final Map<String, List<int>> files = <String, List<int>>{};
+    for (int i = 0; i < pages; i++) {
+      files['p${i + 1}.png'] = _png;
+    }
+    final File file = File(p(name));
+    file.writeAsBytesSync(_buildZip(files));
+    return file;
+  }
+
+  testWidgets('페이지 타일 3개와 앱바(이름/페이지 수)가 보인다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+
+    await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    expect(find.byType(BookGalleryScreen), findsOneWidget);
+    expect(find.text('book.cbz'), findsOneWidget);
+    expect(find.text('3페이지'), findsOneWidget);
+
+    expect(find.byKey(const ValueKey<String>('book_page_0')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('book_page_1')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('book_page_2')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('book_page_3')), findsNothing);
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('타일을 탭하면 리딩모드가 그 페이지부터 열린다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+
+    await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+    expect(find.byType(ReadingModeScreen), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey<String>('book_page_1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final ReadingModeScreen reading =
+        tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
+    expect(reading.start, 1);
+    expect(reading.items, hasLength(1));
+    expect(reading.items.first.kind, ReadingItemKind.book);
+    expect(reading.items.first.path, book.path);
+    expect(reading.items.first.name, 'book.cbz');
+    expect(reading.title, 'book.cbz');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('열 수 없는 책 -> 한국어 오류 + 다시 시도, 무예외', (WidgetTester tester) async {
+    await _pump(
+      tester,
+      BookGalleryScreen(path: p('nope.cbz'), name: 'nope.cbz'),
+    );
+    await _settleIO(tester);
+
+    expect(find.text('책을 열 수 없습니다'), findsOneWidget);
+    expect(find.text('nope.cbz'), findsWidgets); // 앱바 제목 + 본문
+    expect(find.text('다시 시도'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dispose하면 문서가 닫히고 중복 dispose도 무예외', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 1);
+
+    await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    final BookGalleryScreenState state =
+        tester.state<BookGalleryScreenState>(find.byType(BookGalleryScreen));
+    final BookDocument doc = state.document!;
+    expect(state.document, isNotNull);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(state.document, isNull);
+
+    // 화면 dispose가 실제로 문서를 닫았는지 확인한다. Windows에서는 열린
+    // 파일 핸들이 남아 있으면 삭제가 실패하므로, 삭제 가능 여부가 곧 닫힘 증거다.
+    bool released = false;
+    await tester.runAsync(() async {
+      for (int i = 0; i < 20 && !released; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        try {
+          book.deleteSync();
+          released = true;
+        } catch (_) {
+          // 아직 잠겨 있음: 조금 더 기다린다.
+        }
+      }
+    });
+    expect(released, isTrue, reason: 'dispose가 문서를 닫지 않아 파일이 잠겨 있음');
+
+    // 중복 dispose도 예외가 나지 않아야 한다.
+    await tester.runAsync(() => doc.dispose());
+    await tester.runAsync(() => doc.dispose());
+    expect(tester.takeException(), isNull);
+  });
+}

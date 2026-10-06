@@ -1,0 +1,982 @@
+import 'package:flutter/material.dart';
+
+import '../data/settings_store.dart';
+import '../widgets.dart';
+import 'label_contrast_scope.dart';
+
+/// 경로에서 바로 위 조상 폴더 이름을 뽑는다(예: '/a/b/c.jpg' → 'b').
+///
+/// 조상이 없으면 빈 문자열. 구분자는 `/`와 `\` 모두 허용한다.
+String ancestorLabel(String path) {
+  final List<String> parts = path
+      .replaceAll('\\', '/')
+      .split('/')
+      .where((String p) => p.isNotEmpty)
+      .toList(growable: false);
+  if (parts.length < 2) return '';
+  return parts[parts.length - 2];
+}
+
+/// 목록에 표시할 항목.
+class EntryItem {
+  final String id;
+  final String title;
+  final String? subtitle;
+
+  /// 그리드 타일 안에 넣을 썸네일/아이콘(옵션).
+  final Widget? thumb;
+
+  /// 스태거드 배치용 세로/가로 비(기본 1).
+  final double aspect;
+
+  /// 같은 값끼리 그룹 헤더로 묶인다(예: 조상 폴더 이름). null이면 그룹 없음.
+  final String? group;
+
+  /// 자세히 목록에서 [subtitle] 아래에 작게 붙는 줄(예: 수정/생성 시각).
+  final String? detail;
+  final bool selected;
+
+  /// 타일 위에 이름/날짜 라벨을 그릴지(줌이 깊으면 끈다).
+  final bool showLabel;
+
+  /// 라벨 배경 밝기를 재는 데 쓸 파일 경로(없으면 반전 판단을 건너뛴다).
+  final String? thumbPath;
+
+  /// 자세히/간결 목록에서 행 오른쪽에 붙는 위젯(예: 메뉴 버튼).
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
+
+  const EntryItem({
+    required this.id,
+    required this.title,
+    this.subtitle,
+    this.thumb,
+    this.aspect = 1,
+    this.group,
+    this.detail,
+    this.selected = false,
+    this.showLabel = true,
+    this.thumbPath,
+    this.trailing,
+    this.onTap,
+    this.onLongPress,
+  });
+}
+
+const double _kGap = 3;
+const EdgeInsets _kGridPadding = EdgeInsets.all(3);
+
+/// 격자 기본 여백에 바가 덮는 만큼([scrollPadding])을 더한다.
+EdgeInsets _gridPad(EdgeInsets extra) => EdgeInsets.fromLTRB(
+      extra.left + _kGridPadding.left,
+      extra.top + _kGridPadding.top,
+      extra.right + _kGridPadding.right,
+      extra.bottom + _kGridPadding.bottom,
+    );
+
+/// 보기 모드에 따라 목록을 그리는 공용 위젯.
+class EntryView extends StatelessWidget {
+  final List<EntryItem> items;
+  final EntryViewMode mode;
+  final int columns; // 2..8
+
+  final Widget? empty;
+
+  /// 타일(그리드/스태거드) 안에 그릴 썸네일. extent는 타일 한 변(논리 px).
+  final Widget Function(EntryItem item, double extent)? thumbBuilder;
+
+  final VoidCallback? onZoomOut;
+  final VoidCallback? onZoomIn;
+
+  /// 부모 스크롤 안에 넣을 때 true로 둔다(자체 스크롤 비활성).
+  final bool shrinkWrap;
+
+  /// 타일 모서리 라운딩(0이면 각진 모양).
+  final double tileRadius;
+
+  /// 타일이 밝으면 라벨 글자색을 뒤집을지(옵션).
+  final bool invertLabelOnBright;
+
+  /// 스크롤 내용 안쪽 여백(위/아래 바가 덮는 만큼).
+  ///
+  /// 레이아웃이 아니라 스크롤 내용의 여백이라, 바가 숨겨져도 스크롤 위치나
+  /// 내용 위치가 밀리지 않는다(스크롤과 함께 사라진다).
+  final EdgeInsets scrollPadding;
+
+  /// 목록 스크롤 방향(사진 갤러리와 같은 설정을 쓴다).
+  final Axis axis;
+
+  /// 엇갈림 배치 방식.
+  final StaggerKind staggerKind;
+
+  const EntryView({
+    super.key,
+    required this.items,
+    required this.mode,
+    this.columns = 4,
+    this.empty,
+    this.thumbBuilder,
+    this.onZoomOut,
+    this.onZoomIn,
+    this.shrinkWrap = false,
+    this.tileRadius = 6,
+    this.invertLabelOnBright = false,
+    this.scrollPadding = EdgeInsets.zero,
+    this.axis = Axis.vertical,
+    this.staggerKind = StaggerKind.vertical,
+  });
+
+  int get _cols => columns < 2 ? 2 : (columns > 8 ? 8 : columns);
+
+  @override
+  Widget build(BuildContext context) {
+    if (items.isEmpty) {
+      return _maybePinch(
+        empty ?? const Center(child: Text('항목이 없습니다')),
+      );
+    }
+    final Widget body = switch (mode) {
+      EntryViewMode.grid => _buildGrid(context),
+      EntryViewMode.staggered => _buildStaggered(context),
+      EntryViewMode.detail => _buildDetail(context),
+      EntryViewMode.compact => _buildCompact(context),
+    };
+    return _maybePinch(body);
+  }
+
+  Widget _maybePinch(Widget child) {
+    if (onZoomIn == null && onZoomOut == null) return child;
+    return _PinchZoom(
+      onZoomIn: onZoomIn,
+      onZoomOut: onZoomOut,
+      child: child,
+    );
+  }
+
+  // --- grid ---------------------------------------------------------------
+
+  Widget _buildGrid(BuildContext context) {
+    final List<_GroupRun> runs = _groupRuns(items);
+    final bool grouped = runs.any((_GroupRun r) => r.label != null);
+    if (!grouped) {
+      return CustomScrollView(
+        scrollDirection: axis,
+        shrinkWrap: shrinkWrap,
+        physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+        slivers: <Widget>[
+          SliverPadding(
+            padding: _gridPad(scrollPadding),
+            sliver: SliverGrid.builder(
+              gridDelegate: _gridDelegate(_cols),
+              itemCount: items.length,
+              itemBuilder: (BuildContext c, int i) =>
+                  _tile(context, items[i], _approxExtent(c)),
+            ),
+          ),
+        ],
+      );
+    }
+    return CustomScrollView(
+      scrollDirection: axis,
+      shrinkWrap: shrinkWrap,
+      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      slivers: <Widget>[
+        if (scrollPadding.top > 0)
+          SliverToBoxAdapter(
+              child: SizedBox(height: scrollPadding.top)),
+        for (final _GroupRun run in runs) ...<Widget>[
+          if (run.label != null)
+            SliverToBoxAdapter(child: _GroupHeader(label: run.label!)),
+          SliverPadding(
+            padding: EdgeInsets.zero,
+            sliver: SliverGrid.builder(
+              gridDelegate: _gridDelegate(_cols),
+              itemCount: run.items.length,
+              itemBuilder: (BuildContext c, int i) =>
+                  _tile(context, run.items[i], _approxExtent(c)),
+            ),
+          ),
+        ],
+        if (scrollPadding.bottom > 0)
+          SliverToBoxAdapter(
+              child: SizedBox(height: scrollPadding.bottom)),
+      ],
+    );
+  }
+
+  /// 화면 교차축 기준 타일 한 변(논리 px). 썸네일 디코드 크기 힌트로 쓴다.
+  double _approxExtent(BuildContext context) {
+    final Size size = MediaQuery.sizeOf(context);
+    final bool vertical = axis == Axis.vertical;
+    final double cross = vertical ? size.width : size.height;
+    final double pad =
+        vertical ? _kGridPadding.horizontal : _kGridPadding.vertical;
+    final double w = cross - pad - _kGap * (_cols - 1);
+    return w <= 0 ? 1 : w / _cols;
+  }
+
+  SliverGridDelegate _gridDelegate(int cols) =>
+      SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: cols,
+        mainAxisSpacing: _kGap,
+        crossAxisSpacing: _kGap,
+        childAspectRatio: 1,
+      );
+
+  // --- staggered ----------------------------------------------------------
+
+  Widget _buildStaggered(BuildContext context) {
+    final List<_GroupRun> runs = _groupRuns(items);
+    final bool grouped = runs.any((_GroupRun r) => r.label != null);
+    final double flowWidth = _flowWidth(context);
+    if (!grouped) {
+      return CustomScrollView(
+        scrollDirection: axis,
+        shrinkWrap: shrinkWrap,
+        physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+        slivers: <Widget>[
+          SliverPadding(
+            padding: _gridPad(scrollPadding),
+            sliver: _StaggeredSliver(
+              items: items,
+              columns: _cols,
+              flowWidth: flowWidth,
+              axis: axis,
+              kind: staggerKind,
+              buildTile: (EntryItem it, double extent) => _tile(context, it, extent),
+            ),
+          ),
+        ],
+      );
+    }
+    return CustomScrollView(
+      scrollDirection: axis,
+      shrinkWrap: shrinkWrap,
+      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      slivers: <Widget>[
+        if (scrollPadding.top > 0)
+          SliverToBoxAdapter(
+              child: SizedBox(height: scrollPadding.top)),
+        for (final _GroupRun run in runs) ...<Widget>[
+          if (run.label != null)
+            SliverToBoxAdapter(child: _GroupHeader(label: run.label!)),
+          SliverPadding(
+            padding: _kGridPadding,
+            sliver: _StaggeredSliver(
+              items: run.items,
+              columns: _cols,
+              flowWidth: flowWidth,
+              axis: axis,
+              kind: staggerKind,
+              buildTile: (EntryItem it, double extent) => _tile(context, it, extent),
+            ),
+          ),
+        ],
+        if (scrollPadding.bottom > 0)
+          SliverToBoxAdapter(
+              child: SizedBox(height: scrollPadding.bottom)),
+      ],
+    );
+  }
+
+  /// 흐름 공간의 교차축 길이(스크롤 축과 수직 방향의 여유 px).
+  ///
+  /// 세로 스크롤이면 화면 폭, 가로 스크롤이면 화면 높이에서 패딩을 뺀 값이다.
+  double _flowWidth(BuildContext context) {
+    final Size size = MediaQuery.sizeOf(context);
+    final bool vertical = axis == Axis.vertical;
+    final double cross = vertical ? size.width : size.height;
+    final double pad =
+        vertical ? _kGridPadding.horizontal : _kGridPadding.vertical;
+    final double v = cross - pad;
+    return v > 0 ? v : 1;
+  }
+
+  // --- detail -------------------------------------------------------------
+
+  Widget _buildDetail(BuildContext context) {
+    // 행 목록(헤더+항목)만 먼저 만들고 위젯은 보이는 행만 만든다.
+    final List<_Row> rows = _rows();
+    final bool horizontal = axis == Axis.horizontal;
+    final double rowWidth = MediaQuery.sizeOf(context).width;
+    return ListView.builder(
+      scrollDirection: axis,
+      shrinkWrap: shrinkWrap,
+      padding: scrollPadding,
+      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      itemCount: rows.length,
+      itemBuilder: (BuildContext context, int i) {
+        final _Row row = rows[i];
+        final String? label = row.label;
+        if (label != null) {
+          return horizontal
+              ? SizedBox(width: rowWidth, child: _GroupHeader(label: label))
+              : _GroupHeader(label: label);
+        }
+        final EntryItem it = row.item!;
+        final Widget tile = ListTile(
+          dense: true,
+          leading: _listThumb(context, it, 48,
+              const Icon(Icons.insert_drive_file_outlined)),
+          title: Text(it.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          subtitle: (it.subtitle == null && it.detail == null)
+              ? null
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    if (it.subtitle != null)
+                      Text(it.subtitle!,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
+                    if (it.detail != null)
+                      Text(
+                        it.detail!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+          trailing: it.trailing ??
+              (it.selected
+                  ? Icon(Icons.check_circle,
+                      size: 20, color: Theme.of(context).colorScheme.primary)
+                  : null),
+          onTap: it.onTap,
+          onLongPress: it.onLongPress,
+        );
+        return horizontal ? SizedBox(width: rowWidth, child: tile) : tile;
+      },
+    );
+  }
+
+  // --- compact ------------------------------------------------------------
+
+  Widget _buildCompact(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final List<_Row> rows = _rows();
+    final bool horizontal = axis == Axis.horizontal;
+    final double rowWidth = MediaQuery.sizeOf(context).width;
+    return ListView.builder(
+      scrollDirection: axis,
+      shrinkWrap: shrinkWrap,
+      padding: scrollPadding,
+      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      itemCount: rows.length,
+      itemBuilder: (BuildContext context, int i) {
+        final _Row row = rows[i];
+        final String? label = row.label;
+        if (label != null) {
+          return horizontal
+              ? SizedBox(width: rowWidth, child: _GroupHeader(label: label))
+              : _GroupHeader(label: label);
+        }
+        final EntryItem it = row.item!;
+        final Widget tile = SizedBox(
+          height: 40,
+          child: InkWell(
+            onTap: it.onTap,
+            onLongPress: it.onLongPress,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                children: <Widget>[
+                  _listThumb(context, it, 24,
+                      const Icon(Icons.insert_drive_file_outlined, size: 16)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      it.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  if (it.subtitle != null)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 8),
+                      child: Text(
+                        it.subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  if (it.selected)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 6),
+                      child: Icon(Icons.check,
+                          size: 16, color: theme.colorScheme.primary),
+                    ),
+                  if (it.trailing != null) it.trailing!,
+                ],
+              ),
+            ),
+          ),
+        );
+        return horizontal ? SizedBox(width: rowWidth, child: tile) : tile;
+      },
+    );
+  }
+
+  /// 헤더/항목을 섞은 행 목록(자세히·간결 목록용).
+  List<_Row> _rows() {
+    final List<_Row> rows = <_Row>[];
+    String? last;
+    bool first = true;
+    for (final EntryItem it in items) {
+      if (first || it.group != last) {
+        first = false;
+        last = it.group;
+        if (it.group != null) rows.add(_Row.header(it.group!));
+      }
+      rows.add(_Row.item(it));
+    }
+    return rows;
+  }
+
+  // --- 공통 ---------------------------------------------------------------
+
+  Widget _tile(BuildContext context, EntryItem item, double extent) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Widget? thumb = thumbBuilder?.call(item, extent) ?? item.thumb;
+    final bool showLabel = item.showLabel;
+    final Widget body;
+    if (thumb != null) {
+      body = Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          thumb,
+          if (showLabel)
+            Positioned(
+              left: 4,
+              right: 4,
+              bottom: 3,
+              child: LabelContrastScope(
+                path: item.thumbPath,
+                enabled: invertLabelOnBright,
+                builder: (BuildContext context, bool bright) {
+                  // 전체 갤러리(사진) 라벨과 같은 표준 스타일을 쓴다:
+                  // 배경 없이 글자 그림자만, 9px, w600.
+                  final Color titleColor =
+                      bright ? Colors.black87 : Colors.white;
+                  final Color subColor =
+                      bright ? Colors.black54 : Colors.white70;
+                  final List<Shadow> titleShadows = bright
+                      ? const <Shadow>[
+                          Shadow(blurRadius: 3, color: Colors.white70),
+                        ]
+                      : const <Shadow>[Shadow(blurRadius: 3)];
+                  final List<Shadow> subShadows = bright
+                      ? const <Shadow>[
+                          Shadow(blurRadius: 3, color: Colors.white70),
+                        ]
+                      : const <Shadow>[Shadow(blurRadius: 3)];
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        item.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: titleColor,
+                          fontSize: 9,
+                          fontWeight: FontWeight.w600,
+                          shadows: titleShadows,
+                        ),
+                      ),
+                      if (item.subtitle != null)
+                        Text(
+                          item.subtitle!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: subColor,
+                            fontSize: 9,
+                            shadows: subShadows,
+                          ),
+                        ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          if (item.selected)
+            Positioned(
+              top: 4,
+              right: 4,
+              child: Icon(Icons.check_circle, size: 18, color: scheme.primary),
+            ),
+        ],
+      );
+    } else {
+      body = Container(
+        color: scheme.surfaceContainerHighest,
+        padding: const EdgeInsets.all(6),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            Icon(Icons.insert_drive_file_outlined,
+                size: 22, color: scheme.onSurfaceVariant),
+            const SizedBox(height: 4),
+            Text(
+              item.title,
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 10),
+            ),
+          ],
+        ),
+      );
+    }
+    if (tileRadius <= 0) {
+      return GestureDetector(
+        key: ValueKey<String>(item.id),
+        behavior: HitTestBehavior.opaque,
+        onTap: item.onTap,
+        onLongPress: item.onLongPress,
+        child: body,
+      );
+    }
+    return ClipRRect(
+      key: ValueKey<String>(item.id),
+      borderRadius: BorderRadius.circular(tileRadius),
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: item.onTap,
+        onLongPress: item.onLongPress,
+        child: body,
+      ),
+    );
+  }
+
+  Widget _listThumb(BuildContext context, EntryItem item, double size, Widget fallback) {
+    final Widget? thumb = thumbBuilder?.call(item, size) ?? item.thumb;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.15),
+        child: thumb ?? Center(child: fallback),
+      ),
+    );
+  }
+
+  List<_GroupRun> _groupRuns(List<EntryItem> list) {
+    final List<_GroupRun> runs = <_GroupRun>[];
+    for (final EntryItem it in list) {
+      if (runs.isNotEmpty && runs.last.label == it.group) {
+        runs.last.items.add(it);
+      } else {
+        runs.add(_GroupRun(it.group, <EntryItem>[it]));
+      }
+    }
+    return runs;
+  }
+}
+
+class _GroupRun {
+  final String? label;
+  final List<EntryItem> items;
+  _GroupRun(this.label, this.items);
+}
+
+class _GroupHeader extends StatelessWidget {
+  final String label;
+  const _GroupHeader({required this.label});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          label,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        ),
+      ),
+    );
+  }
+}
+
+/// 배치가 끝난 타일 하나(흐름 공간 좌표, 논리 px).
+///
+/// 흐름 공간은 항상 '위에서 아래로' 흐르는 세로 기준이다. 스크롤 축이
+/// 가로이면 [transpose]로 좌표를 맞바꿔 그린다.
+class PlacedTile {
+  final EntryItem item;
+  final double left;
+  final double top;
+  final double width;
+  final double height;
+
+  const PlacedTile({
+    required this.item,
+    required this.left,
+    required this.top,
+    required this.width,
+    required this.height,
+  });
+}
+
+/// 흐름 주축(세로) 구간이 겹치지 않게 잘라낸 띠 하나.
+class TileBand {
+  /// 흐름 주축 시작 좌표.
+  final double top;
+
+  /// 흐름 주축 길이.
+  final double extent;
+
+  /// 이 띠에 속한 타일들.
+  final List<PlacedTile> tiles;
+
+  const TileBand({
+    required this.top,
+    required this.extent,
+    required this.tiles,
+  });
+
+  double get bottom => top + extent;
+}
+
+/// 항목의 세로/가로 비(높이/너비). 비정상 값은 1, 극단값은 0.1~10으로 자른다.
+double flowAspect(EntryItem item) {
+  final double a = item.aspect;
+  if (!a.isFinite || a <= 0) return 1;
+  return a.clamp(0.1, 10);
+}
+
+/// 세로 물결: 열(lane)별로 가장 낮은 곳에 쌓는다. 타일 높이 = 타일폭 * 비.
+///
+/// 같은 열에 놓인 타일은 같은 [PlacedTile.left]를 갖는다.
+List<PlacedTile> packVertical(
+  List<EntryItem> items, {
+  required int columns,
+  required double width,
+  double gap = _kGap,
+}) {
+  if (items.isEmpty) return const <PlacedTile>[];
+  final int cols = columns < 1 ? 1 : columns;
+  final double w = width.isFinite && width > 0 ? width : 1;
+  final double usable = w - gap * (cols - 1);
+  final double tileW = usable > 0 ? usable / cols : 1;
+
+  final List<double> lanes = List<double>.filled(cols, 0);
+  final List<PlacedTile> out = <PlacedTile>[];
+  for (final EntryItem it in items) {
+    int lane = 0;
+    for (int i = 1; i < cols; i++) {
+      if (lanes[i] < lanes[lane]) lane = i;
+    }
+    final double h = tileW * flowAspect(it);
+    out.add(PlacedTile(
+      item: it,
+      left: lane * (tileW + gap),
+      top: lanes[lane],
+      width: tileW,
+      height: h,
+    ));
+    lanes[lane] += h + gap;
+  }
+  return out;
+}
+
+/// 가로 엇갈림: 행(justified rows)을 폭에 꽉 채운다.
+///
+/// 행 안에서는 행 높이 [h]를 공통으로 두고 너비 = h / 비를 유지한다. 행이
+/// 폭을 채우면 h = (폭 - 간격) / Σ(1/비)로 확정되고, 행마다 Σ가 달라 h가
+/// 달라져 높이가 제각각인 가로 물결이 된다.
+List<PlacedTile> packJustifiedRows(
+  List<EntryItem> items, {
+  required double width,
+  required int columns,
+  double gap = _kGap,
+}) {
+  if (items.isEmpty) return const <PlacedTile>[];
+  final double w = width.isFinite && width > 0 ? width : 1;
+  final double target = (w / (columns < 1 ? 1 : columns)).clamp(1.0, w);
+
+  final List<PlacedTile> out = <PlacedTile>[];
+  List<EntryItem> row = <EntryItem>[];
+  double sumInv = 0;
+  double y = 0;
+
+  void flush(bool fill) {
+    if (row.isEmpty) return;
+    final double avail = w - gap * (row.length - 1);
+    double h = avail > 0 ? avail / sumInv : target;
+    if (!fill && h > target) h = target;
+    h = h.clamp(1.0, target * 4);
+    double x = 0;
+    for (final EntryItem it in row) {
+      final double tw = h / flowAspect(it);
+      out.add(PlacedTile(item: it, left: x, top: y, width: tw, height: h));
+      x += tw + gap;
+    }
+    y += h + gap;
+    row = <EntryItem>[];
+    sumInv = 0;
+  }
+
+  for (final EntryItem it in items) {
+    final double inv = 1 / flowAspect(it);
+    final int n = row.length + 1;
+    final double candH = (w - gap * (n - 1)) / (sumInv + inv);
+    row.add(it);
+    sumInv += inv;
+    if (row.length > 1 && candH <= target) flush(true);
+  }
+  flush(false);
+  return out;
+}
+
+/// 양방 엇갈림(모자이크): 열 packing을 하되 5개 중 2·4번째가 2칸 폭을 차지한다.
+///
+/// 2칸 항목은 인접한 두 열의 바닥 중 높은 곳에 놓아 빈틈을 만들지 않는다.
+List<PlacedTile> packMosaic(
+  List<EntryItem> items, {
+  required int columns,
+  required double width,
+  double gap = _kGap,
+}) {
+  if (items.isEmpty) return const <PlacedTile>[];
+  final int cols = columns < 1 ? 1 : columns;
+  final double w = width.isFinite && width > 0 ? width : 1;
+  final double usable = w - gap * (cols - 1);
+  final double tileW = usable > 0 ? usable / cols : 1;
+
+  final List<double> lanes = List<double>.filled(cols, 0);
+  final List<PlacedTile> out = <PlacedTile>[];
+  for (int i = 0; i < items.length; i++) {
+    final EntryItem it = items[i];
+    final double a = flowAspect(it);
+    final bool span = cols >= 2 && (i % 5 == 1 || i % 5 == 3);
+    if (span) {
+      int best = 0;
+      double bestTop = double.infinity;
+      for (int l = 0; l + 1 < cols; l++) {
+        final double t = lanes[l] > lanes[l + 1] ? lanes[l] : lanes[l + 1];
+        if (t < bestTop) {
+          bestTop = t;
+          best = l;
+        }
+      }
+      final double cw = tileW * 2 + gap;
+      final double h = cw * a;
+      out.add(PlacedTile(
+        item: it,
+        left: best * (tileW + gap),
+        top: bestTop,
+        width: cw,
+        height: h,
+      ));
+      lanes[best] = bestTop + h + gap;
+      lanes[best + 1] = lanes[best];
+    } else {
+      int lane = 0;
+      for (int l = 1; l < cols; l++) {
+        if (lanes[l] < lanes[lane]) lane = l;
+      }
+      final double h = tileW * a;
+      out.add(PlacedTile(
+        item: it,
+        left: lane * (tileW + gap),
+        top: lanes[lane],
+        width: tileW,
+        height: h,
+      ));
+      lanes[lane] += h + gap;
+    }
+  }
+  return out;
+}
+
+/// 흐름 좌표를 맞바꾼다(스크롤 축이 가로일 때 사용).
+PlacedTile transpose(PlacedTile p) => PlacedTile(
+      item: p.item,
+      left: p.top,
+      top: p.left,
+      width: p.height,
+      height: p.width,
+    );
+
+/// 종류에 맞는 배치 함수로 보낸다(모두 흐름 공간 좌표).
+List<PlacedTile> layoutFlow(
+  List<EntryItem> items, {
+  required StaggerKind kind,
+  required int columns,
+  required double width,
+  double gap = _kGap,
+}) {
+  return switch (kind) {
+    StaggerKind.vertical =>
+      packVertical(items, columns: columns, width: width, gap: gap),
+    StaggerKind.horizontal =>
+      packJustifiedRows(items, width: width, columns: columns, gap: gap),
+    StaggerKind.both =>
+      packMosaic(items, columns: columns, width: width, gap: gap),
+  };
+}
+
+/// 흐름 주축(위→아래) 기준으로 겹치지 않는 띠로 자른다.
+List<TileBand> bandTiles(List<PlacedTile> placed) {
+  if (placed.isEmpty) return const <TileBand>[];
+  final List<PlacedTile> sorted = List<PlacedTile>.of(placed)
+    ..sort((PlacedTile a, PlacedTile b) {
+      final int c = a.top.compareTo(b.top);
+      return c != 0 ? c : a.left.compareTo(b.left);
+    });
+
+  final List<TileBand> bands = <TileBand>[];
+  List<PlacedTile> current = <PlacedTile>[];
+  double bandTop = 0;
+  double bandBottom = 0;
+  for (final PlacedTile p in sorted) {
+    final double bottom = p.top + p.height;
+    if (current.isEmpty) {
+      bandTop = p.top;
+      bandBottom = bottom;
+    } else if (p.top >= bandBottom) {
+      bands.add(TileBand(
+        top: bandTop,
+        extent: bandBottom - bandTop,
+        tiles: current,
+      ));
+      current = <PlacedTile>[];
+      bandTop = p.top;
+      bandBottom = bottom;
+    } else if (bottom > bandBottom) {
+      bandBottom = bottom;
+    }
+    current.add(p);
+  }
+  if (current.isNotEmpty) {
+    bands.add(TileBand(
+      top: bandTop,
+      extent: bandBottom - bandTop,
+      tiles: current,
+    ));
+  }
+  return bands;
+}
+
+/// 배치(좌표)만 먼저 계산한 뒤, 화면에 들어오는 띠만 실제 위젯으로 만든다.
+///
+/// 항목이 수천 개여도 전체 위젯을 한 번에 만들지 않는다. 스크롤 축이
+/// 가로이면 좌표를 전치해 띠를 '열' 단위 항목으로 가로 SliverList에 그린다.
+class _StaggeredSliver extends StatelessWidget {
+  final List<EntryItem> items;
+  final int columns;
+
+  /// 흐름 공간의 교차축 길이(스크롤 축과 수직 방향 여유 px).
+  final double flowWidth;
+  final Axis axis;
+  final StaggerKind kind;
+  final Widget Function(EntryItem item, double extent) buildTile;
+
+  const _StaggeredSliver({
+    required this.items,
+    required this.columns,
+    required this.flowWidth,
+    required this.axis,
+    required this.kind,
+    required this.buildTile,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bool horizontal = axis == Axis.horizontal;
+    final List<TileBand> bands = bandTiles(layoutFlow(
+      items,
+      kind: kind,
+      columns: columns,
+      width: flowWidth,
+    ));
+    return SliverList(
+      delegate: SliverChildBuilderDelegate(
+        (BuildContext context, int i) {
+          final TileBand band = bands[i];
+          return SizedBox(
+            width: horizontal ? band.extent : null,
+            height: horizontal ? null : band.extent,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                for (final PlacedTile p in band.tiles)
+                  Positioned(
+                    left: horizontal ? p.top - band.top : p.left,
+                    top: horizontal ? p.left : p.top - band.top,
+                    width: horizontal ? p.height : p.width,
+                    height: horizontal ? p.width : p.height,
+                    child: buildTile(p.item, horizontal ? p.height : p.width),
+                  ),
+              ],
+            ),
+          );
+        },
+        childCount: bands.length,
+      ),
+    );
+  }
+}
+
+/// 목록 한 줄(그룹 헤더 또는 항목).
+class _Row {
+  final String? label;
+  final EntryItem? item;
+
+  const _Row.header(String this.label) : item = null;
+  const _Row.item(EntryItem this.item) : label = null;
+}
+
+/// 두 손가락 스케일을 임계값까지 누적해 확대/축소 콜백으로 바꾼다.
+class _PinchZoom extends StatefulWidget {
+  final Widget child;
+  final VoidCallback? onZoomIn;
+  final VoidCallback? onZoomOut;
+
+  const _PinchZoom({required this.child, this.onZoomIn, this.onZoomOut});
+
+  @override
+  State<_PinchZoom> createState() => _PinchZoomState();
+}
+
+class _PinchZoomState extends State<_PinchZoom> {
+  static const double _threshold = 0.08;
+  double _accum = 0;
+
+  /// 임계값마다 한 단계씩, 핀치를 계속하면 연달아 이동한다.
+  void _onScale(double scale) {
+    final double delta = scale - 1;
+    if (delta == 0) return;
+    _accum += delta;
+    while (_accum >= _threshold) {
+      _accum -= _threshold;
+      widget.onZoomIn?.call();
+    }
+    while (_accum <= -_threshold) {
+      _accum += _threshold;
+      widget.onZoomOut?.call();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return TwoFingerPinchHost(
+      // 항목이 없는 빈 공간에서도 줌이 되도록 전체 영역에서 받는다.
+      behavior: HitTestBehavior.opaque,
+      onScale: _onScale,
+      child: widget.child,
+    );
+  }
+}

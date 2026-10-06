@@ -1,0 +1,218 @@
+import 'package:flutter/material.dart';
+
+import '../data/albums_store.dart';
+import '../data/gallery_request.dart';
+import '../data/network_store.dart';
+import '../widgets/shell_insets.dart';
+import '../widgets/tab_stack.dart';
+import 'albums_screen.dart';
+import 'network_servers_screen.dart';
+import 'settings_screen.dart';
+
+/// 홈 대시보드.
+///
+/// 왼쪽은 내 미디어(전체 갤러리·라이브러리), 오른쪽은 연결
+/// (로컬·네트워크·USB·클라우드). 라이브러리는 이 탭 안에서 목록으로 열리고,
+/// 폴더를 고르면 탐색기 탭(갤러리모드)이 그 폴더를 연다.
+class HomeScreen extends StatelessWidget {
+  /// 탐색기 탭(갤러리모드)으로 열기 요청을 보낸다.
+  final ValueChanged<GalleryRequest> onOpenInExplorer;
+
+  const HomeScreen({super.key, required this.onOpenInExplorer});
+
+  void _toast(BuildContext context, String message) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message)),
+    );
+  }
+
+  /// 홈 탭 안에 화면을 쌓는다(뒤로가기로 돌아온다).
+  void _pushHere(BuildContext context, Widget screen) {
+    final TabStack? stack = TabStackScope.maybeOf(context);
+    if (stack != null) {
+      stack.push(screen);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => screen),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final double strip = ShellInsets.stripOf(context);
+    return Scaffold(
+      appBar: PreferredSize(
+        preferredSize: Size.fromHeight(kToolbarHeight + strip),
+        child: Padding(
+          padding: EdgeInsets.only(top: strip),
+          child: AppBar(
+            title: const Text('홈'),
+            actions: <Widget>[
+              IconButton(
+                tooltip: '설정',
+                icon: const Icon(Icons.settings_outlined),
+                onPressed: () => _pushHere(context, const SettingsScreen()),
+              ),
+            ],
+          ),
+        ),
+      ),
+      body: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(12, 12 + strip, 12, 12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: _group(
+                context,
+                title: '내 미디어',
+                items: <_HomeItem>[
+                  _HomeItem(
+                    icon: Icons.photo_library_outlined,
+                    label: '메인갤러리',
+                    subtitle: '기기 사진 전체',
+                    onTap: () => onOpenInExplorer(
+                      const GalleryRequest.devicePhotos(),
+                    ),
+                  ),
+                  _HomeItem(
+                    icon: Icons.photo_album_outlined,
+                    label: '앨범',
+                    subtitle: '등록한 사진 폴더',
+                    onTap: () =>
+                        _pushHere(context, const AlbumsScreen()),
+                  ),
+                  _HomeItem(
+                    icon: Icons.folder_zip,
+                    label: '라이브러리',
+                    subtitle: 'zip · 7z · cbz 폴더',
+                    onTap: () => _pushHere(
+                      context,
+                      const AlbumsScreen(kind: CollectionKind.book),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _group(
+                context,
+                title: '연결',
+                items: <_HomeItem>[
+                  _HomeItem(
+                    icon: Icons.folder_outlined,
+                    label: '로컬',
+                    subtitle: '내장 · 외부 저장소',
+                    onTap: () => onOpenInExplorer(
+                      const GalleryRequest.folder(),
+                    ),
+                  ),
+                  _HomeItem(
+                    icon: Icons.dns_outlined,
+                    label: '네트워크',
+                    subtitle: 'SMB · FTP · SSH',
+                    onTap: () => _pushHere(
+                      context,
+                      NetworkServersScreen(
+                        onOpenServer: (SavedServer s) =>
+                            onOpenInExplorer(GalleryRequest.network(s.id)),
+                      ),
+                    ),
+                  ),
+                  _HomeItem(
+                    icon: Icons.usb,
+                    label: 'USB',
+                    subtitle: 'OTG 저장소',
+                    onTap: () => _toast(
+                      context,
+                      'USB 저장소는 탐색기 갤러리모드에서 폴더로 접근합니다.',
+                    ),
+                  ),
+                  _HomeItem(
+                    icon: Icons.cloud_outlined,
+                    label: '클라우드',
+                    subtitle: '구글 드라이브 등',
+                    onTap: () => _toast(context, '클라우드 연동은 준비 중입니다.'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _group(
+    BuildContext context, {
+    required String title,
+    required List<_HomeItem> items,
+  }) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(left: 4, bottom: 8),
+          child: Text(
+            title,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+        for (final _HomeItem item in items)
+          Card(
+            margin: const EdgeInsets.only(bottom: 10),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(12),
+              onTap: item.onTap,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Icon(item.icon, color: scheme.primary),
+                    const SizedBox(height: 8),
+                    Text(
+                      item.label,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      item.subtitle,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _HomeItem {
+  final IconData icon;
+  final String label;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  const _HomeItem({
+    required this.icon,
+    required this.label,
+    required this.subtitle,
+    required this.onTap,
+  });
+}

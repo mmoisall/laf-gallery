@@ -1,0 +1,604 @@
+import 'dart:math' as math;
+import 'dart:io';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/reading_settings.dart';
+import 'package:laf_gallery/screens/reading_mode_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// 4x4 단색 PNG 바이트를 만든다(실제로 디코드 가능한 이미지).
+Future<Uint8List> makePng(WidgetTester tester) async {
+  final Uint8List? bytes = await tester.runAsync(() async {
+    final ui.PictureRecorder recorder = ui.PictureRecorder();
+    final ui.Canvas canvas = ui.Canvas(recorder);
+    canvas.drawRect(
+      const ui.Rect.fromLTWH(0, 0, 4, 4),
+      ui.Paint()..color = const ui.Color(0xFF3366FF),
+    );
+    final ui.Image image = await recorder.endRecording().toImage(4, 4);
+    final ByteData? data =
+        await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    if (data == null) return Uint8List(0);
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  });
+  return bytes ?? Uint8List(0);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late Directory dir;
+  late String img1;
+  late String img2;
+  late String txt;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    ReadingSettingsStore.tabletProbeOverride = () => false;
+    await ReadingSettingsStore.init();
+    dir = Directory.systemTemp.createTempSync('laf_rm');
+    img1 = '${dir.path}${Platform.pathSeparator}a.png';
+    img2 = '${dir.path}${Platform.pathSeparator}b.png';
+    txt = '${dir.path}${Platform.pathSeparator}note.txt';
+  });
+
+  tearDown(() {
+    ReadingSettingsStore.tabletProbeOverride = null;
+    try {
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
+    } catch (_) {
+      // Windows에서 이미지 디코더가 파일을 잡고 있으면 삭제가 실패할 수 있다.
+    }
+  });
+
+  /// 실시간 I/O(dart:io) 완료를 기다린다.
+  Future<void> settleAsync(WidgetTester tester) async {
+    for (int i = 0; i < 25; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+  }
+
+  void sizeUp(WidgetTester tester) {
+    tester.view.physicalSize = const Size(1600, 1000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+  }
+
+  Future<ReadingModeScreenState> pumpScreen(
+    WidgetTester tester,
+    List<ReadingItem> items, {
+    String title = '읽기',
+  }) async {
+    sizeUp(tester);
+    await tester.pumpWidget(
+      MaterialApp(home: ReadingModeScreen(items: items, title: title)),
+    );
+    await tester.pump();
+    await tester.pump();
+    return tester.state<ReadingModeScreenState>(
+      find.byType(ReadingModeScreen),
+    );
+  }
+
+  Future<void> openToolbar(WidgetTester tester) async {
+    await tester.tapAt(const Offset(800, 500));
+    await tester.pump();
+  }
+
+  Future<void> writeImages(WidgetTester tester) async {
+    final Uint8List bytes = await makePng(tester);
+    File(img1).writeAsBytesSync(bytes);
+    File(img2).writeAsBytesSync(bytes);
+  }
+
+  // ------------------------------------------------------ 순수 계산 로직
+
+  test('bookSpreads: 표지/마지막 보정', () {
+    expect(bookSpreads(0), isEmpty);
+
+    List<List<int?>> flat(List<BookSpread> s) =>
+        s.map((BookSpread e) => <int?>[e.left, e.right]).toList();
+
+    expect(flat(bookSpreads(1)), <List<int?>>[
+      <int?>[0, null],
+    ]);
+    expect(flat(bookSpreads(2)), <List<int?>>[
+      <int?>[0, null],
+      <int?>[1, null],
+    ]);
+    expect(flat(bookSpreads(3)), <List<int?>>[
+      <int?>[0, null],
+      <int?>[1, 2],
+    ]);
+    expect(flat(bookSpreads(4)), <List<int?>>[
+      <int?>[0, null],
+      <int?>[1, 2],
+      <int?>[3, null],
+    ]);
+    expect(flat(bookSpreads(5)), <List<int?>>[
+      <int?>[0, null],
+      <int?>[1, 2],
+      <int?>[3, 4],
+    ]);
+    expect(bookSpreads(5).map((BookSpread s) => s.count).toList(), <int>[1, 2, 2]);
+  });
+
+  test('effectivePageCount: 페이지 모드/자동', () {
+    expect(
+      effectivePageCount(
+        ReadingPages.one,
+        viewportWidth: 1000,
+        viewportHeight: 500,
+      ),
+      1,
+    );
+    expect(
+      effectivePageCount(
+        ReadingPages.two,
+        viewportWidth: 500,
+        viewportHeight: 1000,
+      ),
+      2,
+    );
+    expect(
+      effectivePageCount(
+        ReadingPages.off,
+        viewportWidth: 1000,
+        viewportHeight: 500,
+      ),
+      1,
+    );
+    expect(
+      effectivePageCount(
+        ReadingPages.auto,
+        viewportWidth: 1000,
+        viewportHeight: 500,
+      ),
+      2,
+    );
+    expect(
+      effectivePageCount(
+        ReadingPages.auto,
+        viewportWidth: 500,
+        viewportHeight: 1000,
+      ),
+      1,
+    );
+  });
+
+  // ---------------------------------------------------------- 위젯 동작
+
+  testWidgets('탭 -> 툴바 보임, 재탭 -> 숨김', (WidgetTester tester) async {
+    await writeImages(tester);
+    await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+      ReadingItem.image('b', img2),
+    ]);
+
+    expect(find.byKey(const Key('reading_toolbar')), findsNothing);
+    expect(find.byType(PageView), findsOneWidget);
+
+    await openToolbar(tester);
+    expect(find.byKey(const Key('reading_toolbar')), findsOneWidget);
+
+    await tester.tapAt(const Offset(800, 500));
+    await tester.pump();
+    expect(find.byKey(const Key('reading_toolbar')), findsNothing);
+  });
+
+  testWidgets('여백제거/방식/방향/간격 변경이 상태에 반영', (WidgetTester tester) async {
+    await writeImages(tester);
+    final ReadingModeScreenState state = await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+      ReadingItem.image('b', img2),
+    ]);
+    await openToolbar(tester);
+
+    expect(state.settings.fit, ReadingFit.contain);
+    await tester.tap(find.byKey(const Key('rd_fit')));
+    await tester.pump();
+    expect(state.settings.fit, ReadingFit.fitWidth);
+    await tester.tap(find.byKey(const Key('rd_fit')));
+    await tester.pump();
+    expect(state.settings.fit, ReadingFit.fitHeight);
+
+    expect(state.settings.flow, ReadingFlow.paged);
+    await tester.tap(find.byKey(const Key('rd_flow')));
+    await tester.pump();
+    expect(state.settings.flow, ReadingFlow.scroll);
+    // 넘김 -> 스크롤이면 PageView가 아니라 ListView.
+    expect(find.byKey(const Key('rd_scroller')), findsOneWidget);
+
+    expect(state.settings.axis, ReadingAxis.horizontal);
+    await tester.tap(find.byKey(const Key('rd_axis')));
+    await tester.pump();
+    expect(state.settings.axis, ReadingAxis.vertical);
+
+    expect(state.settings.gap, 0);
+    await tester.tap(find.byKey(const Key('rd_gap')));
+    await tester.pumpAndSettle();
+    expect(find.text('페이지 간격'), findsOneWidget);
+    await tester.drag(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(Slider),
+      ),
+      const Offset(200, 0),
+    );
+    await tester.pump();
+    await tester.tap(find.text('적용'));
+    await tester.pumpAndSettle();
+    expect(state.settings.gap, greaterThan(0));
+  });
+
+  testWidgets('저장 다이얼로그 -> 전역 설정에 반영', (WidgetTester tester) async {
+    await writeImages(tester);
+    await pumpScreen(tester, <ReadingItem>[ReadingItem.image('a', img1)]);
+    await openToolbar(tester);
+
+    await tester.tap(find.byKey(const Key('rd_fit')));
+    await tester.pump();
+    expect(ReadingSettingsStore.instance.global.fit, ReadingFit.contain);
+
+    await tester.tap(find.byKey(const Key('rd_save')));
+    await tester.pumpAndSettle();
+    expect(find.text('전역 설정으로'), findsOneWidget);
+    expect(find.text('이 콘텐츠에만'), findsOneWidget);
+    await tester.tap(find.text('전역 설정으로'));
+    await tester.pumpAndSettle();
+
+    expect(ReadingSettingsStore.instance.global.fit, ReadingFit.fitWidth);
+  });
+
+  testWidgets('프리셋 적용', (WidgetTester tester) async {
+    await writeImages(tester);
+    final ReadingModeScreenState state =
+        await pumpScreen(tester, <ReadingItem>[ReadingItem.image('a', img1)]);
+    await openToolbar(tester);
+
+    await tester.tap(find.byKey(const Key('rd_preset')));
+    await tester.pumpAndSettle();
+    expect(find.text('웹툰'), findsOneWidget);
+    await tester.tap(find.text('웹툰'));
+    await tester.pumpAndSettle();
+
+    expect(state.settings.flow, ReadingFlow.scroll);
+    expect(state.settings.axis, ReadingAxis.vertical);
+    expect(state.settings.pages, ReadingPages.off);
+  });
+
+  testWidgets('텍스트 뷰어 렌더 + 글자 크기', (WidgetTester tester) async {
+    File(txt).writeAsStringSync('안녕하세요\n두 번째 줄');
+
+    final ReadingModeScreenState state =
+        await pumpScreen(tester, <ReadingItem>[ReadingItem.text('note', txt)]);
+
+    await settleAsync(tester);
+
+    expect(find.textContaining('안녕하세요'), findsOneWidget);
+    expect(find.byKey(const Key('rd_text')), findsOneWidget);
+
+    await openToolbar(tester);
+    expect(find.byKey(const Key('rd_text_minus')), findsOneWidget);
+    expect(state.settings.textScale, 1.0);
+    await tester.tap(find.byKey(const Key('rd_text_plus')));
+    await tester.pump();
+    expect(state.settings.textScale, greaterThan(1.0));
+  });
+
+  testWidgets('없는 파일 -> 한국어 오류 + 다시 시도', (WidgetTester tester) async {
+    final String missing = '${dir.path}${Platform.pathSeparator}none.png';
+    sizeUp(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReadingModeScreen(
+          items: <ReadingItem>[ReadingItem.image('x', missing)],
+          title: '읽기',
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.textContaining('파일을 찾을 수 없습니다'), findsOneWidget);
+    expect(find.text('다시 시도'), findsOneWidget);
+  });
+
+  testWidgets('lazy 이미지 2개가 리졸버를 통해 렌더', (WidgetTester tester) async {
+    final Uint8List bytes = await makePng(tester);
+    File(img1).writeAsBytesSync(bytes);
+    File(img2).writeAsBytesSync(bytes);
+
+    await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.lazy('a', ReadingItemKind.image, () async => img1),
+      ReadingItem.lazy('b', ReadingItemKind.image, () async => img2),
+    ]);
+    await tester.pump();
+
+    expect(find.byType(PageView), findsOneWidget);
+    expect(find.byType(Image), findsWidgets);
+  });
+
+  testWidgets('lazy 이미지 리졸버가 null이면 오류 문구', (WidgetTester tester) async {
+    await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.lazy('a', ReadingItemKind.image, () async => null),
+      ReadingItem.lazy('b', ReadingItemKind.image, () async => img2),
+    ]);
+    await tester.pump();
+
+    expect(find.textContaining('경로를 확인할 수 없습니다'), findsOneWidget);
+    expect(find.text('다시 시도'), findsOneWidget);
+  });
+
+  testWidgets('video 항목 2개가 좌우 넘김으로 이동', (WidgetTester tester) async {
+    final String v1 = '${dir.path}${Platform.pathSeparator}v1.mp4';
+    final String v2 = '${dir.path}${Platform.pathSeparator}v2.mp4';
+
+    final ReadingModeScreenState state = await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.video('v1', v1),
+      ReadingItem.video('v2', v2),
+    ]);
+    await tester.pump();
+
+    expect(find.byKey(const Key('rd_video_pager')), findsOneWidget);
+    expect(state.videoIndex, 0);
+
+    await tester.drag(
+      find.byKey(const Key('rd_video_pager')),
+      const Offset(-1200, 0),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+
+    expect(state.videoIndex, 1);
+  });
+
+  testWidgets('상단 정보 구역: 파일 풀네임(2줄, 잘림 없음) + 반투명', (WidgetTester tester) async {
+    final Uint8List bytes = await makePng(tester);
+    File(img1).writeAsBytesSync(bytes);
+    const String longName =
+        '아주 긴 이름의 이미지 파일 테스트 케이스 2026년 10월 스크린샷 모음집 최종본.png';
+
+    await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image(longName, img1),
+    ]);
+    await openToolbar(tester);
+
+    expect(find.byKey(const Key('rd_info')), findsOneWidget);
+    expect(find.text(longName), findsOneWidget);
+    final Text nameWidget =
+        tester.widget<Text>(find.byKey(const Key('rd_info_name')));
+    expect(nameWidget.maxLines, 2);
+    expect(nameWidget.softWrap, isTrue);
+
+    // 정보 구역이 툴바 바로 위에 온다.
+    final double infoBottom =
+        tester.getBottomLeft(find.byKey(const Key('rd_info'))).dy;
+    final double toolbarTop =
+        tester.getTopLeft(find.byKey(const Key('reading_toolbar'))).dy;
+    expect(infoBottom, lessThanOrEqualTo(toolbarTop + 0.5));
+
+    // 상단/하단 모두 반투명(BackdropFilter) 처리.
+    expect(find.byType(BackdropFilter), findsNWidgets(2));
+  });
+
+  testWidgets('하단 진행도바 드래그 -> 인덱스 이동', (WidgetTester tester) async {
+    final Uint8List bytes = await makePng(tester);
+    File(img1).writeAsBytesSync(bytes);
+
+    final ReadingModeScreenState state = await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+      ReadingItem.image('b', img1),
+      ReadingItem.image('c', img1),
+    ]);
+    await openToolbar(tester);
+
+    expect(find.byKey(const Key('rd_scrubber')), findsOneWidget);
+    expect(state.imageIndex, 0);
+
+    await tester.drag(
+      find.byKey(const Key('rd_scrubber')),
+      const Offset(600, 0),
+    );
+    await tester.pumpAndSettle();
+
+    expect(state.imageIndex, 2);
+  });
+
+  testWidgets('스크러버 드래그 중 미리보기 라벨', (WidgetTester tester) async {
+    final Uint8List bytes = await makePng(tester);
+    File(img1).writeAsBytesSync(bytes);
+
+    await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+      ReadingItem.image('b', img1),
+    ]);
+    await openToolbar(tester);
+
+    expect(find.byKey(const Key('rd_scrub_preview')), findsNothing);
+
+    final TestGesture gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('rd_scrubber'))),
+    );
+    await gesture.moveBy(const Offset(300, 0));
+    await tester.pump();
+
+    expect(find.byKey(const Key('rd_scrub_preview')), findsOneWidget);
+    expect(find.textContaining('· b'), findsOneWidget);
+
+    await gesture.up();
+    await tester.pump();
+    expect(find.byKey(const Key('rd_scrub_preview')), findsNothing);
+  });
+
+  testWidgets('상단 툴바를 만지면 아이콘 아래 이름이 잠깐 뜬다',
+      (WidgetTester tester) async {
+    await writeImages(tester);
+    await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+      ReadingItem.image('b', img2),
+    ]);
+    await openToolbar(tester);
+
+    // 툴바가 보이지만 아직 이름은 없다.
+    expect(find.byKey(const Key('reading_toolbar')), findsOneWidget);
+    expect(find.text('간격'), findsNothing);
+
+    // 툴바를 만지면 이름이 뜬다.
+    await tester.tapAt(tester.getCenter(find.byKey(const Key('rd_gap'))));
+    await tester.pump();
+    expect(find.text('간격'), findsOneWidget);
+    expect(find.text('담기'), findsOneWidget);
+    expect(find.text('뒤로'), findsOneWidget);
+
+    // 잠시 뒤에는 다시 사라진다.
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.text('간격'), findsNothing);
+  });
+
+  testWidgets('스크롤 방식은 웹툰처럼 이어지는 목록으로 그린다',
+      (WidgetTester tester) async {
+    await writeImages(tester);
+    // 세로 + 스크롤(웹툰) 설정으로 시작한다.
+    await ReadingSettingsStore.instance.saveGlobal(const ReadingSettings(
+      axis: ReadingAxis.vertical,
+      flow: ReadingFlow.scroll,
+    ));
+    final ReadingModeScreenState state = await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+      ReadingItem.image('b', img2),
+    ]);
+    expect(state.settings.axis, ReadingAxis.vertical);
+    expect(state.settings.flow, ReadingFlow.scroll);
+
+    // 페이지 넘김이 아니라 이어지는 목록이고, 다음 화면을 미리 만든다.
+    expect(find.byKey(const Key('rd_pager')), findsNothing);
+    final ListView list = tester.widget<ListView>(
+      find.byKey(const Key('rd_scroller')),
+    );
+    expect(list.scrollDirection, Axis.vertical);
+    expect(list.scrollCacheExtent, isNotNull);
+    expect(list.scrollCacheExtent!.value, greaterThan(0));
+    // 원본 비율로 높이를 예약해 스크롤이 흔들리지 않는다.
+    final Size vp = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final Size item = readingContentSize(
+      state.settings,
+      vp,
+      1.0, // writeImages가 만드는 정사각 이미지
+    );
+    expect(item.width, item.height); // 정사각 이미지는 정사각으로
+    expect(item.width, math.min(vp.width, vp.height)); // 담기 = 화면 안에 전부
+  });
+
+  /// 스크롤할 거리가 있도록 같은 사진 5장을 준비한다.
+  Future<ReadingModeScreenState> pumpMany(
+    WidgetTester tester, {
+    required ReadingAxis axis,
+    required ReadingFlow flow,
+  }) async {
+    await writeImages(tester);
+    await ReadingSettingsStore.instance.saveGlobal(ReadingSettings(
+      axis: axis,
+      flow: flow,
+    ));
+    return pumpScreen(tester, <ReadingItem>[
+      for (int i = 0; i < 5; i++) ReadingItem.image('a$i', img1),
+    ]);
+  }
+
+  testWidgets('좌우 스크롤에서는 어느 쪽으로 밀어도 상하단 바가 사라진다',
+      (WidgetTester tester) async {
+    final ReadingModeScreenState state = await pumpMany(
+      tester,
+      axis: ReadingAxis.horizontal,
+      flow: ReadingFlow.scroll,
+    );
+    await openToolbar(tester);
+    expect(state.showChrome, isTrue);
+
+    // 왼쪽(다음)으로 밀면 사라진다.
+    await tester.drag(
+      find.byKey(const Key('rd_scroller')),
+      const Offset(-300, 0),
+    );
+    await tester.pump();
+    expect(state.showChrome, isFalse);
+
+    // 다시 띄운 뒤 오른쪽(이전)으로 밀어도 사라진다.
+    await openToolbar(tester);
+    expect(state.showChrome, isTrue);
+    await tester.drag(
+      find.byKey(const Key('rd_scroller')),
+      const Offset(300, 0),
+    );
+    await tester.pump();
+    expect(state.showChrome, isFalse);
+  });
+
+  testWidgets('좌우 스크롤에서는 세로로 쓸어내리면 바가 나온다',
+      (WidgetTester tester) async {
+    final ReadingModeScreenState state = await pumpMany(
+      tester,
+      axis: ReadingAxis.horizontal,
+      flow: ReadingFlow.scroll,
+    );
+    expect(state.showChrome, isFalse);
+    await tester.drag(
+      find.byKey(const Key('rd_scroller')),
+      const Offset(0, 80),
+    );
+    await tester.pump();
+    expect(state.showChrome, isTrue);
+  });
+
+  testWidgets('좌우 넘김(페이지)에서도 밀면 바가 사라지고, 쓸어내리면 나온다',
+      (WidgetTester tester) async {
+    final ReadingModeScreenState state = await pumpMany(
+      tester,
+      axis: ReadingAxis.horizontal,
+      flow: ReadingFlow.paged,
+    );
+    await openToolbar(tester);
+    expect(state.showChrome, isTrue);
+
+    await tester.drag(find.byKey(const Key('rd_pager')), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(state.showChrome, isFalse);
+
+    await tester.drag(find.byKey(const Key('rd_pager')), const Offset(0, 80));
+    await tester.pump();
+    expect(state.showChrome, isTrue);
+  });
+
+  testWidgets('상하 스크롤은 내려가면 숨고 되돌리면 나온다',
+      (WidgetTester tester) async {
+    final ReadingModeScreenState state = await pumpMany(
+      tester,
+      axis: ReadingAxis.vertical,
+      flow: ReadingFlow.scroll,
+    );
+    await openToolbar(tester);
+    expect(state.showChrome, isTrue);
+
+    await tester.drag(
+      find.byKey(const Key('rd_scroller')),
+      const Offset(0, -300),
+    );
+    await tester.pump();
+    expect(state.showChrome, isFalse);
+
+    await tester.drag(
+      find.byKey(const Key('rd_scroller')),
+      const Offset(0, 300),
+    );
+    await tester.pump();
+    expect(state.showChrome, isTrue);
+  });
+}

@@ -1,0 +1,2829 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' show ImageFilter;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart'
+    show
+        OverflowBoxFit,
+        ScrollCacheExtent,
+        ScrollDirection,
+        SliverLayoutDimensions;
+import 'package:video_player/video_player.dart';
+
+import '../data/archive_cache.dart';
+import '../data/book_document.dart';
+import '../data/external_open.dart';
+import '../data/image_size_probe.dart';
+import '../data/rar_comic_source.dart';
+import '../data/reading_settings.dart';
+import '../data/text_preview.dart';
+import '../widgets/tab_stack.dart';
+
+/// 리딩모드가 다루는 항목 종류.
+enum ReadingItemKind { image, video, book, text }
+
+/// 리딩모드에서 볼 항목 하나.
+class ReadingItem {
+  final String name;
+  final String path;
+  final ReadingItemKind kind;
+
+  /// 항목 고유 id(예: 기기 사진 asset id). 시작 항목을 정확히 찾는 데 쓴다.
+  final String? id;
+
+  /// 콘텐츠별 설정 키(없으면 [path]를 쓴다).
+  final String? settingKey;
+
+  /// 지연 경로 해석기(기기 사진/동영상). 있으면 [path] 대신 이걸 쓴다.
+  final Future<String?> Function()? resolvePath;
+
+  const ReadingItem.image(this.name, this.path, {this.id})
+      : kind = ReadingItemKind.image,
+        settingKey = null,
+        resolvePath = null;
+
+  const ReadingItem.video(this.name, this.path, {this.id})
+      : kind = ReadingItemKind.video,
+        settingKey = null,
+        resolvePath = null;
+
+  const ReadingItem.book(this.name, this.path, {this.id})
+      : kind = ReadingItemKind.book,
+        settingKey = null,
+        resolvePath = null;
+
+  const ReadingItem.text(this.name, this.path, {this.id})
+      : kind = ReadingItemKind.text,
+        settingKey = null,
+        resolvePath = null;
+
+  /// 경로를 나중에 얻는 항목(기기 사진/동영상).
+  const ReadingItem.lazy(
+    this.name,
+    this.kind,
+    Future<String?> Function() this.resolvePath, {
+    this.id,
+  })  : path = '',
+        settingKey = null;
+
+  /// 설정 저장에 쓰는 키.
+  String get key => settingKey ?? path;
+
+  /// 실제 경로를 얻는다(없으면 null).
+  Future<String?> resolvedPath() async =>
+      resolvePath != null ? await resolvePath!() : path;
+}
+
+/// 2페이지 보기에서 한 화면에 묶이는 페이지 묶음(표지·마지막 보정 포함).
+@immutable
+class BookSpread {
+  /// 왼쪽(또는 단독) 페이지. 없으면 null.
+  final int? left;
+
+  /// 오른쪽 페이지. 없으면 null.
+  final int? right;
+
+  const BookSpread(this.left, this.right);
+
+  int get count => (left == null ? 0 : 1) + (right == null ? 0 : 1);
+}
+
+/// 페이지 묶음을 계산한다(순수 함수).
+///
+/// 첫 페이지(표지)는 단독, 이후는 두 장씩, 마지막에 한 장만 남으면 단독으로
+/// 두어 페이지가 밀리지 않게 한다.
+List<BookSpread> bookSpreads(int pageCount) {
+  if (pageCount <= 0) return const <BookSpread>[];
+  final List<BookSpread> out = <BookSpread>[const BookSpread(0, null)];
+  int i = 1;
+  while (i < pageCount) {
+    final int? right = (i + 1 < pageCount) ? i + 1 : null;
+    out.add(BookSpread(i, right));
+    i += 2;
+  }
+  return out;
+}
+
+/// 화면 비율로 실제 1p/2p를 정한다(순수 함수).
+int effectivePageCount(
+  ReadingPages pages, {
+  required double viewportWidth,
+  required double viewportHeight,
+}) {
+  switch (pages) {
+    case ReadingPages.two:
+      return 2;
+    case ReadingPages.one:
+    case ReadingPages.off:
+      return 1;
+    case ReadingPages.auto:
+      return viewportWidth > viewportHeight ? 2 : 1;
+  }
+}
+
+/// 한 항목씩 보는 리딩모드 화면.
+class ReadingModeScreen extends StatefulWidget {
+  final List<ReadingItem> items;
+  final int start;
+  final String title;
+
+  /// 시작할 항목의 고유 id(있으면 [start]보다 우선해 이 항목으로 연다).
+  final String? startId;
+
+  const ReadingModeScreen({
+    super.key,
+    required this.items,
+    this.start = 0,
+    required this.title,
+    this.startId,
+  });
+
+  @override
+  State<ReadingModeScreen> createState() => ReadingModeScreenState();
+}
+
+class ReadingModeScreenState extends State<ReadingModeScreen> {
+  late int _itemIndex;
+  late String _contentKey;
+  late ReadingSettings _settings;
+
+  bool _showChrome = false;
+
+  // 경로 해석(지연 경로) 상태
+  String? _resolvedPath;
+  String? _resolveError;
+  bool _resolving = false;
+  final Map<ReadingItem, Future<String?>> _pathCache =
+      <ReadingItem, Future<String?>>{};
+
+  TabStack? _stack;
+  bool _interceptAttached = false;
+  bool Function()? _prevIntercept;
+
+  // image
+  late List<ReadingItem> _imageItems;
+  late final PageController _imageController;
+  final ScrollController _imageScroll = ScrollController();
+  int _imageIndex = 0;
+  String? _imageError;
+
+  /// 툴바를 만진 직후 아이콘 이름을 보여줄지.
+  bool _toolbarLabels = false;
+  Timer? _labelTimer;
+
+  // book
+  BookDocument? _book;
+  Object? _bookError;
+  bool _bookLoading = false;
+  bool _bookNeedsPassword = false;
+  int _bookPage = 0;
+  final Map<int, Future<Uint8List>> _bookPageCache = <int, Future<Uint8List>>{};
+  final PageController _bookController = PageController();
+  final ScrollController _bookScroll = ScrollController();
+
+  // text
+  String? _text;
+  bool _textLoading = false;
+  bool _textError = false;
+  final ScrollController _textScroll = ScrollController();
+
+  // 진행도/미리보기
+  bool _scrubbing = false;
+  double _scrubValue = 0;
+  String? _previewLabel;
+  Uint8List? _previewBytes;
+  int _previewToken = 0;
+  final LinkedHashMap<String, Uint8List?> _thumbCache =
+      LinkedHashMap<String, Uint8List?>();
+  static const int _thumbCap = 8;
+
+  // video
+  VideoPlayerController? _video;
+  bool _videoReady = false;
+  bool _videoError = false;
+  late List<ReadingItem> _videoItems;
+  int _videoIndex = 0;
+  int _videoToken = 0;
+  late final PageController _videoController;
+
+  ReadingItem get _current => widget.items[_itemIndex];
+
+  /// 지금 화면에 보이는 항목(정보 표시용).
+  ///
+  /// [_current]는 이 읽기 화면을 연 항목이라 스크롤해도 이름이 바뀌지 않는다.
+  /// 목록을 넘겨 보는 중에는 지금 항목 이름을 보여 줘야 표시와 화면이 맞는다.
+  ReadingItem get _visibleItem {
+    switch (_current.kind) {
+      case ReadingItemKind.image:
+        if (_imageIndex >= 0 && _imageIndex < _imageItems.length) {
+          return _imageItems[_imageIndex];
+        }
+      case ReadingItemKind.video:
+        if (_videoIndex >= 0 && _videoIndex < _videoItems.length) {
+          return _videoItems[_videoIndex];
+        }
+      case ReadingItemKind.book:
+      case ReadingItemKind.text:
+        break;
+    }
+    return _current;
+  }
+
+  /// 현재 적용 중인 설정(테스트/연결용).
+  ReadingSettings get settings => _settings;
+
+  /// 상단 툴바 표시 여부.
+  bool get showChrome => _showChrome;
+
+  /// 현재 재생 중인 동영상 항목 인덱스(테스트/연결용).
+  int get videoIndex => _videoIndex;
+
+  /// 현재 이미지 항목 인덱스(테스트/연결용).
+  int get imageIndex => _imageIndex;
+
+  /// 현재 책 페이지(0-based, 테스트/연결용).
+  int get bookPage => _bookPage;
+
+  /// 스크러버 드래그 중 여부(테스트/연결용).
+  bool get scrubbing => _scrubbing;
+
+  @override
+  void initState() {
+    super.initState();
+    _itemIndex = _resolveStartIndex();
+    _contentKey = widget.items.isEmpty
+        ? widget.title
+        : (_current.key.isNotEmpty ? _current.key : _current.name);
+    _settings = ReadingSettingsStore.instance.forContent(_contentKey);
+    _imageItems = widget.items
+        .where((ReadingItem it) => it.kind == ReadingItemKind.image)
+        .toList(growable: false);
+    _imageIndex = _indexIn(_imageItems);
+    if (_imageIndex < 0) _imageIndex = 0;
+    _imageController = PageController(initialPage: _imageIndex);
+    _videoItems = widget.items
+        .where((ReadingItem it) => it.kind == ReadingItemKind.video)
+        .toList(growable: false);
+    _videoIndex = _indexIn(_videoItems);
+    if (_videoIndex < 0) _videoIndex = 0;
+    _videoController = PageController(initialPage: _videoIndex);
+    _imageScroll.addListener(_onImageScroll);
+    _bookScroll.addListener(_onBookScroll);
+    _textScroll.addListener(_onTextScroll);
+    _load();
+    // 스크롤 모드에서도 시작 항목 자리로 이동한다.
+    _scheduleStartJump();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_interceptAttached) return;
+    _interceptAttached = true;
+    final TabStack? stack = TabStackScope.maybeOf(context);
+    if (stack != null) {
+      _stack = stack;
+      _prevIntercept = stack.interceptBack;
+      stack.interceptBack = _onInterceptBack;
+    }
+  }
+
+  @override
+  void dispose() {
+    final TabStack? stack = _stack;
+    if (stack != null && stack.interceptBack == _onInterceptBack) {
+      stack.interceptBack = _prevIntercept;
+    }
+    _labelTimer?.cancel();
+    _imageController.dispose();
+    _imageScroll.dispose();
+    _bookController.dispose();
+    _bookScroll.dispose();
+    _textScroll.dispose();
+    _videoController.dispose();
+    _video?.dispose();
+    _book?.dispose();
+    super.dispose();
+  }
+
+  bool _onInterceptBack() {
+    if (_showChrome) {
+      setState(() => _showChrome = false);
+      return true;
+    }
+    return false;
+  }
+
+  void _toggleChrome() => setState(() => _showChrome = !_showChrome);
+
+  void _back() {
+    final TabStack? stack = TabStackScope.maybeOf(context);
+    if (stack == null || !stack.pop()) {
+      Navigator.maybePop(context);
+    }
+  }
+
+  // ---------------------------------------------------------------- loading
+
+  void _load() {
+    if (widget.items.isEmpty) {
+      setState(() => _imageError = '표시할 항목이 없습니다');
+      return;
+    }
+    final ReadingItem item = _current;
+    final Future<String?> Function()? resolver = item.resolvePath;
+    if (resolver == null) {
+      _resolvedPath = item.path;
+      _beginKindLoad();
+      return;
+    }
+    setState(() {
+      _resolving = true;
+      _resolveError = null;
+      _resolvedPath = null;
+    });
+    resolver().then((String? path) {
+      if (!mounted) return;
+      _resolving = false;
+      if (path == null || path.isEmpty) {
+        setState(() => _resolveError = '파일 경로를 확인할 수 없습니다');
+        return;
+      }
+      _resolvedPath = path;
+      if (item.settingKey == null) {
+        // 경로가 풀린 뒤 콘텐츠별 설정 키를 확정한다.
+        _contentKey = path;
+        _settings = ReadingSettingsStore.instance.forContent(path);
+      }
+      _beginKindLoad();
+    }).catchError((Object _) {
+      if (!mounted) return;
+      setState(() {
+        _resolving = false;
+        _resolveError = '파일 경로를 확인할 수 없습니다';
+      });
+    });
+  }
+
+  void _beginKindLoad() {
+    switch (_current.kind) {
+      case ReadingItemKind.image:
+        _loadImage();
+      case ReadingItemKind.book:
+        _openBook();
+      case ReadingItemKind.text:
+        _loadText();
+      case ReadingItemKind.video:
+        _loadVideo();
+    }
+  }
+
+  /// 항목별 경로(지연 경로는 한 번만 해석해 캐시).
+  Future<String?> _pathFor(ReadingItem item) =>
+      _pathCache.putIfAbsent(item, () => item.resolvedPath());
+
+  /// 현재 항목의 해석된 경로(해석 완료 후 호출).
+  String get _path => _resolvedPath ?? '';
+
+  void _loadImage() {
+    if (_imageItems.isEmpty) {
+      setState(() => _imageError = '표시할 이미지가 없습니다');
+      return;
+    }
+    for (final ReadingItem it in _imageItems) {
+      if (it.resolvePath != null) continue; // 지연 경로는 페이지에서 해석
+      if (!File(it.path).existsSync()) {
+        setState(() => _imageError = '파일을 찾을 수 없습니다\n${it.path}');
+        return;
+      }
+    }
+    setState(() => _imageError = null);
+  }
+
+  Future<void> _openBook() async {
+    setState(() {
+      _bookLoading = true;
+      _bookError = null;
+      _bookNeedsPassword = false;
+    });
+    _bookPageCache.clear();
+    BookDocument? doc;
+    try {
+      doc = await openBookDocument(_path);
+    } on PasswordRequiredException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _bookLoading = false;
+        _bookError = e;
+        _bookNeedsPassword = true;
+      });
+      return;
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _bookLoading = false;
+        _bookError = e;
+      });
+      return;
+    }
+    if (!mounted) {
+      await doc.dispose();
+      return;
+    }
+    final BookDocument? old = _book;
+    setState(() {
+      _book = doc;
+      _bookPath = _path;
+      _bookLoading = false;
+      _bookPage = 0;
+    });
+    await old?.dispose();
+  }
+
+  Future<void> _promptBookPassword() async {
+    final TextEditingController controller = TextEditingController();
+    final String? password = await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('비밀번호 필요'),
+        content: TextField(
+          controller: controller,
+          obscureText: true,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '압축 비밀번호'),
+          onSubmitted: (String v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text),
+            child: const Text('열기'),
+          ),
+        ],
+      ),
+    );
+    if (password == null || password.isEmpty) return;
+    await _openBookWith(password);
+  }
+
+  Future<void> _openBookWith(String password) async {
+    setState(() {
+      _bookLoading = true;
+      _bookError = null;
+      _bookNeedsPassword = false;
+    });
+    _bookPageCache.clear();
+    try {
+      final BookDocument doc =
+          await openBookDocument(_path, password: password);
+      if (!mounted) {
+        await doc.dispose();
+        return;
+      }
+      final BookDocument? old = _book;
+      setState(() {
+        _book = doc;
+        _bookLoading = false;
+        _bookPage = 0;
+      });
+      await old?.dispose();
+    } on PasswordRequiredException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _bookLoading = false;
+        _bookError = e;
+        _bookNeedsPassword = true;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _bookLoading = false;
+        _bookError = e;
+      });
+    }
+  }
+
+  Future<void> _loadText() async {
+    setState(() {
+      _textLoading = true;
+      _textError = false;
+    });
+    if (!File(_path).existsSync()) {
+      setState(() {
+        _textLoading = false;
+        _textError = true;
+      });
+      return;
+    }
+    final String text = await TextPreview.readAll(_path);
+    if (!mounted) return;
+    setState(() {
+      _text = text;
+      _textLoading = false;
+      _textError = false;
+    });
+  }
+
+  Future<void> _loadVideo() async {
+    if (_videoItems.isEmpty) {
+      setState(() => _videoError = true);
+      return;
+    }
+    await _startVideo(_videoIndex);
+  }
+
+  /// [index] 동영상을 재생 대기 상태로 만든다(자동 재생 없음).
+  ///
+  /// 화면 전환 시 이전 컨트롤러는 정지/해제된다.
+  Future<void> _startVideo(int index) async {
+    final int token = ++_videoToken;
+    setState(() {
+      _videoReady = false;
+      _videoError = false;
+    });
+    final ReadingItem item = _videoItems[index];
+    String? path;
+    try {
+      path = await _pathFor(item);
+    } catch (_) {
+      path = null;
+    }
+    if (!mounted || token != _videoToken) return;
+    if (path == null || path.isEmpty || !File(path).existsSync()) {
+      setState(() => _videoError = true);
+      return;
+    }
+    final VideoPlayerController? old = _video;
+    final VideoPlayerController controller =
+        VideoPlayerController.file(File(path));
+    try {
+      await controller.initialize();
+      if (!mounted || token != _videoToken) {
+        await controller.dispose();
+        return;
+      }
+      setState(() {
+        _video = controller;
+        _videoReady = true;
+        _videoError = false;
+      });
+      await old?.dispose();
+    } catch (_) {
+      await controller.dispose();
+      if (!mounted || token != _videoToken) return;
+      setState(() => _videoError = true);
+    }
+  }
+
+  void _retry() {
+    final BookDocument? old = _book;
+    final VideoPlayerController? oldVideo = _video;
+    setState(() {
+      _resolvedPath = null;
+      _resolveError = null;
+      _resolving = false;
+      _pathCache.clear();
+      _imageError = null;
+      _book = null;
+      _bookError = null;
+      _bookLoading = false;
+      _bookNeedsPassword = false;
+      _bookPageCache.clear();
+      _text = null;
+      _textLoading = false;
+      _textError = false;
+      _video = null;
+      _videoReady = false;
+      _videoError = false;
+      _videoIndex = 0;
+      _videoToken++;
+      _imageIndex = 0;
+      _bookPage = 0;
+      _scrubbing = false;
+      _scrubValue = 0;
+      _previewLabel = null;
+      _previewBytes = null;
+      _previewToken++;
+      _thumbCache.clear();
+    });
+    old?.dispose();
+    oldVideo?.dispose();
+    _load();
+  }
+
+  // -------------------------------------------------------------- settings
+
+  /// 설정을 바꿔도 보던 위치(페이지/스크롤 비율)에 그대로 남는다.
+  void _apply(ReadingSettings s) {
+    final _ReadingPos before = _capturePosition();
+    // 맞춤/방향이 바뀌면 항목 크기가 달라지므로 시작 위치 계산을 새로 한다.
+    _prefetchTarget = null;
+    _startJumpPending = false;
+    setState(() => _settings = s);
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (!mounted) return;
+      _restorePosition(before);
+      // 스크롤 모드에서는 보던 '항목' 자리로 다시 맞춘다(목록이 새로 붙으므로
+      // 몇 프레임 미뤄 재시도한다). 기준 항목은 바꾸기 전에 잡아 둔다.
+      if (_scrollFlowActive) _scheduleStartJump(before.index);
+    });
+  }
+
+  ScrollController _activeScroll() => switch (_current.kind) {
+        ReadingItemKind.book => _bookScroll,
+        ReadingItemKind.text => _textScroll,
+        _ => _imageScroll,
+      };
+
+  PageController? _activePager() => switch (_current.kind) {
+        ReadingItemKind.book => _bookController,
+        ReadingItemKind.image => _imageController,
+        _ => null,
+      };
+
+  int get _activeIndex => switch (_current.kind) {
+        ReadingItemKind.book => _bookPage,
+        ReadingItemKind.image => _imageIndex,
+        ReadingItemKind.video => _videoIndex,
+        ReadingItemKind.text => 0,
+      };
+
+  _ReadingPos _capturePosition() {
+    if (_settings.flow == ReadingFlow.paged &&
+        _settings.pages != ReadingPages.off) {
+      final PageController? pager = _activePager();
+      final int page = (pager != null && pager.hasClients && pager.page != null)
+          ? pager.page!.round()
+          : _activeIndex;
+      return _ReadingPos(index: page, fraction: 0);
+    }
+    final ScrollController c = _activeScroll();
+    if (!c.hasClients) {
+      return _ReadingPos(index: _activeIndex, fraction: 0);
+    }
+    final double max = c.position.maxScrollExtent;
+    return _ReadingPos(
+      index: _activeIndex,
+      fraction: max > 0 ? (c.offset / max).clamp(0.0, 1.0) : 0,
+    );
+  }
+
+  void _restorePosition(_ReadingPos pos) {
+    if (_settings.flow == ReadingFlow.paged &&
+        _settings.pages != ReadingPages.off) {
+      final PageController? pager = _activePager();
+      if (pager == null || !pager.hasClients) return;
+      final int maxPage = ((pager.position.maxScrollExtent /
+                  (pager.position.viewportDimension <= 0
+                      ? 1
+                      : pager.position.viewportDimension))
+              .round())
+          .clamp(0, 100000);
+      final int target = pos.index.clamp(0, maxPage);
+      if ((pager.page ?? 0).round() != target) pager.jumpToPage(target);
+      return;
+    }
+    final ScrollController c = _activeScroll();
+    if (!c.hasClients) return;
+    final double max = c.position.maxScrollExtent;
+    final double target = (pos.fraction * max).clamp(0.0, max);
+    if ((c.offset - target).abs() > 1) c.jumpTo(target);
+  }
+
+  /// 맞춤 방식을 돌아가며 바꾼다(담기 → 좌우 → 상하 → 커스텀).
+  void _cycleFit() {
+    final ReadingFit next = switch (_settings.fit) {
+      ReadingFit.contain => ReadingFit.fitWidth,
+      ReadingFit.fitWidth => ReadingFit.fitHeight,
+      ReadingFit.fitHeight => ReadingFit.custom,
+      ReadingFit.custom => ReadingFit.contain,
+    };
+    _apply(_settings.copyWith(fit: next));
+  }
+
+  /// 커스텀 여백 비율을 고른다.
+  ///
+  /// 값은 '남길 여백'이다. 100%면 담기(자르지 않음) 그대로, 0%면 스크롤
+  /// 방향과 직각인 쪽을 꽉 채우고 남는 부분을 잘라 낸다. 스크롤 방향(주
+  /// 방향)은 어떤 값에서도 자르지 않는다.
+  Future<void> _editCustomScale() async {
+    double value = _settings.customScale
+        .clamp(ReadingSettings.minCustomScale, ReadingSettings.maxCustomScale);
+    final double? result = await showDialog<double>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setLocal) => AlertDialog(
+          title: const Text('커스텀 여백'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                '${(value * 100).round()}%',
+                style: Theme.of(ctx).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _settings.axis == ReadingAxis.horizontal
+                    ? '위아래 여백을 얼마나 없앨지 (100% = 담기 그대로)'
+                    : '좌우 여백을 얼마나 없앨지 (100% = 담기 그대로)',
+                style: Theme.of(ctx).textTheme.bodySmall,
+              ),
+              Slider(
+                value: value,
+                min: ReadingSettings.minCustomScale,
+                max: ReadingSettings.maxCustomScale,
+                divisions: 20,
+                label: '${(value * 100).round()}%',
+                onChanged: (double v) => setLocal(() => value = v),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(value),
+              child: const Text('적용'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != null) {
+      _apply(_settings.copyWith(fit: ReadingFit.custom, customScale: result));
+    }
+  }
+
+  Future<void> _editGap() async {
+    double value = _settings.gap;
+    final double? result = await showDialog<double>(
+      context: context,
+      builder: (BuildContext ctx) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setLocal) => AlertDialog(
+          title: const Text('페이지 간격'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text('${value.round()} px'),
+              Slider(
+                value: value.clamp(
+                  ReadingSettings.minGap,
+                  ReadingSettings.maxGap,
+                ),
+                min: ReadingSettings.minGap,
+                max: ReadingSettings.maxGap,
+                divisions: 48,
+                label: '${value.round()}',
+                onChanged: (double v) => setLocal(() => value = v),
+              ),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('취소'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(value),
+              child: const Text('적용'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != null) _apply(_settings.copyWith(gap: result));
+  }
+
+  Future<void> _saveTo(bool global) async {
+    final ReadingSettingsStore store = ReadingSettingsStore.instance;
+    if (global) {
+      await store.saveGlobal(_settings);
+    } else {
+      await store.saveForContent(_contentKey, _settings);
+    }
+    if (!mounted) return;
+    _snack(global ? '전역 설정으로 저장했습니다' : '이 콘텐츠에 저장했습니다');
+  }
+
+  Future<void> _savePresetDialog() async {
+    final TextEditingController controller = TextEditingController();
+    final String? name = await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('프리셋 이름'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '예: 야간 만화'),
+          onSubmitted: (String v) => Navigator.of(ctx).pop(v),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text),
+            child: const Text('저장'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.trim().isEmpty) return;
+    await ReadingSettingsStore.instance.savePreset(name, _settings);
+    if (!mounted) return;
+    setState(() {});
+    _snack('프리셋 "${name.trim()}"을(를) 저장했습니다');
+  }
+
+  Future<void> _deletePresetDialog() async {
+    final List<ReadingPreset> user = ReadingSettingsStore.instance.presets
+        .where((ReadingPreset p) => !p.builtIn)
+        .toList(growable: false);
+    if (user.isEmpty) {
+      _snack('삭제할 프리셋이 없습니다');
+      return;
+    }
+    final String? name = await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => SimpleDialog(
+        title: const Text('프리셋 삭제'),
+        children: <Widget>[
+          for (final ReadingPreset p in user)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(ctx).pop(p.name),
+              child: Text(p.name),
+            ),
+        ],
+      ),
+    );
+    if (name == null) return;
+    await ReadingSettingsStore.instance.deletePreset(name);
+    if (!mounted) return;
+    setState(() {});
+    _snack('프리셋 "$name"을(를) 삭제했습니다');
+  }
+
+  // ------------------------------------------------------------ open with
+
+  String _mimeFor(String path) {
+    final String lower = path.toLowerCase();
+    final int dot = lower.lastIndexOf('.');
+    final String ext = dot < 0 ? '' : lower.substring(dot);
+    switch (ext) {
+      case '.png':
+        return 'image/png';
+      case '.jpg':
+      case '.jpeg':
+        return 'image/jpeg';
+      case '.gif':
+        return 'image/gif';
+      case '.webp':
+        return 'image/webp';
+      case '.bmp':
+        return 'image/bmp';
+      case '.mp4':
+        return 'video/mp4';
+      case '.mkv':
+        return 'video/x-matroska';
+      case '.webm':
+        return 'video/webm';
+      case '.pdf':
+        return 'application/pdf';
+      case '.zip':
+      case '.cbz':
+        return 'application/zip';
+      case '.rar':
+      case '.cbr':
+        return 'application/vnd.rar';
+      case '.7z':
+      case '.cb7':
+        return 'application/x-7z-compressed';
+      case '.txt':
+      case '.log':
+      case '.md':
+        return 'text/plain';
+      default:
+        return 'application/octet-stream';
+    }
+  }
+
+  Future<void> _openWithSheet() async {
+    final ReadingItem item = _current;
+    final String path = _path.isNotEmpty ? _path : item.path;
+    final String mime = _mimeFor(path);
+    List<OpenWithTarget> targets;
+    try {
+      targets = await ExternalOpen.resolveOpeners(mime);
+    } catch (_) {
+      targets = const <OpenWithTarget>[];
+    }
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      builder: (BuildContext ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: <Widget>[
+            ListTile(
+              leading: const Icon(Icons.open_in_new),
+              title: const Text('다른앱으로 열기'),
+              onTap: () {
+                Navigator.of(ctx).pop();
+                _launchOpen(mime, null);
+              },
+            ),
+            const Divider(height: 1),
+            for (final OpenWithTarget t in targets)
+              ListTile(
+                leading: const Icon(Icons.apps),
+                title: Text(t.label),
+                subtitle: Text(t.package),
+                onTap: () {
+                  Navigator.of(ctx).pop();
+                  _launchOpen(mime, t.package);
+                },
+              ),
+            if (targets.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Text('이 종류를 열 수 있는 앱을 찾지 못했습니다'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _launchOpen(String mime, String? packageName) async {
+    final String path = _path.isNotEmpty ? _path : _current.path;
+    bool ok;
+    try {
+      ok = await ExternalOpen.openWith(
+        path,
+        mimeType: mime,
+        packageName: packageName,
+      );
+    } catch (_) {
+      ok = false;
+    }
+    if (!mounted) return;
+    if (!ok) _snack('연결 프로그램을 실행하지 못했습니다');
+  }
+
+  Future<void> _shortcutDialog() async {
+    bool supported;
+    try {
+      supported = await ExternalOpen.canPinShortcut();
+    } catch (_) {
+      supported = false;
+    }
+    if (!mounted) return;
+    if (!supported) {
+      await showDialog<void>(
+        context: context,
+        builder: (BuildContext ctx) => AlertDialog(
+          title: const Text('바로가기'),
+          content: const Text('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다.'),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('확인'),
+            ),
+          ],
+        ),
+      );
+      return;
+    }
+    final String? target = await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => SimpleDialog(
+        title: const Text('바로가기 추가'),
+        children: <Widget>[
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(ctx).pop('laf'),
+            child: const Text('LAF 리딩모드로 열기'),
+          ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(ctx).pop('external'),
+            child: const Text('다른앱으로 열기'),
+          ),
+        ],
+      ),
+    );
+    if (target == null) return;
+    final String path = _path.isNotEmpty ? _path : _current.path;
+    bool ok;
+    try {
+      ok = await ExternalOpen.pinShortcut(
+        filePath: path,
+        label: _current.name,
+        target: target,
+        mimeType: _mimeFor(path),
+      );
+    } catch (_) {
+      ok = false;
+    }
+    if (!mounted) return;
+    _snack(ok ? '바로가기를 추가했습니다' : '바로가기를 추가하지 못했습니다');
+  }
+
+  void _snack(String message) {
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  // ------------------------------------------------------- 진행도/스크러버
+
+  /// [i]번째 항목이 차지하는 주 방향 크기(간격 포함).
+  double _extentAt(int i, Size vp) {
+    final Size box = readingContentSize(_settings, vp, _aspectAt(i));
+    return (_settings.axis == ReadingAxis.vertical ? box.height : box.width) +
+        _settings.gap;
+  }
+
+  /// [index]번째 항목이 시작하는 스크롤 위치(px).
+  double _offsetForIndex(int index, Size vp) {
+    double acc = 0;
+    for (int i = 0; i < index; i++) {
+      acc += _extentAt(i, vp);
+    }
+    return acc;
+  }
+
+  /// 스크롤 위치(px)에 놓인 항목 번호와 그 항목의 시작 위치를 찾는다.
+  ///
+  /// 항목 크기가 제각각이라(웹툰) 화면 높이로 나눠서는 알 수 없다.
+  /// 스크롤 중에는 보통 한 칸씩만 움직이므로 지금 위치에서 걸어가며 찾는다.
+  (int, double) _indexAt(double pixels, int count, Size vp, int hint) {
+    if (count <= 0) return (0, 0);
+    int i = hint.clamp(0, count - 1);
+    double start = _offsetForIndex(i, vp);
+    while (i > 0 && pixels < start) {
+      i--;
+      start -= _extentAt(i, vp);
+    }
+    while (i < count - 1 && pixels >= start + _extentAt(i, vp)) {
+      start += _extentAt(i, vp);
+      i++;
+    }
+    return (i, start);
+  }
+
+  void _onImageScroll() {
+    if (!_imageScroll.hasClients) return;
+    final ScrollPosition pos = _imageScroll.position;
+    if (pos.maxScrollExtent <= 0 || pos.viewportDimension <= 0) return;
+    final (int idx, double start) = _indexAt(
+      pos.pixels,
+      _imageItems.length,
+      MediaQuery.sizeOf(context),
+      _anchorIndex,
+    );
+    _anchorIndex = idx;
+    _anchorOffset = start;
+    if (idx != _imageIndex) setState(() => _imageIndex = idx);
+  }
+
+  void _onBookScroll() {
+    if (!_bookScroll.hasClients) return;
+    final ScrollPosition pos = _bookScroll.position;
+    final int count = _book?.pageCount ?? 0;
+    if (pos.maxScrollExtent <= 0 || pos.viewportDimension <= 0 || count == 0) {
+      return;
+    }
+    final (int idx, double start) = _indexAt(
+      pos.pixels,
+      count,
+      MediaQuery.sizeOf(context),
+      _anchorIndex,
+    );
+    _anchorIndex = idx;
+    _anchorOffset = start;
+    if (idx != _bookPage) setState(() => _bookPage = idx);
+    // 다음 페이지들을 미리 받아 두어 스크롤이 걸리지 않게 한다(상한 있음).
+    if (_settings.pages == ReadingPages.off) {
+      for (int i = idx; i <= idx + 2 && i < count; i++) {
+        unawaited(_pageFuture(i));
+      }
+      _trimBookCache(keepFrom: idx - 1);
+    }
+  }
+
+  /// 스크롤 모드에서 메모리를 묶기 위해 먼 쪽 페이지는 버린다.
+  void _trimBookCache({required int keepFrom}) {
+    if (_bookPageCache.length <= 8) return;
+    final List<int> keys = _bookPageCache.keys.toList()..sort();
+    for (final int k in keys) {
+      if (_bookPageCache.length <= 8) break;
+      if (k < keepFrom) _bookPageCache.remove(k);
+    }
+  }
+
+  void _onTextScroll() {
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  int _indexForProgress(double t, int count) {
+    if (count <= 1) return 0;
+    return (t.clamp(0, 1) * (count - 1)).round().clamp(0, count - 1);
+  }
+
+  bool get _bookSpreadMode {
+    if (_settings.pages == ReadingPages.off) return false;
+    final Size vp = MediaQuery.sizeOf(context);
+    return effectivePageCount(
+          _settings.pages,
+          viewportWidth: vp.width,
+          viewportHeight: vp.height,
+        ) >=
+        2;
+  }
+
+  /// 0..1 현재 진행도.
+  double get _progress {
+    switch (_current.kind) {
+      case ReadingItemKind.image:
+        return _imageItems.length <= 1
+            ? 0
+            : _imageIndex / (_imageItems.length - 1);
+      case ReadingItemKind.video:
+        return _videoItems.length <= 1
+            ? 0
+            : _videoIndex / (_videoItems.length - 1);
+      case ReadingItemKind.book:
+        final int count = _book?.pageCount ?? 0;
+        return count <= 1 ? 0 : _bookPage / (count - 1);
+      case ReadingItemKind.text:
+        if (!_textScroll.hasClients) return 0;
+        final ScrollPosition pos = _textScroll.position;
+        if (pos.maxScrollExtent <= 0) return 0;
+        return (pos.pixels / pos.maxScrollExtent).clamp(0, 1).toDouble();
+    }
+  }
+
+  /// 페이지/항목 인덱스 -> 책 페이지 번호(스프레드 보정).
+  int _bookPageAt(double t) =>
+      _indexForProgress(t, _book?.pageCount ?? 1);
+
+  int _bookViewIndexForPage(int page) {
+    final BookDocument? doc = _book;
+    if (doc == null || !_bookSpreadMode) return page;
+    final List<BookSpread> spreads = bookSpreads(doc.pageCount);
+    final int i =
+        spreads.indexWhere((BookSpread s) => s.left == page || s.right == page);
+    return i < 0 ? 0 : i;
+  }
+
+  void _startScrub() {
+    final double v = _progress;
+    setState(() {
+      _scrubbing = true;
+      _scrubValue = v;
+      _previewLabel = _previewLabelFor(v);
+    });
+    _loadPreviewThumb(v);
+  }
+
+  void _updateScrub(double t) {
+    final double v = t.clamp(0, 1).toDouble();
+    setState(() {
+      _scrubbing = true;
+      _scrubValue = v;
+      _previewLabel = _previewLabelFor(v);
+    });
+    _loadPreviewThumb(v);
+  }
+
+  void _endScrub(double t) {
+    final double v = t.clamp(0, 1).toDouble();
+    setState(() {
+      _scrubbing = false;
+      _scrubValue = v;
+      _previewLabel = null;
+      _previewBytes = null;
+    });
+    _previewToken++;
+    _jumpToProgress(v);
+  }
+
+  void _jumpToProgress(double t) {
+    final Size vp = MediaQuery.sizeOf(context);
+    // 사용자가 직접 이동했으니 시작 위치 자동 맞춤은 멈춘다.
+    _startJumpPending = false;
+    switch (_current.kind) {
+      case ReadingItemKind.image:
+        final int idx = _indexForProgress(t, _imageItems.length);
+        _imageIndex = idx;
+        if (_settings.flow == ReadingFlow.paged) {
+          if (_imageController.hasClients) _imageController.jumpToPage(idx);
+        } else if (_imageScroll.hasClients) {
+          final ScrollPosition pos = _imageScroll.position;
+          _imageScroll.jumpTo(
+            _offsetForIndex(idx, vp).clamp(0, pos.maxScrollExtent).toDouble(),
+          );
+        }
+        setState(() {});
+      case ReadingItemKind.video:
+        final int idx = _indexForProgress(t, _videoItems.length);
+        _videoIndex = idx;
+        if (_videoController.hasClients) _videoController.jumpToPage(idx);
+        _startVideo(idx);
+      case ReadingItemKind.book:
+        final int page = _bookPageAt(t);
+        _bookPage = page;
+        if (_settings.pages == ReadingPages.off) {
+          if (_bookScroll.hasClients) {
+            final ScrollPosition pos = _bookScroll.position;
+            _bookScroll.jumpTo(
+              _offsetForIndex(page, vp).clamp(0, pos.maxScrollExtent).toDouble(),
+            );
+          }
+        } else if (_bookController.hasClients) {
+          _bookController.jumpToPage(_bookViewIndexForPage(page));
+        }
+        setState(() {});
+      case ReadingItemKind.text:
+        if (_textScroll.hasClients) {
+          final ScrollPosition pos = _textScroll.position;
+          _textScroll.jumpTo((t * pos.maxScrollExtent).clamp(0, pos.maxScrollExtent).toDouble());
+        }
+        setState(() {});
+    }
+  }
+
+  String _previewLabelFor(double t) {
+    switch (_current.kind) {
+      case ReadingItemKind.image:
+        final int idx = _indexForProgress(t, _imageItems.length);
+        return '${idx + 1} / ${_imageItems.length} · ${_imageItems[idx].name}';
+      case ReadingItemKind.video:
+        final int idx = _indexForProgress(t, _videoItems.length);
+        final String base =
+            '${idx + 1} / ${_videoItems.length} · ${_videoItems[idx].name}';
+        final VideoPlayerController? v = _video;
+        if (idx == _videoIndex && v != null && v.value.isInitialized) {
+          return '$base · ${_stamp(v.value.position)} / ${_stamp(v.value.duration)}';
+        }
+        return base;
+      case ReadingItemKind.book:
+        final BookDocument? doc = _book;
+        if (doc == null) return '-';
+        final int page = _indexForProgress(t, doc.pageCount);
+        return '${page + 1} / ${doc.pageCount}';
+      case ReadingItemKind.text:
+        final int pct = (t.clamp(0, 1) * 100).round();
+        final String line = _lineAt(t);
+        return line.isEmpty ? '$pct%' : '$pct% · $line';
+    }
+  }
+
+  String _stamp(Duration d) {
+    final int total = d.inSeconds;
+    final int m = total ~/ 60;
+    final int s = total % 60;
+    return '$m:${s.toString().padLeft(2, '0')}';
+  }
+
+  /// 텍스트에서 진행도 [t] 위치의 첫 줄.
+  String _lineAt(double t) {
+    final String? text = _text;
+    if (text == null || text.isEmpty) return '';
+    final int start = (t.clamp(0, 1) * text.length).floor().clamp(0, text.length - 1);
+    final int end = text.indexOf('\n', start);
+    final String line =
+        (end < 0 ? text.substring(start) : text.substring(start, end)).trim();
+    return line.length > 40 ? '${line.substring(0, 40)}…' : line;
+  }
+
+  Future<Uint8List?> _thumbFor(
+    String key,
+    Future<Uint8List?> Function() load,
+  ) async {
+    if (_thumbCache.containsKey(key)) return _thumbCache[key];
+    Uint8List? bytes;
+    try {
+      bytes = await load();
+    } catch (_) {
+      bytes = null;
+    }
+    _thumbCache[key] = bytes;
+    while (_thumbCache.length > _thumbCap) {
+      _thumbCache.remove(_thumbCache.keys.first);
+    }
+    return bytes;
+  }
+
+  Future<void> _loadPreviewThumb(double t) async {
+    final int token = ++_previewToken;
+    Uint8List? bytes;
+    switch (_current.kind) {
+      case ReadingItemKind.book:
+        final BookDocument? doc = _book;
+        if (doc != null) {
+          final int page = _indexForProgress(t, doc.pageCount);
+          bytes = await _thumbFor('book:$page', () => doc.pageBytes(page));
+        }
+      case ReadingItemKind.image:
+        final int idx = _indexForProgress(t, _imageItems.length);
+        final ReadingItem item = _imageItems[idx];
+        final String? path = await _pathFor(item);
+        if (path != null && path.isNotEmpty) {
+          bytes = await _thumbFor('img:$path', () async {
+            final File f = File(path);
+            return f.existsSync() ? f.readAsBytes() : null;
+          });
+        }
+      case ReadingItemKind.video:
+      case ReadingItemKind.text:
+        bytes = null;
+    }
+    if (!mounted || token != _previewToken) return;
+    setState(() => _previewBytes = bytes);
+  }
+
+  // --------------------------------------------------------------- build
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        children: <Widget>[
+          Positioned.fill(
+            // 넘김/스크롤 어느 쪽이든 바 여닫기 규칙이 적용되도록 본문 전체에 건다.
+            child: NotificationListener<ScrollNotification>(
+              onNotification: _onScrollNotify,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _toggleChrome,
+                // 좌우 스크롤에서는 세로 끌기가 비어 있다. 쓸어내리면 바를 보여 준다.
+                onVerticalDragUpdate: _onVerticalPull,
+                onVerticalDragEnd: (DragEndDetails _) => _verticalPull = 0,
+                onVerticalDragCancel: () => _verticalPull = 0,
+                child: _buildBody(),
+              ),
+            ),
+          ),
+          if (_showChrome && widget.items.isNotEmpty) ...<Widget>[
+            Positioned(top: 0, left: 0, right: 0, child: _buildTopOverlay()),
+            Positioned(bottom: 0, left: 0, right: 0, child: _buildBottomBar()),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody() {
+    if (widget.items.isEmpty) {
+      return _errorView('표시할 항목이 없습니다');
+    }
+    if (_resolveError != null) return _errorView(_resolveError!);
+    if (_resolving) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    switch (_current.kind) {
+      case ReadingItemKind.image:
+        return _buildImageBody();
+      case ReadingItemKind.book:
+        return _buildBookBody();
+      case ReadingItemKind.text:
+        return _buildTextBody();
+      case ReadingItemKind.video:
+        return _buildVideoBody();
+    }
+  }
+
+  // image ---------------------------------------------------------------
+
+  Widget _buildImageBody() {
+    if (_imageError != null) return _errorView(_imageError!);
+    final Size vp = MediaQuery.sizeOf(context);
+    final bool vertical = _settings.axis == ReadingAxis.vertical;
+    if (_settings.flow == ReadingFlow.paged) {
+      return PageView.builder(
+        key: const Key('rd_pager'),
+        controller: _imageController,
+        scrollDirection: vertical ? Axis.vertical : Axis.horizontal,
+        itemCount: _imageItems.length,
+        onPageChanged: (int i) => setState(() => _imageIndex = i),
+        itemBuilder: (BuildContext c, int i) => _pagedItem(
+          vp: vp,
+          aspect: _aspectForImage(_imageItems[i]),
+          content: _imageContent(_imageItems[i], BoxFit.contain),
+        ),
+      );
+    }
+    // 스크롤: 항목이 원본 비율대로 이어진다(주 방향은 자르지 않음).
+    return ListView.builder(
+      key: const Key('rd_scroller'),
+      controller: _imageScroll,
+      scrollDirection: vertical ? Axis.vertical : Axis.horizontal,
+      // 항목 크기를 미리 알려 주어(비율 기반) 아직 만들지 않은 항목까지
+      // 정확한 위치로 바로 이동할 수 있게 한다. 이래야 로딩 중에 화면이
+      // 밀리지 않는다.
+      itemExtentBuilder: (int i, SliverLayoutDimensions _) => _extentAt(i, vp),
+      scrollCacheExtent: const ScrollCacheExtent.viewport(1.0),
+      itemCount: _imageItems.length,
+      itemBuilder: (BuildContext c, int i) => _scrollItem(
+        vp: vp,
+        aspect: _aspectForImage(_imageItems[i]),
+        content: _imageContent(_imageItems[i], BoxFit.contain),
+      ),
+    );
+  }
+
+  /// 페이지(넘김) 모드 항목: 한 화면 안에 맞춤대로 놓는다.
+  ///
+  /// 맞춤/커스텀 여백 때문에 내용이 화면보다 커지면 자르지 않고 밀어서 본다.
+  Widget _pagedItem({
+    required Size vp,
+    required double aspect,
+    required Widget content,
+  }) {
+    final Size size = readingContentSize(_settings, vp, aspect);
+    final bool overflows = size.width > vp.width + 0.5 ||
+        size.height > vp.height + 0.5;
+    final Widget sized =
+        SizedBox(width: size.width, height: size.height, child: content);
+    return Padding(
+      padding: EdgeInsets.all(_settings.gap / 2),
+      child: overflows
+          ? InteractiveViewer(
+              minScale: 1,
+              maxScale: 6,
+              // 화면보다 큰 내용을 밀어 볼 수 있게 한다(자르지 않음).
+              constrained: false,
+              child: sized,
+            )
+          : Center(child: sized),
+    );
+  }
+
+  /// 스크롤 모드 항목: 주 방향은 원본 비율대로, 직각 방향은 맞춤대로.
+  ///
+  /// 직각 방향이 화면보다 커지는 맞춤(예: 좌우 스크롤 + 상하 늘림에서 아주
+  /// 좁은 사진)이면 잘라 내지 않고 화면 밖으로 이어 그린다. 주 방향(스크롤
+  /// 방향)은 어떤 맞춤에서도 자르지 않는다.
+  Widget _scrollItem({
+    required Size vp,
+    required double aspect,
+    required Widget content,
+  }) {
+    final Size size = readingContentSize(_settings, vp, aspect);
+    final bool vertical = _settings.axis == ReadingAxis.vertical;
+    return Padding(
+      padding: EdgeInsets.all(_settings.gap / 2),
+      // 주 방향 크기는 항목 크기가 정하고(그래야 이어짐이 원본대로다),
+      // 직각 방향은 화면이 정한다. 직각 방향으로 더 큰 맞춤(예: 좌우 스크롤 +
+      // 상하 늘림에서 아주 좁은 사진)이면 잘라 내지 않고 넘겨 그린다.
+      child: SizedBox(
+        width: vertical ? null : size.width,
+        height: vertical ? size.height : null,
+        child: OverflowBox(
+          fit: OverflowBoxFit.deferToChild,
+          alignment: Alignment.center,
+          // 최소 제약을 0으로 풀어야 내용이 제 크기대로 그려진다(넘침 허용).
+          minWidth: 0,
+          minHeight: 0,
+          maxWidth: double.infinity,
+          maxHeight: double.infinity,
+          child: SizedBox(
+            width: size.width,
+            height: size.height,
+            child: content,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _imageContent(ReadingItem item, BoxFit fit) {
+    if (item.resolvePath == null) {
+      return _imageWithAspect(item, FileImage(File(item.path)), fit);
+    }
+    return FutureBuilder<String?>(
+      future: _pathFor(item),
+      builder: (BuildContext c, AsyncSnapshot<String?> snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final String? path = snap.data;
+        if (path == null || path.isEmpty || !File(path).existsSync()) {
+          return const _MissingFile();
+        }
+        return _imageWithAspect(item, FileImage(File(path)), fit);
+      },
+    );
+  }
+
+  /// 이미지를 그리면서 실제 디코드된 비율을 기억한다.
+  ///
+  /// 파일 헤더만으로는 알 수 없는 곳(압축 파일 안 페이지, 기기 사진)도
+  /// 이 경로로 정확한 비율을 얻는다. 비율을 알아야 항목 크기와 시작 위치가
+  /// 원본대로 잡힌다.
+  Widget _imageWithAspect(ReadingItem item, ImageProvider provider, BoxFit fit) {
+    return AspectProbe(
+      provider: provider,
+      onAspect: (double a) => _recordImageAspect(item, a),
+      child: Image(
+        image: provider,
+        fit: fit,
+        gaplessPlayback: true,
+        errorBuilder: (BuildContext c, Object e, StackTrace? s) =>
+            const _BrokenImage(),
+      ),
+    );
+  }
+
+  // book ---------------------------------------------------------------
+
+  Future<Uint8List> _pageFuture(int index) {
+    return _bookPageCache.putIfAbsent(
+      index,
+      () async {
+        // 디스크 캐시(설정한 기간)에 있으면 그걸 먼저 쓴다.
+        final String? bookPath = _bookPath;
+        if (bookPath != null && bookPath.isNotEmpty) {
+          final FileStat stat;
+          try {
+            stat = await File(bookPath).stat();
+          } catch (_) {
+            return _book!.pageBytes(index);
+          }
+          final Uint8List? cached = await ArchiveCache.instance.readPage(
+            bookPath,
+            index,
+            mtimeMs: stat.modified.millisecondsSinceEpoch,
+            sizeBytes: stat.size,
+          );
+          if (cached != null) return cached;
+          final Uint8List bytes = await _book!.pageBytes(index);
+          await ArchiveCache.instance.writePage(
+            bookPath,
+            index,
+            bytes,
+            mtimeMs: stat.modified.millisecondsSinceEpoch,
+            sizeBytes: stat.size,
+          );
+          return bytes;
+        }
+        return _book!.pageBytes(index);
+      },
+    );
+  }
+
+  /// 항목별 비율(높이/너비). 그려질 때 실제 디코드 값으로 채워진다.
+  final Map<int, double> _bookAspects = <int, double>{};
+
+  /// 스크롤 모드 이미지 비율(높이/너비).
+  final Map<ReadingItem, double> _imageAspects = <ReadingItem, double>{};
+
+  /// 아직 재지 못한 항목에 쓸 비율 추정값(표본을 재면 갱신된다).
+  double _bookAspectEstimate = 1.42;
+  double _imageAspectEstimate = 1.4;
+
+  /// 시작 위치를 맞추기 위해 앞쪽 비율을 미리 확보한 대상 위치.
+  int? _prefetchTarget;
+  bool _bookPrefetchDone = false;
+  bool _imagePrefetchDone = false;
+
+  /// 이미지 시작 위치를 맞출 때 거슬러 올라가 비율을 미리 재는 최대 개수.
+  ///
+  /// 헤더만 읽는 프로브라 항목당 비용이 작다. 여기까지는 정확한 크기로
+  /// 시작 위치를 잡고, 그보다 더 뒤면 추정값 + 보정으로 맞춘다.
+  static const int _maxPrefetchLookback = 4000;
+
+  double _aspectForImage(ReadingItem item) =>
+      _imageAspects[item] ?? _imageAspectEstimate;
+
+  double _aspectForBook(int index) =>
+      _bookAspects[index] ?? _bookAspectEstimate;
+
+  /// 스크롤 모드에서 시작 항목 위치로 아직 이동하지 않았는지.
+  bool _startJumpPending = false;
+
+  /// 이동해야 할 항목 번호(스크롤 위치가 흔들려도 놓치지 않게 잡아 둔다).
+  int? _pendingJumpIndex;
+
+  /// 화면 기준이 되는 항목 번호와 그 항목의 시작 위치(px).
+  ///
+  /// 항목 크기(비율)를 늦게 알게 되어 앞쪽 크기가 바뀌면 스크롤 위치가
+  /// 통째로 밀린다. 그때 이 기준 항목을 같은 자리에 다시 붙여 준다.
+  int _anchorIndex = 0;
+  double _anchorOffset = 0;
+
+  /// 지금 손가락으로 끌고 있는 중인지(끄는 동안에는 자동 보정을 멈춘다).
+  bool _dragging = false;
+
+  /// 보정 예약(프레임당 한 번만 계산한다).
+  bool _reanchorScheduled = false;
+
+  /// 다시 그리기 예약(프레임당 한 번만).
+  bool _relayoutScheduled = false;
+
+  /// 세로로 쓸어내린 양(바를 보여 줄지 판단).
+  double _verticalPull = 0;
+
+  /// 사용자가 직접 스크롤했는지(그 뒤에는 자동 이동을 하지 않는다).
+  bool _userScrolled = false;
+
+  /// 디스크 캐시 키로 쓸 책 파일 경로(해석된 경로).
+  String? _bookPath;
+
+  /// 디코드된 비율을 기록한다(이미지 항목).
+  void _recordImageAspect(ReadingItem item, double aspect) {
+    final double a = aspect.clamp(0.2, 8.0);
+    final double? known = _imageAspects[item];
+    if (known != null && (known - a).abs() < 0.01) return;
+    _imageAspects[item] = a;
+    if (known == null) _imageAspectEstimate = a;
+    _scheduleRelayout();
+  }
+
+  /// 디코드된 비율을 기록한다(책 페이지).
+  void _recordBookAspect(int index, double aspect) {
+    final double a = aspect.clamp(0.2, 8.0);
+    final double? known = _bookAspects[index];
+    if (known != null && (known - a).abs() < 0.01) return;
+    _bookAspects[index] = a;
+    if (known == null) _bookAspectEstimate = a;
+    _scheduleRelayout();
+  }
+
+  /// 레이아웃 밀림을 피해 다음 프레임에 다시 그리고, 앞쪽 크기가 바뀌었으면
+  /// 화면에 보이는 내용이 밀리지 않게 다시 붙인다.
+  ///
+  /// 측정이 몰려도 프레임당 한 번만 처리한다(화면이 튀지 않게).
+  void _scheduleRelayout() {
+    _scheduleReanchor();
+    if (_relayoutScheduled) return;
+    _relayoutScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      _relayoutScheduled = false;
+      if (!mounted) return;
+      setState(() {});
+      _jumpToStartIndex();
+    });
+  }
+
+  /// 이미지 파일의 비율을 헤더만 읽어 미리 확보한다(빠름).
+  Future<void> _probeImageAspect(ReadingItem item) async {
+    if (_imageAspects.containsKey(item)) return;
+    final String? path = await _pathFor(item);
+    if (path == null || path.isEmpty) return;
+    final ImageSize? size = await ImageSizeProbe.instance.size(path);
+    if (!mounted || size == null || size.width <= 0 || size.height <= 0) return;
+    _recordImageAspect(item, size.aspect);
+  }
+
+  /// 시작 항목 앞쪽 항목들의 비율을 미리 확보한다.
+  ///
+  /// 이미지는 헤더만 읽어 전부 재고(동시 실행은 프로브가 조절), 책은 여러
+  /// 지점에서 몇 장을 표본으로 재어 추정값을 만든다(만화는 보통 같은 크기).
+  /// 결과가 도착할 때마다 [_jumpToStartIndex]가 위치를 다시 맞춘다.
+  Future<void> _prefetchPrecedingAspects(int target) async {
+    if (target <= 0 || _prefetchTarget == target) return;
+    _prefetchTarget = target;
+    _imagePrefetchDone = false;
+    _bookPrefetchDone = false;
+    if (_current.kind == ReadingItemKind.book) {
+      await _prefetchBookAspects(target);
+    } else {
+      await _prefetchImageAspects(target);
+    }
+    if (!mounted) return;
+    _scheduleRelayout();
+  }
+
+  Future<void> _prefetchImageAspects(int target) async {
+    final int from =
+        target > _maxPrefetchLookback ? target - _maxPrefetchLookback : 0;
+    final List<Future<void>> jobs = <Future<void>>[];
+    for (int i = from; i < target; i++) {
+      // 지연 경로(기기 사진/네트워크)는 여기서 미리 해석하면 수백 개를
+      // 내려받게 되므로 건너뛴다. 페이지에서 볼 때 해석된다.
+      if (_imageItems[i].resolvePath != null) continue;
+      jobs.add(_probeImageAspect(_imageItems[i]));
+    }
+    await Future.wait(jobs);
+    // 재지 못한 항목(헤더 해석 실패 등)은 추정값으로 두고 더 기다리지 않는다.
+    _imagePrefetchDone = true;
+  }
+
+  Future<void> _prefetchBookAspects(int target) async {
+    final Set<int> samples = <int>{
+      0,
+      target ~/ 4,
+      target ~/ 2,
+      (target * 3) ~/ 4,
+      target - 1,
+    };
+    final List<double> found = <double>[];
+    for (final int i in samples) {
+      if (!mounted) return;
+      if (i < 0) continue;
+      if (_bookAspects.containsKey(i)) {
+        found.add(_bookAspects[i]!);
+        continue;
+      }
+      try {
+        final Uint8List bytes = await _pageFuture(i);
+        final double? aspect = await imageAspectOfBytes(bytes);
+        if (aspect != null) {
+          _bookAspects[i] = aspect.clamp(0.2, 8.0);
+          found.add(aspect);
+        }
+      } catch (_) {
+        // 못 재면 추정값을 그대로 쓴다.
+      }
+    }
+    if (found.isNotEmpty) {
+      found.sort();
+      _bookAspectEstimate = found[found.length ~/ 2];
+    }
+    _bookPrefetchDone = true;
+  }
+
+  /// 지금 보는 종류가 '이어지는 스크롤' 방식인지.
+  bool get _scrollFlowActive => switch (_current.kind) {
+        ReadingItemKind.book => _settings.pages == ReadingPages.off,
+        ReadingItemKind.text => false,
+        _ => _settings.flow == ReadingFlow.scroll,
+      };
+
+  /// 지금 보는 종류의 [i]번째 항목 비율.
+  double _aspectAt(int i) => switch (_current.kind) {
+        ReadingItemKind.book => _aspectForBook(i),
+        ReadingItemKind.image when i >= 0 && i < _imageItems.length =>
+          _aspectForImage(_imageItems[i]),
+        _ => 1.0,
+      };
+
+  /// 앞쪽(0..target-1) 비율을 다 알게 됐는지.
+  bool _precedingAspectsReady(int target) {
+    if (_current.kind == ReadingItemKind.book) return _bookPrefetchDone;
+    return _imagePrefetchDone;
+  }
+
+  /// 스크롤 모드에서도 시작 항목 위치로 이동한다(웹툰처럼 이어 보는 모드).
+  ///
+  /// 항목 크기는 화면에 그릴 때와 같은 [readingContentSize]로 계산한다.
+  /// 비율을 나중에 알게 되면 그때마다 다시 맞춘다(사용자가 스크롤하면 멈춤).
+  void _scheduleStartJump([int? index]) {
+    _pendingJumpIndex = index ?? _activeIndex;
+    _startJumpPending = true;
+    _userScrolled = false;
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      _jumpToStartIndex();
+    });
+  }
+
+  void _jumpToStartIndex({int attempt = 0}) {
+    if (!mounted || !_startJumpPending || _userScrolled) return;
+    // 페이지 넘김 모드는 컨트롤러가 시작 페이지를 이미 잡고 있다.
+    if (!_scrollFlowActive) {
+      _startJumpPending = false;
+      return;
+    }
+    // 목록이 새로 붙거나 비율을 재는 동안 스크롤 위치가 흔들려도 처음 잡은
+    // 항목을 놓치지 않는다(사용자가 누른/보던 항목).
+    final int target = _pendingJumpIndex ?? _activeIndex;
+    if (target <= 0) {
+      _startJumpPending = false;
+      _pendingJumpIndex = null;
+      return;
+    }
+    final ScrollController c = _activeScroll();
+    if (!c.hasClients) {
+      // 방향/맞춤을 바꾸면 목록이 새로 붙는다. 그때까지 몇 프레임 미뤄 다시
+      // 시도한다(이걸 놓치면 화면은 다른 곳, 표시는 다른 항목이 된다).
+      if (attempt < 8) {
+        WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+          if (mounted) _jumpToStartIndex(attempt: attempt + 1);
+        });
+      }
+      return;
+    }
+    final Size vp = MediaQuery.sizeOf(context);
+    final double offset = _offsetForIndex(target, vp);
+    final double max = c.position.maxScrollExtent;
+    if (max <= 0) {
+      if (attempt < 8) {
+        WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+          if (mounted) _jumpToStartIndex(attempt: attempt + 1);
+        });
+      }
+      return;
+    }
+    c.jumpTo(offset.clamp(0.0, max));
+    // 기준 항목을 이 자리로 잡는다(이후 보정은 이 항목을 붙잡고 한다).
+    _anchorIndex = target;
+    _anchorOffset = offset.clamp(0.0, max);
+    // 앞쪽 비율을 모두 알 때까지는 계속 맞춘다.
+    if (_precedingAspectsReady(target)) {
+      _startJumpPending = false;
+      _pendingJumpIndex = null;
+    }
+    unawaited(_prefetchPrecedingAspects(target));
+  }
+
+  /// 스크롤 알림: 사용자 스크롤 여부와 끌기 상태를 갱신하고, 손을 뗐을 때
+  /// 지금 보는 항목을 기준으로 다시 붙인다.
+  ///
+  /// 바(상단 정보/툴바 + 하단 진행도)는 이렇게 여닫는다.
+  /// - 좌우 스크롤/넘김: 어느 쪽으로 밀어도 감춘다
+  /// - 상하 스크롤: 내려가면 감추고, 되돌리면 보여 준다
+  bool _onScrollNotify(ScrollNotification n) {
+    if (n is UserScrollNotification) {
+      if (n.direction != ScrollDirection.idle) _userScrolled = true;
+    } else if (n is ScrollStartNotification) {
+      if (n.dragDetails != null) _dragging = true;
+    } else if (n is ScrollUpdateNotification) {
+      if (n.dragDetails != null) _onUserDrag(n);
+    } else if (n is ScrollEndNotification) {
+      _dragging = false;
+      _reanchor();
+    }
+    return false;
+  }
+
+  /// 사용자가 민 방향에 따라 바를 여닫는다.
+  void _onUserDrag(ScrollUpdateNotification n) {
+    final double delta = n.scrollDelta ?? 0;
+    if (delta == 0) return;
+    if (n.metrics.axis == Axis.horizontal) {
+      // 좌우로 넘기거나 스크롤하면(어느 쪽이든) 바를 감춘다.
+      _setChrome(false);
+      return;
+    }
+    if (delta > 0) {
+      // 아래로 내려가면 감춘다(맨 위에서는 감추지 않는다).
+      if (n.metrics.pixels > 0) _setChrome(false);
+    } else {
+      // 위로 되돌리면 보여 준다.
+      _setChrome(true);
+    }
+  }
+
+  /// 세로로 쓸어내리면 바를 보여 준다.
+  ///
+  /// 좌우 스크롤(넘김)에서는 세로 끌기가 놀고 있으므로 여기에 붙인다.
+  /// 상하 스크롤에서는 스크롤이 먼저 가져가므로(되돌리기 = 표시) 겹치지 않는다.
+  void _onVerticalPull(DragUpdateDetails d) {
+    if (d.delta.dy <= 0) {
+      _verticalPull = 0;
+      return;
+    }
+    _verticalPull += d.delta.dy;
+    if (_verticalPull < 24) return;
+    _verticalPull = 0;
+    _setChrome(true);
+  }
+
+  void _setChrome(bool show) {
+    if (_showChrome == show) return;
+    setState(() => _showChrome = show);
+  }
+
+  /// 앞쪽 항목 크기가 바뀌어도 화면에 보이는 내용이 밀리지 않게 다시 붙인다.
+  ///
+  /// 기준 항목([_anchorIndex])의 시작 위치가 얼마나 움직였는지 계산해 그만큼
+  /// 스크롤을 같이 옮긴다. 항목 안에서 보던 위치(비율)는 그대로 유지된다.
+  void _reanchor() {
+    if (!mounted || !_scrollFlowActive || _dragging) return;
+    final ScrollController c = _activeScroll();
+    if (!c.hasClients) return;
+    final Size vp = MediaQuery.sizeOf(context);
+    final double now = _offsetForIndex(_anchorIndex, vp);
+    final double delta = now - _anchorOffset;
+    if (delta.abs() < 0.5) {
+      _anchorOffset = now;
+      return;
+    }
+    _anchorOffset = now;
+    final double max = c.position.maxScrollExtent;
+    if (max <= 0) return;
+    c.jumpTo((c.offset + delta).clamp(0.0, max));
+  }
+
+  /// 한 프레임에 한 번만 보정한다(측정이 몰려도 화면이 튀지 않게).
+  void _scheduleReanchor() {
+    if (_reanchorScheduled) return;
+    _reanchorScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      _reanchorScheduled = false;
+      _reanchor();
+    });
+  }
+
+  /// 시작 항목 위치: id가 있으면 id로, 없으면 넘어온 위치로 정한다.
+  int _resolveStartIndex() {
+    if (widget.items.isEmpty) return 0;
+    final String? id = widget.startId;
+    if (id != null && id.isNotEmpty) {
+      final int byId = widget.items.indexWhere((ReadingItem it) => it.id == id);
+      if (byId >= 0) return byId;
+    }
+    return widget.start.clamp(0, widget.items.length - 1);
+  }
+
+  /// 목록에서 현재 항목이 있는 자리를 찾는다.
+  ///
+  /// id → 동일 인스턴스 → 경로 → 이름 순서로 **우선순위**를 두고 찾는다.
+  /// (이름이 같은 항목이 여럿일 때 첫 항목으로 잘못 잡히지 않게 하기 위함)
+  int _indexIn(List<ReadingItem> list) {
+    if (list.isEmpty) return -1;
+    final String? startId = widget.startId;
+    if (startId != null && startId.isNotEmpty) {
+      final int byId = list.indexWhere((ReadingItem it) => it.id == startId);
+      if (byId >= 0) return byId;
+    }
+    final int byIdentity = list.indexWhere((ReadingItem it) => identical(it, _current));
+    if (byIdentity >= 0) return byIdentity;
+    if (_current.path.isNotEmpty) {
+      final int byPath =
+          list.indexWhere((ReadingItem it) => it.path == _current.path);
+      if (byPath >= 0) return byPath;
+    }
+    if (_current.name.isNotEmpty) {
+      final int byName =
+          list.indexWhere((ReadingItem it) => it.name == _current.name);
+      if (byName >= 0) return byName;
+    }
+    return -1;
+  }
+
+  Widget _buildBookBody() {
+    if (_bookLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_bookError != null) {
+      return _errorView(
+        '책을 열지 못했습니다\n${_bookError is FormatException ? (_bookError! as FormatException).message : _bookError}',
+        extraAction: _bookNeedsPassword
+            ? FilledButton(
+                onPressed: _promptBookPassword,
+                child: const Text('비밀번호 입력'),
+              )
+            : null,
+      );
+    }
+    final BookDocument? doc = _book;
+    if (doc == null) return _errorView('책을 열지 못했습니다');
+    final Size vp = MediaQuery.sizeOf(context);
+    final Axis axis = _settings.axis == ReadingAxis.vertical
+        ? Axis.vertical
+        : Axis.horizontal;
+
+    if (_settings.pages == ReadingPages.off) {
+      // 웹툰처럼 이어지는 스크롤: 페이지 비율대로 크기를 잡아 흔들리지 않게 한다.
+      return ListView.builder(
+        key: const Key('rd_book_scroller'),
+        controller: _bookScroll,
+        scrollDirection: axis,
+        // 페이지 비율로 크기를 미리 알려 준다(로딩 중 화면 밀림 방지).
+        itemExtentBuilder: (int i, SliverLayoutDimensions _) => _extentAt(i, vp),
+        scrollCacheExtent: const ScrollCacheExtent.viewport(1.0),
+        itemCount: doc.pageCount,
+        itemBuilder: (BuildContext c, int i) => _scrollItem(
+          vp: vp,
+          aspect: _aspectForBook(i),
+          content: _bookPageImage(i),
+        ),
+      );
+    }
+
+    final int eff = effectivePageCount(
+      _settings.pages,
+      viewportWidth: vp.width,
+      viewportHeight: vp.height,
+    );
+    if (eff >= 2) {
+      final List<BookSpread> spreads = bookSpreads(doc.pageCount);
+      return PageView.builder(
+        key: const Key('rd_book_pager'),
+        controller: _bookController,
+        scrollDirection: axis,
+        itemCount: spreads.length,
+        onPageChanged: (int i) =>
+            setState(() => _bookPage = spreads[i].left ?? 0),
+        itemBuilder: (BuildContext c, int i) => _spread(spreads[i]),
+      );
+    }
+    return PageView.builder(
+      key: const Key('rd_book_pager'),
+      controller: _bookController,
+      scrollDirection: axis,
+      itemCount: doc.pageCount,
+      onPageChanged: (int i) => setState(() => _bookPage = i),
+      itemBuilder: (BuildContext c, int i) => Padding(
+        padding: EdgeInsets.all(_settings.gap / 2),
+        child: _pagedItem(
+          vp: vp,
+          aspect: _aspectForBook(i),
+          content: _bookPageImage(i),
+        ),
+      ),
+    );
+  }
+
+  Widget _spread(BookSpread spread) {
+    final int? left = spread.left;
+    final int? right = spread.right;
+    return Row(
+      children: <Widget>[
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.all(_settings.gap / 2),
+            child: left == null
+                ? const SizedBox.shrink()
+                : _bookPageImage(left),
+          ),
+        ),
+        Expanded(
+          child: Padding(
+            padding: EdgeInsets.all(_settings.gap / 2),
+            child: right == null
+                ? const SizedBox.shrink()
+                : _bookPageImage(right),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// 페이지 하나를 그리고, 실제 디코드된 비율을 기억한다.
+  Widget _bookPageImage(int index) {
+    return FutureBuilder<Uint8List>(
+      future: _pageFuture(index),
+      builder: (BuildContext c, AsyncSnapshot<Uint8List> snap) {
+        if (snap.hasError) return const _BrokenImage();
+        final Uint8List? bytes = snap.data;
+        if (bytes == null) return const SizedBox.expand();
+        final ImageProvider provider = MemoryImage(bytes);
+        return AspectProbe(
+          provider: provider,
+          onAspect: (double a) => _recordBookAspect(index, a),
+          child: Image(
+            image: provider,
+            fit: BoxFit.contain,
+            gaplessPlayback: true,
+            errorBuilder: (BuildContext c, Object e, StackTrace? s) =>
+                const _BrokenImage(),
+          ),
+        );
+      },
+    );
+  }
+
+  // text ---------------------------------------------------------------
+
+  Widget _buildTextBody() {
+    if (_textLoading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_textError || _text == null) {
+      return _errorView('텍스트를 읽지 못했습니다\n$_path');
+    }
+    return SingleChildScrollView(
+      key: const Key('rd_text'),
+      controller: _textScroll,
+      padding: const EdgeInsets.fromLTRB(16, 24, 16, 48),
+      child: Text(
+        _text!,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: 16 * _settings.textScale,
+          height: 1.5,
+        ),
+      ),
+    );
+  }
+
+  // video ---------------------------------------------------------------
+
+  Widget _buildVideoBody() {
+    if (_videoItems.isEmpty) {
+      return _errorView('표시할 동영상이 없습니다');
+    }
+    return PageView.builder(
+      key: const Key('rd_video_pager'),
+      controller: _videoController,
+      scrollDirection: _settings.axis == ReadingAxis.vertical
+          ? Axis.vertical
+          : Axis.horizontal,
+      itemCount: _videoItems.length,
+      onPageChanged: (int i) {
+        if (i == _videoIndex) return;
+        _videoIndex = i;
+        _startVideo(i);
+      },
+      itemBuilder: (BuildContext c, int i) => i == _videoIndex
+          ? _buildVideoView()
+          : const Center(
+              child: Icon(
+                Icons.play_circle_outline,
+                color: Colors.white38,
+                size: 64,
+              ),
+            ),
+    );
+  }
+
+  Widget _buildVideoView() {
+    if (!_videoReady || _video == null) {
+      if (_videoError) {
+        return _errorView(
+          '동영상을 재생할 수 없습니다\n${_videoItems[_videoIndex].name}',
+        );
+      }
+      return const Center(child: CircularProgressIndicator());
+    }
+    final VideoPlayerController controller = _video!;
+    return Center(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          AspectRatio(
+            aspectRatio: controller.value.aspectRatio,
+            child: VideoPlayer(controller),
+          ),
+          const SizedBox(height: 8),
+          ValueListenableBuilder<VideoPlayerValue>(
+            valueListenable: controller,
+            builder: (BuildContext c, VideoPlayerValue value, Widget? _) {
+              final Duration total = value.duration;
+              final Duration pos = value.position;
+              return Column(
+                children: <Widget>[
+                  Slider(
+                    value: total.inMilliseconds == 0
+                        ? 0
+                        : pos.inMilliseconds
+                            .clamp(0, total.inMilliseconds)
+                            .toDouble(),
+                    max: total.inMilliseconds == 0
+                        ? 1
+                        : total.inMilliseconds.toDouble(),
+                    onChanged: (double v) =>
+                        controller.seekTo(Duration(milliseconds: v.round())),
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      IconButton(
+                        iconSize: 36,
+                        color: Colors.white,
+                        icon: Icon(
+                          value.isPlaying ? Icons.pause : Icons.play_arrow,
+                        ),
+                        onPressed: () => value.isPlaying
+                            ? controller.pause()
+                            : controller.play(),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  // error --------------------------------------------------------------
+
+  Widget _errorView(String message, {Widget? extraAction}) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Icon(Icons.error_outline, color: Colors.white54, size: 48),
+            const SizedBox(height: 12),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70),
+            ),
+            const SizedBox(height: 16),
+            FilledButton(onPressed: _retry, child: const Text('다시 시도')),
+            if (extraAction != null) ...<Widget>[
+              const SizedBox(height: 8),
+              extraAction,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  // 상단(정보+툴바) / 하단(진행도) ------------------------------------
+
+  Widget _glass({required Widget child}) {
+    return ClipRect(
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 8, sigmaY: 8),
+        child: Container(color: const Color(0x99101010), child: child),
+      ),
+    );
+  }
+
+  Widget _buildTopOverlay() {
+    return _glass(
+      child: SafeArea(
+        bottom: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            _buildInfoPanel(),
+            _buildToolbarRow(),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildInfoPanel() {
+    return Padding(
+      key: const Key('rd_info'),
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            _visibleItem.name,
+            key: const Key('rd_info_name'),
+            maxLines: 2,
+            softWrap: true,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            _infoSubtitle(),
+            style: const TextStyle(color: Colors.white70, fontSize: 12),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String get _kindLabel {
+    switch (_current.kind) {
+      case ReadingItemKind.image:
+        return '이미지';
+      case ReadingItemKind.video:
+        return '동영상';
+      case ReadingItemKind.book:
+        return '책';
+      case ReadingItemKind.text:
+        return '텍스트';
+    }
+  }
+
+  String _infoSubtitle() {
+    final String pos;
+    switch (_current.kind) {
+      case ReadingItemKind.image:
+        pos = '${_imageIndex + 1} / ${_imageItems.length}';
+      case ReadingItemKind.video:
+        pos = '${_videoIndex + 1} / ${_videoItems.length}';
+      case ReadingItemKind.book:
+        final int n = _book?.pageCount ?? 0;
+        pos = n == 0 ? '- / -' : '${_bookPage + 1} / $n';
+      case ReadingItemKind.text:
+        pos = '${(_progress * 100).round()}%';
+    }
+    final String? size = _fileSizeLabel();
+    return size == null ? '$pos · $_kindLabel' : '$pos · $_kindLabel · $size';
+  }
+
+  String? _fileSizeLabel() {
+    try {
+      final File f = File(_path);
+      if (!f.existsSync()) return null;
+      final int len = f.lengthSync();
+      if (len < 1024) return '$len B';
+      if (len < 1024 * 1024) return '${(len / 1024).toStringAsFixed(1)} KB';
+      return '${(len / (1024 * 1024)).toStringAsFixed(1)} MB';
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Widget _buildToolbarRow() {
+    final bool isText = _current.kind == ReadingItemKind.text;
+    return SizedBox(
+      key: const Key('reading_toolbar'),
+      height: 56,
+      child: Listener(
+        // 툴바를 만지면 아이콘 아래 이름이 잠깐 나타난다.
+        onPointerDown: (_) => _revealToolbarLabels(),
+        child: Row(
+          children: <Widget>[
+            _iconButton(
+              key: const Key('rd_back'),
+              tooltip: '뒤로',
+              icon: Icons.arrow_back,
+              label: '뒤로',
+              onPressed: _back,
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: <Widget>[
+                  _iconButton(
+                    key: const Key('rd_axis'),
+                    tooltip: _settings.axis == ReadingAxis.horizontal
+                        ? '읽기방향: 좌우'
+                        : '읽기방향: 상하',
+                    label: _settings.axis == ReadingAxis.horizontal
+                        ? '좌우'
+                        : '상하',
+                    icon: _settings.axis == ReadingAxis.horizontal
+                        ? Icons.swap_horiz
+                        : Icons.swap_vert,
+                    onPressed: () => _apply(
+                      _settings.copyWith(
+                        axis: _settings.axis == ReadingAxis.horizontal
+                            ? ReadingAxis.vertical
+                            : ReadingAxis.horizontal,
+                      ),
+                    ),
+                  ),
+                  _iconButton(
+                    key: const Key('rd_flow'),
+                    tooltip: _settings.flow == ReadingFlow.paged
+                        ? '방식: 넘김'
+                        : '방식: 스크롤',
+                    label: _settings.flow == ReadingFlow.paged ? '넘김' : '스크롤',
+                    icon: _settings.flow == ReadingFlow.paged
+                        ? Icons.menu_book
+                        : Icons.swipe_vertical,
+                    onPressed: () => _apply(
+                      _settings.copyWith(
+                        flow: _settings.flow == ReadingFlow.paged
+                            ? ReadingFlow.scroll
+                            : ReadingFlow.paged,
+                      ),
+                    ),
+                  ),
+                  _pagesButton(),
+                  _iconButton(
+                    key: const Key('rd_gap'),
+                    tooltip: '간격',
+                    label: '간격',
+                    icon: Icons.space_bar,
+                    onPressed: _editGap,
+                  ),
+                  _iconButton(
+                    key: const Key('rd_fit'),
+                    tooltip: '맞춤: ${_fitLabel(_settings.fit)}',
+                    label: _fitLabel(_settings.fit),
+                    active: _settings.fit != ReadingFit.contain,
+                    icon: _fitIcon(_settings.fit),
+                    onPressed: _cycleFit,
+                  ),
+                  if (_settings.fit == ReadingFit.custom)
+                    _iconButton(
+                      key: const Key('rd_fit_scale'),
+                      tooltip: '커스텀 여백',
+                      label: '${(_settings.customScale * 100).round()}%',
+                      icon: Icons.photo_size_select_large,
+                      onPressed: _editCustomScale,
+                    ),
+                  if (isText) ...<Widget>[
+                    _iconButton(
+                      key: const Key('rd_text_minus'),
+                      tooltip: '글자 작게',
+                      label: '글자−',
+                      icon: Icons.text_decrease,
+                      onPressed: () => _apply(
+                        _settings.copyWith(
+                          textScale: _settings.textScale - 0.1,
+                        ),
+                      ),
+                    ),
+                    _iconButton(
+                      key: const Key('rd_text_plus'),
+                      tooltip: '글자 크게',
+                      label: '글자+',
+                      icon: Icons.text_increase,
+                      onPressed: () => _apply(
+                        _settings.copyWith(
+                          textScale: _settings.textScale + 0.1,
+                        ),
+                      ),
+                    ),
+                  ],
+                  _presetButton(),
+                  _saveButton(),
+                  _iconButton(
+                    key: const Key('rd_open_with'),
+                    tooltip: '연결프로그램',
+                    label: '앱으로',
+                    icon: Icons.open_in_new,
+                    onPressed: _openWithSheet,
+                  ),
+                  _iconButton(
+                    key: const Key('rd_shortcut'),
+                    tooltip: '바로가기',
+                    label: '바로가기',
+                    icon: Icons.add_to_home_screen,
+                    onPressed: _shortcutDialog,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+      ),
+    );
+  }
+
+  Widget _buildBottomBar() {
+    return _glass(
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (_scrubbing) _buildScrubPreview(),
+            SliderTheme(
+              data: SliderThemeData(
+                trackHeight: 3,
+                activeTrackColor: const Color(0xFF7FB0FF),
+                inactiveTrackColor: Colors.white24,
+                thumbColor: Colors.white,
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
+              ),
+              child: Slider(
+                key: const Key('rd_scrubber'),
+                value: (_scrubbing ? _scrubValue : _progress)
+                    .clamp(0.0, 1.0)
+                    .toDouble(),
+                onChangeStart: (double _) => _startScrub(),
+                onChanged: _updateScrub,
+                onChangeEnd: _endScrub,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildScrubPreview() {
+    final bool thumbKind = _current.kind == ReadingItemKind.book ||
+        _current.kind == ReadingItemKind.image;
+    return Container(
+      key: const Key('rd_scrub_preview'),
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: const Color(0xCC1A1A1A),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: <Widget>[
+          if (_previewBytes != null)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: Image.memory(
+                _previewBytes!,
+                width: 72,
+                height: 96,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+                errorBuilder: (BuildContext c, Object e, StackTrace? s) =>
+                    const SizedBox(width: 72, height: 96),
+              ),
+            )
+          else if (thumbKind)
+            const SizedBox(
+              width: 72,
+              height: 96,
+              child: Icon(Icons.image_outlined, color: Colors.white38),
+            ),
+          const SizedBox(width: 10),
+          Flexible(
+            child: Text(
+              _previewLabel ?? '',
+              style: const TextStyle(color: Colors.white, fontSize: 12),
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 툴바 버튼. 툴바를 만진 직후에는 아이콘 아래에 이름이 잠깐 보인다.
+  Widget _iconButton({
+    required Key key,
+    required String tooltip,
+    required IconData icon,
+    required VoidCallback onPressed,
+    String? label,
+    bool active = false,
+  }) {
+    final Color color = active ? const Color(0xFF7FB0FF) : Colors.white;
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        key: key,
+        onTap: onPressed,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(icon, color: color, size: 22),
+              if (_toolbarLabels && label != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    label,
+                    style: TextStyle(color: color, fontSize: 9),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// 툴바를 만지면 아이콘 이름을 잠깐 보여준다.
+  void _revealToolbarLabels() {
+    _labelTimer?.cancel();
+    if (!_toolbarLabels) setState(() => _toolbarLabels = true);
+    _labelTimer = Timer(const Duration(milliseconds: 2600), () {
+      if (mounted) setState(() => _toolbarLabels = false);
+    });
+  }
+
+  Widget _pagesButton() {
+    return PopupMenuButton<ReadingPages>(
+      key: const Key('rd_pages'),
+      tooltip: '페이지',
+      color: const Color(0xFF1E1E1E),
+      icon: const Icon(Icons.grid_view, color: Colors.white),
+      onSelected: (ReadingPages p) => _apply(_settings.copyWith(pages: p)),
+      itemBuilder: (BuildContext c) => const <PopupMenuEntry<ReadingPages>>[
+        PopupMenuItem<ReadingPages>(
+          value: ReadingPages.off,
+          child: Text('끄기'),
+        ),
+        PopupMenuItem<ReadingPages>(
+          value: ReadingPages.one,
+          child: Text('1페이지'),
+        ),
+        PopupMenuItem<ReadingPages>(
+          value: ReadingPages.two,
+          child: Text('2페이지'),
+        ),
+        PopupMenuItem<ReadingPages>(
+          value: ReadingPages.auto,
+          child: Text('자동'),
+        ),
+      ],
+    );
+  }
+
+  Widget _presetButton() {
+    final List<ReadingPreset> presets = ReadingSettingsStore.instance.presets;
+    return PopupMenuButton<String>(
+      key: const Key('rd_preset'),
+      tooltip: '프리셋',
+      color: const Color(0xFF1E1E1E),
+      icon: const Icon(Icons.bookmarks_outlined, color: Colors.white),
+      onSelected: (String value) {
+        if (value == '__save__') {
+          _savePresetDialog();
+          return;
+        }
+        if (value == '__delete__') {
+          _deletePresetDialog();
+          return;
+        }
+        for (final ReadingPreset p in presets) {
+          if (p.name == value) {
+            _apply(p.settings);
+            return;
+          }
+        }
+      },
+      itemBuilder: (BuildContext c) => <PopupMenuEntry<String>>[
+        for (final ReadingPreset p in presets)
+          PopupMenuItem<String>(value: p.name, child: Text(p.name)),
+        const PopupMenuDivider(),
+        const PopupMenuItem<String>(
+          value: '__save__',
+          child: Text('이름 붙여 저장…'),
+        ),
+        const PopupMenuItem<String>(
+          value: '__delete__',
+          child: Text('프리셋 삭제…'),
+        ),
+      ],
+    );
+  }
+
+  Widget _saveButton() {
+    return PopupMenuButton<String>(
+      key: const Key('rd_save'),
+      tooltip: '저장',
+      color: const Color(0xFF1E1E1E),
+      icon: const Icon(Icons.save_alt, color: Colors.white),
+      onSelected: (String value) => _saveTo(value == 'global'),
+      itemBuilder: (BuildContext c) => const <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(value: 'global', child: Text('전역 설정으로')),
+        PopupMenuItem<String>(value: 'content', child: Text('이 콘텐츠에만')),
+      ],
+    );
+  }
+}
+
+/// 이미지가 실제로 디코드된 뒤 그 비율(높이/너비)을 한 번 알려 준다.
+///
+/// 파일 헤더만으로는 알 수 없는 곳(압축 파일 안 페이지, 기기 사진)도
+/// 이 위젯을 거치면 정확한 비율을 얻는다. 항목 크기와 시작 위치 계산에 쓴다.
+class AspectProbe extends StatefulWidget {
+  final ImageProvider provider;
+  final ValueChanged<double> onAspect;
+  final Widget child;
+
+  const AspectProbe({
+    super.key,
+    required this.provider,
+    required this.onAspect,
+    required this.child,
+  });
+
+  @override
+  State<AspectProbe> createState() => _AspectProbeState();
+}
+
+class _AspectProbeState extends State<AspectProbe> {
+  ImageStream? _stream;
+  ImageStreamListener? _listener;
+  double? _reported;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _resolve();
+  }
+
+  @override
+  void didUpdateWidget(AspectProbe oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.provider != widget.provider) _resolve();
+  }
+
+  void _resolve() {
+    final ImageStream stream =
+        widget.provider.resolve(createLocalImageConfiguration(context));
+    if (_stream?.key == stream.key) return;
+    _detach();
+    _listener = ImageStreamListener(_onImage, onError: (Object _, StackTrace? _) {});
+    _stream = stream..addListener(_listener!);
+  }
+
+  void _detach() {
+    final ImageStreamListener? listener = _listener;
+    if (listener != null) _stream?.removeListener(listener);
+    _listener = null;
+    _stream = null;
+  }
+
+  void _onImage(ImageInfo info, bool sync) {
+    final int w = info.image.width;
+    final int h = info.image.height;
+    if (w <= 0 || h <= 0) return;
+    final double a = h / w;
+    if (_reported != null && (_reported! - a).abs() < 0.005) return;
+    _reported = a;
+    widget.onAspect(a);
+  }
+
+  @override
+  void dispose() {
+    _detach();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+class _BrokenImage extends StatelessWidget {
+  const _BrokenImage();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Icon(Icons.broken_image_outlined, color: Colors.white38, size: 48),
+    );
+  }
+}
+
+/// 지연 경로 이미지의 파일을 찾지 못했을 때 표시.
+class _MissingFile extends StatelessWidget {
+  const _MissingFile();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Padding(
+        padding: EdgeInsets.all(16),
+        child: Text(
+          '파일을 찾을 수 없습니다',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: Colors.white70),
+        ),
+      ),
+    );
+  }
+}
+
+/// 설정을 바꾸기 전에 잡아 두는 읽던 위치.
+class _ReadingPos {
+  /// 페이지 모드에서의 페이지 번호(또는 항목 번호).
+  final int index;
+
+  /// 스크롤 모드에서의 전체 진행 비율(0..1).
+  final double fraction;
+
+  const _ReadingPos({required this.index, required this.fraction});
+}
+
+/// 맞춤 방식에 따라 콘텐츠가 차지할 크기를 계산한다.
+///
+/// [aspect]는 높이/너비, [vp]는 화면(또는 페이지) 크기.
+///
+/// 규칙: **스크롤 방향(주 방향)은 절대 자르지 않는다.** 맞춤과 커스텀 여백은
+/// 주 방향과 직각인 쪽만 다룬다. 그래서 옆으로 긴 사진은 좌우 스크롤에서
+/// 화면 밖으로 이어지고(파노라마), 위아래로 긴 사진은 상하 스크롤에서
+/// 이어진다.
+Size readingContentSize(ReadingSettings s, Size vp, double aspect) {
+  final double a = aspect.isFinite && aspect > 0.01 ? aspect : 1.0;
+  // 담기: 화면 안에 전부 들어가는 배율(자르지 않음).
+  final double contain = math.min(vp.width, vp.height / a);
+  // 직각 방향을 꽉 채우는 배율(좌우 스크롤이면 상하, 상하 스크롤이면 좌우).
+  final double fillPerp =
+      s.axis == ReadingAxis.vertical ? vp.width : vp.height / a;
+  final double scale = switch (s.fit) {
+    ReadingFit.contain => contain,
+    ReadingFit.fitWidth => vp.width,
+    ReadingFit.fitHeight => vp.height / a,
+    // 커스텀: 담기에서 직각 여백을 (1 - 비율)만큼 없앤다.
+    ReadingFit.custom =>
+      contain + (1 - s.customScale.clamp(0.0, 1.0)) * (fillPerp - contain),
+  };
+  return Size(scale, scale * a);
+}
+
+/// 맞춤 방식 이름(툴바 라벨/툴팁).
+String _fitLabel(ReadingFit fit) => switch (fit) {
+      ReadingFit.contain => '담기',
+      ReadingFit.fitWidth => '좌우',
+      ReadingFit.fitHeight => '상하',
+      ReadingFit.custom => '커스텀',
+    };
+
+/// 맞춤 방식 아이콘.
+IconData _fitIcon(ReadingFit fit) => switch (fit) {
+      ReadingFit.contain => Icons.fit_screen,
+      ReadingFit.fitWidth => Icons.swap_horiz,
+      ReadingFit.fitHeight => Icons.swap_vert,
+      ReadingFit.custom => Icons.photo_size_select_large,
+    };

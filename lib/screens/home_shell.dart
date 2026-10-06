@@ -1,0 +1,401 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../data/gallery_request.dart';
+import '../data/settings_store.dart';
+import '../widgets.dart';
+import '../widgets/shell_insets.dart';
+import '../widgets/tab_stack.dart';
+import 'explorer_tab_root.dart';
+import 'favorites_screen.dart';
+import 'history_screen.dart';
+import 'home_screen.dart';
+
+/// 상단 탭 바의 내용 높이(상태바 제외).
+const double kTopTabBarHeight = 50;
+
+/// 앱의 뼈대.
+///
+/// 상단에 탭 바(4개 탭, 스와이프로 이동), 각 탭은 자기만의 화면 스택을
+/// 들고 있어 뒤로가기/앞으로가기가 탭 안에서 움직인다. 안드로이드
+/// 뒤로가기는 활성 탭의 스택을 먼저 되돌리고, 탭 루트에서는 직전에 보던
+/// 탭으로 돌아간다.
+class HomeShell extends StatefulWidget {
+  const HomeShell({super.key});
+
+  @override
+  State<HomeShell> createState() => _HomeShellState();
+}
+
+class _HomeShellState extends State<HomeShell> {
+  int _index = 0;
+
+  /// 스크롤 방향에 따라 상단 탭 바를 감추는 공용 컨트롤러.
+  final ScrollChromeController _chrome = ScrollChromeController();
+
+  late final PageController _pages;
+
+  /// 탭별 화면 스택.
+  final Map<String, TabStack> _stacks = <String, TabStack>{};
+
+  /// 홈에서 탐색기(갤러리모드)로 보내는 열기 요청.
+  GalleryRequest? _explorerRequest;
+
+  /// 앱 종료 안내를 띄운 시각(두 번 누르면 종료).
+  int _exitArmedAt = 0;
+
+  List<String> get _tabs => SettingsStore.instance.visibleTabs;
+
+  String get _currentTabId {
+    final List<String> tabs = _tabs;
+    if (_index < 0 || _index >= tabs.length) return AppTab.home;
+    return tabs[_index];
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _index = _initialIndex();
+    _pages = PageController(initialPage: _index);
+    SettingsStore.instance.addListener(_onSettings);
+    // 스크롤로 탭 바가 숨겨지면 셸도 다시 그려야 한다.
+    _chrome.addListener(_onChromeChanged);
+  }
+
+  void _onChromeChanged() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    SettingsStore.instance.setLastTabId(_currentTabId);
+    SettingsStore.instance.removeListener(_onSettings);
+    for (final TabStack s in _stacks.values) {
+      s.dispose();
+    }
+    _pages.dispose();
+    _chrome.removeListener(_onChromeChanged);
+    _chrome.dispose();
+    super.dispose();
+  }
+
+  int _initialIndex() {
+    final List<String> tabs = _tabs;
+    final SettingsStore s = SettingsStore.instance;
+    final String wanted = s.startWithLastTab ? s.lastTabId : s.startTabId;
+    final int i = tabs.indexOf(wanted);
+    return i < 0 ? 0 : i;
+  }
+
+  void _onSettings() {
+    final List<String> tabs = _tabs;
+    // 사라진 탭의 스택은 정리한다.
+    final Set<String> alive = tabs.toSet();
+    for (final String id in _stacks.keys.toList()) {
+      if (!alive.contains(id)) {
+        _stacks.remove(id)?.dispose();
+      }
+    }
+    final int max = tabs.length - 1;
+    final int next = _index.clamp(0, max < 0 ? 0 : max);
+    if (next != _index) {
+      setState(() => _index = next);
+    } else if (mounted) {
+      setState(() {});
+    }
+  }
+
+  TabStack _stackFor(String tabId) {
+    final TabStack? existing = _stacks[tabId];
+    if (existing != null) return existing;
+    final TabStack stack = TabStack(_rootScreen(tabId));
+    // 스택이 바뀌면(밀어 넣기/되돌리기) 상단 탭 바 노출 여부가 달라진다.
+    stack.addListener(_onStackChanged);
+    _stacks[tabId] = stack;
+    return stack;
+  }
+
+  void _onStackChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _selectTab(int i) {
+    final List<String> tabs = _tabs;
+    if (i < 0 || i >= tabs.length) return;
+    _chrome.show();
+    setState(() => _index = i);
+    if (_pages.hasClients) {
+      _pages.animateToPage(
+        i,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
+    }
+  }
+
+  void _onPageChanged(int i) {
+    if (i == _index) return;
+    _chrome.show();
+    setState(() => _index = i);
+  }
+
+  void _openInExplorer(GalleryRequest request) {
+    final int i = _tabs.indexOf(AppTab.explorer);
+    if (i < 0) return;
+    // 새 위치에서 시작하도록 스택을 루트로 되돌리고, 그 루트가 요청을 받는다.
+    _explorerRequest = request;
+    final Widget root = _rootScreen(AppTab.explorer);
+    _stackFor(AppTab.explorer).resetTo(root);
+    _selectTab(i);
+  }
+
+  /// 활성 탭에서 뒤로가기 한 번을 처리한다. 앱을 닫아야 하면 true.
+  Future<bool> _handleBack() async {
+    final TabStack stack = _stackFor(_currentTabId);
+    if (stack.interceptBack?.call() ?? false) return false;
+    // 탭 루트일 때만 루트 화면의 내부 이동(폴더 상위 등)을 되돌린다.
+    if (stack.isAtRoot && (stack.rootBack?.call() ?? false)) return false;
+    if (stack.pop()) return false;
+
+    final NavigatorState nav = Navigator.of(context);
+    if (nav.canPop()) {
+      nav.pop();
+      return false;
+    }
+
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _exitArmedAt < 2000) return true;
+    _exitArmedAt = now;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('한 번 더 누르면 종료합니다'),
+        duration: Duration(seconds: 2),
+      ),
+    );
+    return false;
+  }
+
+  Widget _rootScreen(String tabId) {
+    switch (tabId) {
+      case AppTab.home:
+        return HomeScreen(onOpenInExplorer: _openInExplorer);
+      case AppTab.explorer:
+        final GalleryRequest? request = _explorerRequest;
+        if (request != null) _explorerRequest = null;
+        return ExplorerTabRoot(
+          // 요청이 바뀌면 상태도 새로 만들어야 한다(폴더 갤러리 ↔ 기기 사진).
+          key: ValueKey<String>(
+            'explorer-root:${request?.scope.name}:${request?.path ?? ''}',
+          ),
+          chrome: _chrome,
+          initial: request,
+        );
+      case AppTab.history:
+        return const HistoryScreen();
+      default:
+        return const FavoritesScreen();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final List<String> tabs = _tabs;
+    final int index = _index.clamp(0, tabs.isEmpty ? 0 : tabs.length - 1);
+    final TabStack? activeStack = tabs.isEmpty ? null : _stackFor(tabs[index]);
+    final bool rootOnly = activeStack == null || activeStack.isAtRoot;
+    final bool swipeEnabled = tabs.isNotEmpty && rootOnly;
+
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? result) async {
+        if (didPop) return;
+        if (await _handleBack()) {
+          await SystemNavigator.pop();
+        }
+      },
+      child: Scaffold(
+        body: NotificationListener<ScrollNotification>(
+          onNotification: (ScrollNotification n) {
+            // 탭 스와이프(PageView 자신, depth 0)는 바 상태에 영향을 주지 않는다.
+            if (n.depth == 0) return false;
+            return _chrome.handle(n);
+          },
+          child: Stack(
+            children: <Widget>[
+              // 각 화면은 탭 바 높이를 스스로 여백으로 잡는다(ShellInsets).
+              // 바는 오버레이라 레이아웃 공간을 차지하지 않으므로 화면이
+              // 밀리거나 빈 띠가 남지 않는다.
+              Positioned.fill(
+                child: PageView(
+                  controller: _pages,
+                  physics: swipeEnabled
+                      ? const PageScrollPhysics()
+                      : const NeverScrollableScrollPhysics(),
+                  onPageChanged: _onPageChanged,
+                  children: <Widget>[
+                    for (final String id in tabs)
+                      _TabPage(stack: _stackFor(id)),
+                  ],
+                ),
+              ),
+              // 탭 바는 화면 위에 겹쳐 그리고, 숨을 때는 위로 밀어 올린다.
+              if (rootOnly)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  child: _TopTabBar(
+                    tabs: tabs,
+                    index: index,
+                    onSelect: _selectTab,
+                    chrome: _chrome,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 탭 하나의 화면 스택을 그린다. 스택에 쌓인 화면은 모두 살려 둔다.
+class _TabPage extends StatefulWidget {
+  final TabStack stack;
+
+  const _TabPage({required this.stack});
+
+  @override
+  State<_TabPage> createState() => _TabPageState();
+}
+
+class _TabPageState extends State<_TabPage>
+    with AutomaticKeepAliveClientMixin<_TabPage> {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return TabStackScope(
+      stack: widget.stack,
+      child: ListenableBuilder(
+        listenable: widget.stack,
+        builder: (BuildContext context, Widget? _) => ShellInsets(
+          // 탭 루트 화면만 탭 바 아래에서 시작한다. 밀려 올라간 화면은
+          // 전체 화면을 쓴다(바도 숨겨져 있다).
+          stripHeight: widget.stack.isAtRoot ? kTopTabBarHeight : 0,
+          child: IndexedStack(
+            index: widget.stack.index,
+            children: widget.stack.entries,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 화면 위에 겹쳐 그리는 탭 바. 스크롤로 숨을 때 위로 밀어 올린다.
+class _TopTabBar extends StatelessWidget {
+  final List<String> tabs;
+  final int index;
+  final ValueChanged<int> onSelect;
+  final ScrollChromeController chrome;
+
+  const _TopTabBar({
+    required this.tabs,
+    required this.index,
+    required this.onSelect,
+    required this.chrome,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return ListenableBuilder(
+      listenable: chrome,
+      builder: (BuildContext context, Widget? child) => ClipRect(
+        child: AnimatedSlide(
+          offset: chrome.visible ? Offset.zero : const Offset(0, -1),
+          duration: const Duration(milliseconds: 160),
+          curve: Curves.easeOut,
+          child: child,
+        ),
+      ),
+      child: Material(
+        color: scheme.surface,
+        child: SafeArea(
+          bottom: false,
+          child: SizedBox(
+            height: kTopTabBarHeight,
+            child: Row(
+              children: <Widget>[
+                for (int i = 0; i < tabs.length; i++)
+                  Expanded(
+                    child: _TabButton(
+                      meta: _tabMeta(tabs[i]),
+                      selected: i == index,
+                      onTap: () => onSelect(i),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TabButton extends StatelessWidget {
+  final _TabMeta meta;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _TabButton({
+    required this.meta,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Color color = selected ? scheme.primary : scheme.onSurfaceVariant;
+    return InkWell(
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Icon(selected ? meta.selected : meta.icon, size: 22, color: color),
+          const SizedBox(height: 2),
+          Text(
+            meta.label,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TabMeta {
+  final IconData icon;
+  final IconData selected;
+  final String label;
+
+  const _TabMeta(this.icon, this.selected, this.label);
+}
+
+_TabMeta _tabMeta(String id) => switch (id) {
+      AppTab.home => const _TabMeta(Icons.home_outlined, Icons.home, '홈'),
+      AppTab.explorer => const _TabMeta(
+          Icons.folder_outlined, Icons.folder, '탐색기'),
+      AppTab.history => const _TabMeta(
+          Icons.history_outlined, Icons.history, '히스토리'),
+      _ => const _TabMeta(Icons.star_border, Icons.star, '즐겨찾기'),
+    };

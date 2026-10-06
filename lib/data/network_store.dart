@@ -1,0 +1,114 @@
+import 'dart:convert';
+
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// A saved SMB/FTP server connection.
+class SavedServer {
+  final String id;
+  String name;
+  String protocol; // 'smb' | 'ftp'
+  String host;
+  int port;
+  String user;
+  String pass;
+  String root;
+  bool smbSeal;
+  int smbVersion;
+
+  SavedServer({
+    required this.id,
+    required this.name,
+    required this.protocol,
+    required this.host,
+    this.port = 0,
+    this.user = '',
+    this.pass = '',
+    this.root = '/',
+    this.smbSeal = true,
+    this.smbVersion = 1,
+  });
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'id': id,
+        'name': name,
+        'protocol': protocol,
+        'host': host,
+        'port': port,
+        'user': user,
+        'pass': pass,
+        'root': root,
+        'smbSeal': smbSeal,
+        'smbVersion': smbVersion,
+      };
+
+  factory SavedServer.fromJson(Map<String, dynamic> j) => SavedServer(
+        id: j['id'] as String,
+        name: (j['name'] as String?) ?? '',
+        protocol: (j['protocol'] as String?) ?? 'ftp',
+        host: (j['host'] as String?) ?? '',
+        port: (j['port'] as num?)?.toInt() ?? 0,
+        user: (j['user'] as String?) ?? '',
+        pass: (j['pass'] as String?) ?? '',
+        root: (j['root'] as String?) ?? '/',
+        smbSeal: (j['smbSeal'] as bool?) ?? true,
+        smbVersion: (j['smbVersion'] as num?)?.toInt() ?? 1,
+      );
+}
+
+class NetworkStore {
+  static const String _key = 'laf_servers_v1';
+  static NetworkStore? _instance;
+
+  static NetworkStore get instance {
+    final NetworkStore? i = _instance;
+    if (i == null) {
+      throw StateError('NetworkStore.init() must be awaited before use');
+    }
+    return i;
+  }
+
+  final List<SavedServer> _servers;
+
+  NetworkStore._(this._servers);
+
+  static Future<void> init() async {
+    final SharedPreferences p = await SharedPreferences.getInstance();
+    final String? raw = p.getString(_key);
+    final List<SavedServer> list = <SavedServer>[];
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final List<dynamic> data = jsonDecode(raw) as List<dynamic>;
+        for (final dynamic e in data) {
+          list.add(SavedServer.fromJson(e as Map<String, dynamic>));
+        }
+      } catch (_) {}
+    }
+    _instance = NetworkStore._(list);
+  }
+
+  List<SavedServer> get servers => List<SavedServer>.unmodifiable(_servers);
+
+  void add(SavedServer s) {
+    _servers.add(s);
+    _persist();
+  }
+
+  void update(SavedServer s) {
+    final int i = _servers.indexWhere((SavedServer x) => x.id == s.id);
+    if (i >= 0) _servers[i] = s;
+    _persist();
+  }
+
+  void remove(String id) {
+    _servers.removeWhere((SavedServer x) => x.id == id);
+    _persist();
+  }
+
+  void _persist() {
+    final String raw = jsonEncode(
+      _servers.map((SavedServer s) => s.toJson()).toList(),
+    );
+    SharedPreferences.getInstance()
+        .then((SharedPreferences p) => p.setString(_key, raw));
+  }
+}

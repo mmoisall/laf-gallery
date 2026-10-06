@@ -1,0 +1,190 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/gallery_request.dart';
+import 'package:laf_gallery/data/local_fs.dart';
+import 'package:laf_gallery/data/network_store.dart';
+import 'package:laf_gallery/data/settings_store.dart';
+import 'package:laf_gallery/screens/explorer_tab_root.dart';
+import 'package:laf_gallery/screens/gallery_mode_screen.dart';
+import 'package:laf_gallery/screens/reading_mode_screen.dart';
+import 'package:laf_gallery/widgets.dart' show ScrollChromeController;
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// 1x1 투명 PNG.
+final Uint8List _png = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+);
+
+/// 네트워크 소스 흉내(목록은 즉시, 파일은 실제 임시 파일로).
+class _FakeNetSource implements LocalFsSource {
+  _FakeNetSource(this.tree, this.cacheDir);
+
+  final Map<String, List<LocalEntry>> tree;
+  final Directory cacheDir;
+  final List<String> lists = <String>[];
+  final List<String> reads = <String>[];
+
+  @override
+  String get kind => 'net';
+
+  @override
+  String get rootLabel => 'NAS';
+
+  @override
+  Future<List<LocalEntry>> list(String id) async {
+    lists.add(id);
+    return tree[id] ?? <LocalEntry>[];
+  }
+
+  @override
+  Future<String> readToCache(String id, String name) async {
+    reads.add(id);
+    final File f = File('${cacheDir.path}${Platform.pathSeparator}$name');
+    if (!f.existsSync()) f.writeAsBytesSync(_png);
+    return f.path;
+  }
+
+  @override
+  Future<void> rename(String id, bool isDir, String newName) async {}
+
+  @override
+  Future<void> delete(String id, bool isDir) async {}
+
+  @override
+  Future<void> createDir(String parentId, String name) async {}
+
+  @override
+  Future<List<LocalEntry>> search(String rootId, String query,
+          {int limit = 300}) async =>
+      <LocalEntry>[];
+
+  @override
+  void dispose() {}
+}
+
+void main() {
+  late Directory cacheDir;
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{'fsMode': 'direct'});
+    await SettingsStore.init();
+    SettingsStore.instance.setFsSource('direct');
+    cacheDir = Directory.systemTemp.createTempSync('laf_net');
+  });
+
+  tearDown(() {
+    PaintingBinding.instance.imageCache
+      ..clear()
+      ..clearLiveImages();
+    try {
+      if (cacheDir.existsSync()) cacheDir.deleteSync(recursive: true);
+    } on FileSystemException {
+      // 임시 폴더는 OS가 정리한다.
+    }
+  });
+
+  testWidgets('네트워크 소스를 주면 그 목록을 갤러리모드 타일로 보여준다',
+      (WidgetTester tester) async {
+    final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
+      '': <LocalEntry>[
+        const LocalEntry(name: 'sub', id: 'sub', isDir: true),
+        const LocalEntry(name: 'a.png', id: 'sub/a.png', isDir: false),
+      ],
+    }, cacheDir);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GalleryModeScreen(
+          chrome: ScrollChromeController(),
+          source: src,
+          startPath: '',
+        ),
+      ),
+    );
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    expect(find.text('sub'), findsOneWidget);
+    expect(find.text('a.png'), findsOneWidget);
+    expect(src.lists, contains(''));
+
+    // 폴더를 누르면 그 폴더를 다시 조회한다.
+    await tester.tap(find.text('sub'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(src.lists, contains('sub'));
+  });
+
+  testWidgets('네트워크 항목을 누르면 리딩모드가 지연 경로로 열린다',
+      (WidgetTester tester) async {
+    final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
+      '': <LocalEntry>[
+        const LocalEntry(name: 'a.png', id: 'a.png', isDir: false),
+        const LocalEntry(name: 'b.png', id: 'b.png', isDir: false),
+      ],
+    }, cacheDir);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GalleryModeScreen(
+          chrome: ScrollChromeController(),
+          source: src,
+          startPath: '',
+        ),
+      ),
+    );
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    await tester.tap(find.text('a.png'));
+    for (int i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    final ReadingModeScreen reader =
+        tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
+    expect(reader.items.length, 2);
+    // 네트워크 항목은 미리 내려받지 않고 필요할 때 해석한다.
+    expect(reader.items.every((ReadingItem it) => it.resolvePath != null), isTrue);
+  });
+
+  test('GalleryRequest.network는 서버 id를 담는다', () {
+    const GalleryRequest r = GalleryRequest.network('abc');
+    expect(r.scope, GalleryScope.network);
+    expect(r.path, 'abc');
+  });
+
+  testWidgets('탐색기에서 없는 네트워크 서버 요청이면 안내 화면을 보여준다',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{'fsMode': 'direct'});
+    await SettingsStore.init();
+    SettingsStore.instance.setFsSource('direct');
+    await NetworkStore.init();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ExplorerTabRoot(
+          chrome: ScrollChromeController(),
+          initial: const GalleryRequest.network('없는서버'),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+
+    // 소스가 없으니 네트워크를 건드리지 않고 안내만 보여준다.
+    expect(find.byType(GalleryModeScreen), findsNothing);
+    expect(find.textContaining('네트워크'), findsWidgets);
+  });
+}

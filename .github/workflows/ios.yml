@@ -1,0 +1,43 @@
+name: iOS 빌드 (서명 없음)
+
+# macOS 러너에서만 iOS를 빌드할 수 있다(Windows/Linux 불가).
+# 결과물: 서명 없는 LAF-Gallery-unsigned.ipa  -> KravaSign/SideStore로 서명·설치.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: 의존성
+        run: flutter pub get
+
+      - name: 테스트
+        run: flutter test
+
+      - name: iOS 릴리스 빌드(서명 없음)
+        run: flutter build ios --release --no-codesign
+
+      - name: 서명 없는 IPA 만들기
+        run: |
+          mkdir -p build/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ipa/Payload/
+          cd build/ipa && zip -qry ../LAF-Gallery-unsigned.ipa Payload
+          ls -lh ../LAF-Gallery-unsigned.ipa
+
+      - name: 아티팩트 업로드
+        uses: actions/upload-artifact@v4
+        with:
+          name: LAF-Gallery-unsigned-ipa
+          path: build/LAF-Gallery-unsigned.ipa
+          if-no-files-found: error

@@ -1,0 +1,672 @@
+import 'package:flutter/foundation.dart' show listEquals, setEquals;
+import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// How photos are ordered and grouped in the gallery timeline.
+enum PhotoSort {
+  createdNewest,
+  createdOldest,
+  modifiedNewest,
+  modifiedOldest,
+  nameAsc,
+}
+
+enum GalleryLayout { grid, staggered }
+
+enum GalleryAxis { vertical, horizontal }
+
+enum PhotoLabel { none, time, name }
+
+/// 12·24열 밀집 배치에서 사진을 탭했을 때의 동작.
+enum DenseTapAction { zoomIn, openNow }
+
+/// 앨범·라이브러리·탐색기·히스토리·즐겨찾기 목록의 보기 방식.
+///
+/// [detail]·[compact]는 줌으로만 들어가는 상태라 사용자가 직접 고르지 않는다.
+enum EntryViewMode { grid, staggered, detail, compact }
+
+/// 엇갈림(스태거드) 배치 방식.
+enum StaggerKind {
+  /// 세로로 흐르는 물결(열마다 높이가 다름).
+  vertical,
+
+  /// 가로로 흐르는 물결(행마다 높이가 다름).
+  horizontal,
+
+  /// 양방(가로·세로가 섞인 모자이크).
+  both,
+}
+
+/// 탐색기 탭을 직접 열었을 때 보여줄 기본 화면.
+enum ExplorerRootMode {
+  /// 내장 저장소 루트(폴더/파일을 블록으로).
+  localRoot,
+
+  /// 기기 사진 전체.
+  devicePhotos,
+
+  /// 마지막에 보던 위치.
+  lastView,
+}
+
+/// 하단 탭 식별자.
+class AppTab {
+  static const String home = 'home';
+  static const String explorer = 'explorer';
+  static const String history = 'history';
+  static const String favorites = 'favorites';
+
+  static const List<String> all = <String>[home, explorer, history, favorites];
+}
+
+/// App-wide user preferences (theme, gallery layout, reader defaults).
+class SettingsStore extends ChangeNotifier {
+  SettingsStore._();
+
+  /// 갤러리에서 선택할 수 있는 열 개수 후보.
+  static const List<int> galleryColumnOptions = <int>[1, 2, 3, 4, 5, 6, 7, 12, 24];
+
+  static SettingsStore? _instance;
+
+  static SettingsStore get instance {
+    final SettingsStore? i = _instance;
+    if (i == null) {
+      throw StateError('SettingsStore.init() must be awaited before use');
+    }
+    return i;
+  }
+
+  ThemeMode _themeMode = ThemeMode.system;
+  int _galleryColumns = 4;
+  GalleryLayout _galleryLayout = GalleryLayout.grid;
+  GalleryAxis _galleryAxis = GalleryAxis.vertical;
+  bool _readerTwoPage = false;
+  bool _readerCrop = false;
+  PhotoSort _photoSort = PhotoSort.createdNewest;
+  Set<String> _galleryAlbumIds = <String>{};
+  String _fsMode = ''; // '' | 'saf' | 'direct'
+  String _safUri = '';
+  String _safName = '';
+  PhotoLabel _photoLabel = PhotoLabel.time;
+  PhotoLabel _photoLabelLast = PhotoLabel.time;
+  int _photoLabelSeconds = 2;
+  int _photoLabelMinColumns = 0; // 0 = 제한 없음, N = N열 이상이면 라벨 숨김
+  int _scrubberHandleSeconds = 2;
+  int _scrubberMinSensitivity = 8;
+  DenseTapAction _denseTapAction = DenseTapAction.zoomIn;
+  EntryViewMode _entryViewMode = EntryViewMode.grid;
+  int _entryColumns = 4;
+
+  /// 엇갈림 배치 방식.
+  StaggerKind _entryStaggerKind = StaggerKind.vertical;
+
+  /// 줌으로 자세히/간결에 들어가기 전의 타일 보기 방식(되돌아올 때 복원).
+  EntryViewMode _lastTileMode = EntryViewMode.grid;
+
+  ExplorerRootMode _explorerRootMode = ExplorerRootMode.localRoot;
+
+  /// 갤러리모드에서 폴더와 파일 영역을 나눠 보여줄지.
+  bool _gallerySplitFolders = true;
+
+  /// 종류별로 이름 라벨을 감출 줌 단계(열 수). 0 = 감추지 않음.
+  ///
+  /// - folder: 폴더
+  /// - book: 책파일·텍스트
+  /// - supported: 앱에서 열 수 있는 파일(사진·동영상 등)
+  /// - unsupported: 그 밖의 파일(연결프로그램으로 넘기는 것)
+  int _labelMinColumnsFolder = 0;
+  int _labelMinColumnsBook = 0;
+  int _labelMinColumnsSupported = 0;
+  int _labelMinColumnsUnsupported = 0;
+
+  /// 라벨 배경이 밝으면 글자색을 뒤집어 쓸지(옵션).
+  bool _invertLabelOnBright = false;
+
+  /// 갤러리모드에서 사진·동영상 타일의 이름 라벨을 켤지(하단 툴바 토글).
+  bool _galleryContentLabels = true;
+  List<String> _explorerLastPathIds = <String>[];
+  List<String> _explorerLastPathNames = <String>[];
+  String _explorerLastRootId = ''; // 로컬 소스 루트 id(선택)
+  double _explorerLastScroll = 0;
+
+  List<String> _tabOrder = <String>[...AppTab.all];
+  Set<String> _hiddenTabs = <String>{};
+  String _startTabId = AppTab.home;
+  bool _startWithLastTab = false;
+  String _lastTabId = AppTab.home;
+
+  ThemeMode get themeMode => _themeMode;
+  int get galleryColumns => _galleryColumns;
+  GalleryLayout get galleryLayout => _galleryLayout;
+  GalleryAxis get galleryAxis => _galleryAxis;
+  bool get readerTwoPage => _readerTwoPage;
+  bool get readerCrop => _readerCrop;
+  PhotoSort get photoSort => _photoSort;
+
+  /// Album ids the gallery loads from. Empty = every photo (the "all" path).
+  Set<String> get galleryAlbumIds => _galleryAlbumIds;
+  String get fsMode => _fsMode;
+  String get safUri => _safUri;
+  String get safName => _safName;
+
+  PhotoLabel get photoLabel => _photoLabel;
+  int get photoLabelSeconds => _photoLabelSeconds;
+  int get photoLabelMinColumns => _photoLabelMinColumns;
+  int get scrubberHandleSeconds => _scrubberHandleSeconds;
+  int get scrubberMinSensitivity => _scrubberMinSensitivity;
+  DenseTapAction get denseTapAction => _denseTapAction;
+  EntryViewMode get entryViewMode => _entryViewMode;
+  int get entryColumns => _entryColumns;
+
+  /// 엇갈림 배치 방식.
+  StaggerKind get entryStaggerKind => _entryStaggerKind;
+
+  /// 줌으로 자세히/간결에 들어갔다 나올 때 돌아갈 타일 보기 방식.
+  EntryViewMode get lastTileMode => _lastTileMode;
+
+  ExplorerRootMode get explorerRootMode => _explorerRootMode;
+
+  /// 갤러리모드에서 폴더와 파일을 나눠 보여줄지.
+  bool get gallerySplitFolders => _gallerySplitFolders;
+
+  /// 사진·동영상 타일 이름 라벨 표시 여부.
+  bool get galleryContentLabels => _galleryContentLabels;
+
+  /// 라벨 배경이 밝으면 글자색을 뒤집을지.
+  bool get invertLabelOnBright => _invertLabelOnBright;
+
+  /// 종류별 라벨 감춤 단계(열 수). 0 = 감추지 않음.
+  int get labelMinColumnsFolder => _labelMinColumnsFolder;
+  int get labelMinColumnsBook => _labelMinColumnsBook;
+  int get labelMinColumnsSupported => _labelMinColumnsSupported;
+  int get labelMinColumnsUnsupported => _labelMinColumnsUnsupported;
+
+  /// 기기 사진 갤러리에서 사진 라벨을 켤지(끄면 PhotoLabel.none).
+  bool get photoLabelsEnabled => _photoLabel != PhotoLabel.none;
+  String get explorerLastRootId => _explorerLastRootId;
+  List<String> get explorerLastPathIds => _explorerLastPathIds;
+  List<String> get explorerLastPathNames => _explorerLastPathNames;
+  double get explorerLastScroll => _explorerLastScroll;
+
+  List<String> get tabOrder => _tabOrder;
+  Set<String> get hiddenTabs => _hiddenTabs;
+  String get startTabId => _startTabId;
+  bool get startWithLastTab => _startWithLastTab;
+  String get lastTabId => _lastTabId;
+
+  /// tabOrder 순서를 유지하며 home은 항상 포함하고 나머지는 숨김 제외.
+  List<String> get visibleTabs {
+    final List<String> out = <String>[];
+    for (final String id in _tabOrder) {
+      if (id == AppTab.home || !_hiddenTabs.contains(id)) out.add(id);
+    }
+    if (!out.contains(AppTab.home)) out.insert(0, AppTab.home);
+    return out;
+  }
+
+  /// AppTab.all 밖의 항목은 버리고 빠진 항목은 뒤에 붙여 정규화한다.
+  static List<String> normalizeTabOrder(Iterable<String> order) {
+    final List<String> out = <String>[];
+    for (final String id in order) {
+      if (AppTab.all.contains(id) && !out.contains(id)) out.add(id);
+    }
+    for (final String id in AppTab.all) {
+      if (!out.contains(id)) out.add(id);
+    }
+    return out;
+  }
+
+  /// 후보 목록에서 v에 가장 가까운 열 개수로 스냅한다.
+  static int snapColumns(int v) {
+    int best = galleryColumnOptions.first;
+    for (final int option in galleryColumnOptions) {
+      if ((option - v).abs() < (best - v).abs()) best = option;
+    }
+    return best;
+  }
+
+  static Future<void> init() async {
+    final SharedPreferences p = await SharedPreferences.getInstance();
+    final SettingsStore s = SettingsStore._();
+    s._themeMode =
+        ThemeMode.values[(p.getInt('themeMode') ?? 0).clamp(0, 2)];
+    s._galleryColumns = snapColumns(p.getInt('galleryColumns') ?? 4);
+    s._galleryLayout = GalleryLayout.values[
+        (p.getInt('galleryLayout') ?? 0).clamp(0, GalleryLayout.values.length - 1)];
+    s._galleryAxis = GalleryAxis.values[
+        (p.getInt('galleryAxis') ?? 0).clamp(0, GalleryAxis.values.length - 1)];
+    s._readerTwoPage = p.getBool('readerTwoPage') ?? false;
+    s._readerCrop = p.getBool('readerCrop') ?? false;
+    s._photoSort =
+        PhotoSort.values[(p.getInt('photoSort') ?? 0).clamp(0, PhotoSort.values.length - 1)];
+    s._galleryAlbumIds = (p.getStringList('galleryAlbumIds') ?? const <String>[]).toSet();
+    s._fsMode = p.getString('fsMode') ?? '';
+    s._safUri = p.getString('safUri') ?? '';
+    s._safName = p.getString('safName') ?? '';
+    s._photoLabel = PhotoLabel.values[
+        (p.getInt('photoLabel') ?? 0).clamp(0, PhotoLabel.values.length - 1)];
+    s._photoLabelSeconds = (p.getInt('photoLabelSeconds') ?? 2).clamp(0, 10);
+    s._photoLabelMinColumns = (p.getInt('photoLabelMinColumns') ?? 0).clamp(0, 24);
+    s._scrubberHandleSeconds = (p.getInt('scrubberHandleSeconds') ?? 2).clamp(0, 10);
+    s._scrubberMinSensitivity = (p.getInt('scrubberMinSensitivity') ?? 8).clamp(1, 100);
+    s._denseTapAction = DenseTapAction.values[
+        (p.getInt('denseTapAction') ?? 0).clamp(0, DenseTapAction.values.length - 1)];
+    s._entryViewMode = EntryViewMode.values[
+        (p.getInt('entryViewMode') ?? 0).clamp(0, EntryViewMode.values.length - 1)];
+    s._entryColumns = (p.getInt('entryColumns') ?? 4).clamp(2, 8);
+    s._entryStaggerKind = StaggerKind.values[
+        (p.getInt('entryStaggerKind') ?? StaggerKind.vertical.index)
+            .clamp(0, StaggerKind.values.length - 1)];
+    final EntryViewMode storedMode = EntryViewMode.values[
+        (p.getInt('lastTileMode') ?? EntryViewMode.grid.index)
+            .clamp(0, EntryViewMode.values.length - 1)];
+    s._lastTileMode = (storedMode == EntryViewMode.staggered)
+        ? EntryViewMode.staggered
+        : EntryViewMode.grid;
+    final List<String> lastIds =
+        p.getStringList('explorerLastPathIds') ?? const <String>[];
+    final List<String> lastNames =
+        p.getStringList('explorerLastPathNames') ?? const <String>[];
+    final int lastLen =
+        lastIds.length < lastNames.length ? lastIds.length : lastNames.length;
+    s._explorerLastPathIds = lastIds.sublist(0, lastLen);
+    s._explorerLastPathNames = lastNames.sublist(0, lastLen);
+    s._explorerLastRootId = p.getString('explorerLastRootId') ?? '';
+    s._explorerLastScroll = p.getDouble('explorerLastScroll') ?? 0;
+    s._explorerRootMode = ExplorerRootMode.values[
+        (p.getInt('explorerRootMode') ?? ExplorerRootMode.localRoot.index)
+            .clamp(0, ExplorerRootMode.values.length - 1)];
+    s._gallerySplitFolders = p.getBool('gallerySplitFolders') ?? true;
+    s._galleryContentLabels = p.getBool('galleryContentLabels') ?? true;
+    s._invertLabelOnBright = p.getBool('invertLabelOnBright') ?? false;
+    s._labelMinColumnsFolder =
+        (p.getInt('labelMinColumnsFolder') ?? 0).clamp(0, 24);
+    s._labelMinColumnsBook =
+        (p.getInt('labelMinColumnsBook') ?? 0).clamp(0, 24);
+    s._labelMinColumnsSupported =
+        (p.getInt('labelMinColumnsSupported') ?? 0).clamp(0, 24);
+    s._labelMinColumnsUnsupported =
+        (p.getInt('labelMinColumnsUnsupported') ?? 0).clamp(0, 24);
+    s._photoLabelLast = PhotoLabel.values[
+        (p.getInt('photoLabelLast') ?? PhotoLabel.time.index)
+            .clamp(0, PhotoLabel.values.length - 1)];
+    final List<String> storedOrder = p.getStringList('tabOrder') ?? const <String>[];
+    s._tabOrder = storedOrder.isEmpty
+        ? <String>[...AppTab.all]
+        : normalizeTabOrder(storedOrder);
+    s._hiddenTabs =
+        (p.getStringList('hiddenTabs') ?? const <String>[]).toSet()
+          ..remove(AppTab.home);
+    final String startId = p.getString('startTabId') ?? AppTab.home;
+    s._startTabId = AppTab.all.contains(startId) ? startId : AppTab.home;
+    s._startWithLastTab = p.getBool('startWithLastTab') ?? false;
+    final String lastId = p.getString('lastTabId') ?? AppTab.home;
+    s._lastTabId = AppTab.all.contains(lastId) ? lastId : AppTab.home;
+    _instance = s;
+  }
+
+  void setExplorerRootMode(ExplorerRootMode v) {
+    if (_explorerRootMode == v) return;
+    _explorerRootMode = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setGallerySplitFolders(bool v) {
+    if (_gallerySplitFolders == v) return;
+    _gallerySplitFolders = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setGalleryContentLabels(bool v) {
+    if (_galleryContentLabels == v) return;
+    _galleryContentLabels = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setInvertLabelOnBright(bool v) {
+    if (_invertLabelOnBright == v) return;
+    _invertLabelOnBright = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setLabelMinColumnsFolder(int v) =>
+      _setLabelMin(v, () => _labelMinColumnsFolder,
+          (int n) => _labelMinColumnsFolder = n);
+  void setLabelMinColumnsBook(int v) =>
+      _setLabelMin(v, () => _labelMinColumnsBook,
+          (int n) => _labelMinColumnsBook = n);
+  void setLabelMinColumnsSupported(int v) =>
+      _setLabelMin(v, () => _labelMinColumnsSupported,
+          (int n) => _labelMinColumnsSupported = n);
+  void setLabelMinColumnsUnsupported(int v) =>
+      _setLabelMin(v, () => _labelMinColumnsUnsupported,
+          (int n) => _labelMinColumnsUnsupported = n);
+
+  void _setLabelMin(int v, int Function() read, void Function(int) apply) {
+    final int next = v.clamp(0, 24);
+    if (read() == next) return;
+    apply(next);
+    _persist();
+    notifyListeners();
+  }
+
+  /// 기기 사진 라벨 켜기/끄기(끄면 none, 켜면 마지막으로 쓰던 종류).
+  void setPhotoLabelsEnabled(bool on) {
+    if (on) {
+      if (_photoLabel != PhotoLabel.none) return;
+      _photoLabel = _photoLabelLast == PhotoLabel.none
+          ? PhotoLabel.time
+          : _photoLabelLast;
+    } else {
+      if (_photoLabel == PhotoLabel.none) return;
+      _photoLabelLast = _photoLabel;
+      _photoLabel = PhotoLabel.none;
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  void setFsSource(String mode, {String uri = '', String name = ''}) {
+    _fsMode = mode;
+    _safUri = uri;
+    _safName = name;
+    _persist();
+    notifyListeners();
+  }
+
+  void setPhotoSort(PhotoSort v) {
+    if (_photoSort == v) return;
+    _photoSort = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setThemeMode(ThemeMode v) {
+    if (_themeMode == v) return;
+    _themeMode = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setGalleryColumns(int v) {
+    final int c = snapColumns(v);
+    if (_galleryColumns == c) return;
+    _galleryColumns = c;
+    _persist();
+    notifyListeners();
+  }
+
+  void setGalleryLayout(GalleryLayout v) {
+    if (_galleryLayout == v) return;
+    _galleryLayout = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setGalleryAxis(GalleryAxis v) {
+    if (_galleryAxis == v) return;
+    _galleryAxis = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setGalleryAlbumIds(Iterable<String> ids) {
+    final Set<String> next = ids.toSet();
+    if (setEquals(next, _galleryAlbumIds)) return;
+    _galleryAlbumIds = next;
+    _persist();
+    notifyListeners();
+  }
+
+  void setPhotoLabel(PhotoLabel v) {
+    if (_photoLabel == v) return;
+    _photoLabel = v;
+    if (v != PhotoLabel.none) _photoLabelLast = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setPhotoLabelSeconds(int v) {
+    final int c = v.clamp(0, 10);
+    if (_photoLabelSeconds == c) return;
+    _photoLabelSeconds = c;
+    _persist();
+    notifyListeners();
+  }
+
+  void setPhotoLabelMinColumns(int v) {
+    final int c = v.clamp(0, 24);
+    if (_photoLabelMinColumns == c) return;
+    _photoLabelMinColumns = c;
+    _persist();
+    notifyListeners();
+  }
+
+  void setDenseTapAction(DenseTapAction v) {
+    if (_denseTapAction == v) return;
+    _denseTapAction = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setEntryViewMode(EntryViewMode v) {
+    if (_entryViewMode == v) return;
+    _entryViewMode = v;
+    // 타일 보기(그리드/엇갈림)를 고르면 되돌아올 방식으로도 기억한다.
+    if (v == EntryViewMode.grid || v == EntryViewMode.staggered) {
+      _lastTileMode = v;
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  /// 사용자가 고를 수 있는 보기(그리드/엇갈림 가로·세로·양방)를 한 번에 지정한다.
+  void setTileView({required bool staggered, StaggerKind? kind}) {
+    if (kind != null) _entryStaggerKind = kind;
+    final EntryViewMode mode =
+        staggered ? EntryViewMode.staggered : EntryViewMode.grid;
+    _lastTileMode = mode;
+    _entryViewMode = mode;
+    _persist();
+    notifyListeners();
+  }
+
+  void setEntryStaggerKind(StaggerKind v) {
+    if (_entryStaggerKind == v) return;
+    _entryStaggerKind = v;
+    if (_entryViewMode != EntryViewMode.staggered) {
+      _entryViewMode = EntryViewMode.staggered;
+      _lastTileMode = EntryViewMode.staggered;
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  void setEntryColumns(int v) {
+    final int c = v.clamp(2, 8);
+    if (_entryColumns == c) return;
+    _entryColumns = c;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 탐색기에서 폴더를 옮길 때마다 저장되므로 리빌드를 유발하지 않고 저장만 한다.
+  void setExplorerLastView({
+    required List<String> ids,
+    required List<String> names,
+    required String rootId,
+    required double scroll,
+  }) {
+    final int n = ids.length < names.length ? ids.length : names.length;
+    final List<String> nextIds = ids.sublist(0, n);
+    final List<String> nextNames = names.sublist(0, n);
+    if (listEquals(nextIds, _explorerLastPathIds) &&
+        listEquals(nextNames, _explorerLastPathNames) &&
+        _explorerLastRootId == rootId &&
+        _explorerLastScroll == scroll) {
+      return;
+    }
+    _explorerLastPathIds = nextIds;
+    _explorerLastPathNames = nextNames;
+    _explorerLastRootId = rootId;
+    _explorerLastScroll = scroll;
+    _persist();
+  }
+
+  /// 줌아웃: 8열에서 더 좁히면 자세히 → 간결 목록으로.
+  void zoomOutEntries() {
+    if (_entryViewMode == EntryViewMode.detail) {
+      _entryViewMode = EntryViewMode.compact;
+    } else if (_entryViewMode == EntryViewMode.compact) {
+      return;
+    } else if (_entryColumns < 8) {
+      _entryColumns += 1;
+    } else {
+      // 자세히로 넘어가기 전에 지금 타일 방식을 기억한다.
+      _lastTileMode = _entryViewMode;
+      _entryViewMode = EntryViewMode.detail;
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  /// 줌인: 간결 → 자세히 → (기억해 둔) 그리드/엇갈림 8..2열 순서로.
+  void zoomInEntries() {
+    if (_entryViewMode == EntryViewMode.compact) {
+      _entryViewMode = EntryViewMode.detail;
+    } else if (_entryViewMode == EntryViewMode.detail) {
+      // 그리드로 되돌리지 않고, 들어가기 전 방식을 그대로 복원한다.
+      _entryViewMode = (_lastTileMode == EntryViewMode.staggered)
+          ? EntryViewMode.staggered
+          : EntryViewMode.grid;
+      _entryColumns = 8;
+    } else if (_entryColumns > 2) {
+      _entryColumns -= 1;
+    } else {
+      return;
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  void setScrubberHandleSeconds(int v) {
+    final int c = v.clamp(0, 10);
+    if (_scrubberHandleSeconds == c) return;
+    _scrubberHandleSeconds = c;
+    _persist();
+    notifyListeners();
+  }
+
+  void setScrubberMinSensitivity(int v) {
+    final int c = v.clamp(1, 100);
+    if (_scrubberMinSensitivity == c) return;
+    _scrubberMinSensitivity = c;
+    _persist();
+    notifyListeners();
+  }
+
+  void setReaderTwoPage(bool v) {
+    if (_readerTwoPage == v) return;
+    _readerTwoPage = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setReaderCrop(bool v) {
+    if (_readerCrop == v) return;
+    _readerCrop = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setTabOrder(List<String> order) {
+    final List<String> next = normalizeTabOrder(order);
+    if (listEquals(next, _tabOrder)) return;
+    _tabOrder = next;
+    _persist();
+    notifyListeners();
+  }
+
+  void setTabHidden(String id, bool hidden) {
+    if (id == AppTab.home) return;
+    if (_hiddenTabs.contains(id) == hidden) return;
+    if (hidden) {
+      _hiddenTabs.add(id);
+    } else {
+      _hiddenTabs.remove(id);
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  void setStartTabId(String id) {
+    if (!AppTab.all.contains(id)) return;
+    if (_startTabId == id) return;
+    _startTabId = id;
+    _persist();
+    notifyListeners();
+  }
+
+  void setStartWithLastTab(bool v) {
+    if (_startWithLastTab == v) return;
+    _startWithLastTab = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 앱 종료 시마다 저장되므로 리빌드를 유발하지 않고 저장만 한다.
+  void setLastTabId(String id) {
+    if (!AppTab.all.contains(id)) return;
+    if (_lastTabId == id) return;
+    _lastTabId = id;
+    _persist();
+  }
+
+  void _persist() {
+    SharedPreferences.getInstance().then((SharedPreferences p) {
+      p.setInt('themeMode', _themeMode.index);
+      p.setInt('galleryColumns', _galleryColumns);
+      p.setInt('galleryLayout', _galleryLayout.index);
+      p.setInt('galleryAxis', _galleryAxis.index);
+      p.setBool('readerTwoPage', _readerTwoPage);
+      p.setBool('readerCrop', _readerCrop);
+      p.setInt('photoSort', _photoSort.index);
+      p.setStringList('galleryAlbumIds', _galleryAlbumIds.toList());
+      p.setString('fsMode', _fsMode);
+      p.setString('safUri', _safUri);
+      p.setString('safName', _safName);
+      p.setInt('photoLabel', _photoLabel.index);
+      p.setInt('photoLabelSeconds', _photoLabelSeconds);
+      p.setInt('photoLabelMinColumns', _photoLabelMinColumns);
+      p.setInt('scrubberHandleSeconds', _scrubberHandleSeconds);
+      p.setInt('scrubberMinSensitivity', _scrubberMinSensitivity);
+      p.setInt('denseTapAction', _denseTapAction.index);
+      p.setInt('entryViewMode', _entryViewMode.index);
+      p.setInt('entryColumns', _entryColumns);
+      p.setInt('entryStaggerKind', _entryStaggerKind.index);
+      p.setInt('lastTileMode', _lastTileMode.index);
+      p.setInt('explorerRootMode', _explorerRootMode.index);
+      p.setBool('gallerySplitFolders', _gallerySplitFolders);
+      p.setBool('galleryContentLabels', _galleryContentLabels);
+      p.setBool('invertLabelOnBright', _invertLabelOnBright);
+      p.setInt('labelMinColumnsFolder', _labelMinColumnsFolder);
+      p.setInt('labelMinColumnsBook', _labelMinColumnsBook);
+      p.setInt('labelMinColumnsSupported', _labelMinColumnsSupported);
+      p.setInt('labelMinColumnsUnsupported', _labelMinColumnsUnsupported);
+      p.setInt('photoLabelLast', _photoLabelLast.index);
+      p.setStringList('explorerLastPathIds', _explorerLastPathIds);
+      p.setStringList('explorerLastPathNames', _explorerLastPathNames);
+      p.setString('explorerLastRootId', _explorerLastRootId);
+      p.setDouble('explorerLastScroll', _explorerLastScroll);
+      p.setStringList('tabOrder', _tabOrder);
+      p.setStringList('hiddenTabs', _hiddenTabs.toList());
+      p.setString('startTabId', _startTabId);
+      p.setBool('startWithLastTab', _startWithLastTab);
+      p.setString('lastTabId', _lastTabId);
+    });
+  }
+}
