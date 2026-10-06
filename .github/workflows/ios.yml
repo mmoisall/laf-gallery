@@ -4,12 +4,11 @@ name: iOS 빌드 (서명 없음)
 # 결과물: 서명 없는 IPA
 #   - Actions 아티팩트: LAF-Gallery-unsigned-ipa
 #   - 릴리스(rolling): ios-latest  -> 릴리스 페이지에서 바로 내려받기
-#   - 태그(ios-v*)를 밀면 그 태그 릴리스에도 첨부
+#   - 태그에서 수동 실행하면 그 태그 릴리스에도 첨부
 
 on:
-  push:
-    branches: [main]
-    tags: ['ios-v*']
+  # 자동 실행하지 않는다. 필요할 때만 GitHub Actions 화면에서
+  # "Run workflow" 로 돌리거나, 메인(제가)에게 요청하면 실행합니다.
   workflow_dispatch:
 
 permissions:
@@ -57,14 +56,14 @@ jobs:
           path: build/LAF-Gallery-unsigned.ipa
           if-no-files-found: error
 
-      - name: 릴리스 ios-latest 에 올리기(항상 최신)
+      - name: 릴리스 ios-latest 에 올리기(요청 시 최신으로 교체)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view ios-latest >/dev/null 2>&1 || \
             gh release create ios-latest --prerelease \
               --title "iOS 최신 빌드(서명 없음)" \
-              --notes "main 브랜치 최신 빌드입니다. 매번 자동으로 교체됩니다.
+              --notes "요청 시 빌드한 최신 iOS 빌드입니다.
           서명 없는 IPA이므로 KravaSign 등에서 서명하거나 SideStore/Sideloadly로 설치하세요.
           버전은 설치 후 앱에서 확인할 수 있습니다."
           gh release upload ios-latest build/LAF-Gallery-unsigned.ipa --clobber
