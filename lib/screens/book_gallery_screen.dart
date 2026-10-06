@@ -1,12 +1,20 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../data/book_document.dart';
+import '../data/file_kinds.dart';
+import '../data/settings_store.dart';
+import '../widgets.dart' show ScrollChromeController;
+import '../widgets/entry_chrome.dart';
+import '../widgets/entry_view.dart';
+import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
-import 'reading_mode_screen.dart';
+import 'book_preview_screen.dart';
+import 'open_file.dart';
 
 /// 썸네일 동시 로딩 수 상한(메모리 폭주 방지).
 const int _kMaxConcurrentLoads = 4;
@@ -14,12 +22,31 @@ const int _kMaxConcurrentLoads = 4;
 /// 디코드된 썸네일 캐시 상한(장). 넘으면 가장 오래된 것부터 버린다.
 const int _kThumbCacheCap = 24;
 
-/// 책파일의 페이지들을 그리드로 보여준다(즐겨찾는 페이지를 골라 바로 열기).
+/// 페이지 항목 id 접두어(EntryView 타일 키로도 쓰인다).
+const String _kPageIdPrefix = 'book_page_';
+
+/// 책파일의 페이지들을 갤러리모드와 같은 화면으로 보여준다.
+///
+/// 탐색기 기본 갤러리모드처럼 상단 제목 줄(뒤로/이름/⋮)이 스크롤에 따라
+/// 숨고, 하단 툴바에서 검색·보기 방식·줌·읽기를 쓸 수 있다. 페이지를 누르면
+/// 그 페이지부터 리딩모드가 열린다.
 class BookGalleryScreen extends StatefulWidget {
   final String path;
   final String name;
 
-  const BookGalleryScreen({super.key, required this.path, required this.name});
+  /// 제목 아래에 함께 보여줄 경로 줄(예: 현재 폴더 이름). null이면 숨긴다.
+  final String? breadcrumb;
+
+  /// 상위 화면이 넘겨주는 스크롤 크롬 컨트롤러(없으면 자체 생성).
+  final ScrollChromeController? chrome;
+
+  const BookGalleryScreen({
+    super.key,
+    required this.path,
+    required this.name,
+    this.breadcrumb,
+    this.chrome,
+  });
 
   @override
   BookGalleryScreenState createState() => BookGalleryScreenState();
@@ -47,6 +74,10 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
   final Queue<int> _queue = Queue<int>();
   int _active = 0;
 
+  /// 스크롤에 따라 상단 바를 숨기고 보여준다.
+  late final ScrollChromeController _chrome;
+  late final bool _ownsChrome;
+
   /// 현재 연 문서(테스트/연결용). dispose 후에는 null.
   @visibleForTesting
   BookDocument? get document => _doc;
@@ -54,6 +85,8 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
   @override
   void initState() {
     super.initState();
+    _ownsChrome = widget.chrome == null;
+    _chrome = widget.chrome ?? ScrollChromeController();
     _openDocument();
   }
 
@@ -62,6 +95,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     final BookDocument? doc = _doc;
     _doc = null;
     if (doc != null) unawaited(doc.dispose());
+    if (_ownsChrome) _chrome.dispose();
     super.dispose();
   }
 
@@ -169,18 +203,91 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
   // --- 동작 ---------------------------------------------------------------
 
   void _openPage(int index) {
-    final Widget screen = ReadingModeScreen(
-      items: <ReadingItem>[ReadingItem.book(widget.name, widget.path)],
-      start: index,
-      title: widget.name,
+    // 그 페이지부터 연다(기록이 있어도 묻지 않는다).
+    openBookReading(
+      context,
+      path: widget.path,
+      name: widget.name,
+      ask: false,
+      startPage: index,
     );
+  }
+
+  /// 기록이 있으면 이어보기/처음부터를 묻는다.
+  void _readWithAsk() {
+    openBookReading(context, path: widget.path, name: widget.name);
+  }
+
+  /// 페이지 번호를 입력받아 그 페이지부터 리딩모드를 연다.
+  Future<void> _askPageNumber() async {
+    if (_pageCount <= 0) return;
+    final int? page = await showDialog<int>(
+      context: context,
+      builder: (BuildContext ctx) => _PageInputDialog(pageCount: _pageCount),
+    );
+    if (page == null || !mounted) return;
+    openBookReading(
+      context,
+      path: widget.path,
+      name: widget.name,
+      ask: false,
+      startPage: page,
+    );
+  }
+
+  /// 스크린을 탭 스택(있으면)이나 네비게이터에 push한다.
+  void _pushScreen(Widget screen) {
     final TabStack? stack = TabStackScope.maybeOf(context);
     if (stack != null) {
       stack.push(screen);
-    } else {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => screen),
-      );
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (BuildContext _) => screen),
+    );
+  }
+
+  /// 정보 미리보기(첫장 썸네일/메타)를 연다.
+  Future<void> _openPreview() async {
+    int size = 0;
+    int mtime = 0;
+    try {
+      final FileStat st = await File(widget.path).stat();
+      size = st.size;
+      mtime = st.modified.millisecondsSinceEpoch;
+    } catch (_) {
+      // 파일 정보를 못 읽어도 미리보기는 연다.
+    }
+    if (!mounted) return;
+    _pushScreen(BookPreviewScreen(
+      path: widget.path,
+      name: widget.name,
+      sizeBytes: size,
+      mtimeMs: mtime,
+      mimeType: mimeTypeForName(widget.name),
+      // 이미 갤러리 안이므로 '갤러리모드로 열기'는 이 화면으로 되돌아온다.
+      onOpenGallery: (BuildContext ctx) async {
+        final TabStack? stack = TabStackScope.maybeOf(ctx);
+        if (stack == null || !stack.pop()) Navigator.maybePop(ctx);
+      },
+      onOpenReading: (BuildContext ctx) async {
+        await openBookReading(ctx, path: widget.path, name: widget.name);
+      },
+    ));
+  }
+
+  void _onMenuAction(String value) {
+    switch (value) {
+      case 'preview':
+        unawaited(_openPreview());
+      case 'restart':
+        openBookReading(
+          context,
+          path: widget.path,
+          name: widget.name,
+          ask: false,
+          startPage: 0,
+        );
     }
   }
 
@@ -203,34 +310,121 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: SettingsStore.instance,
+      builder: (BuildContext context, Widget? _) => Scaffold(
+        // 위/아래 바를 화면 위에 겹쳐 그린다 — 바가 숨을 때 본문이 밀리지 않게.
+        extendBodyBehindAppBar: true,
+        extendBody: true,
+        appBar: _chromeAppBar(context),
+        body: _body(),
+        bottomNavigationBar: _toolbar(context),
+      ),
+    );
+  }
+
+  /// 위/아래 바가 덮는 만큼의 스크롤 여백(바가 숨겨도 값은 그대로).
+  EdgeInsets _barInsets(BuildContext context) {
+    final double top = ShellInsets.stripOf(context) +
+        MediaQuery.paddingOf(context).top +
+        kToolbarHeight +
+        (widget.breadcrumb != null ? 36 : 0);
+    final double bottom = MediaQuery.paddingOf(context).bottom + 48;
+    return EdgeInsets.only(top: top, bottom: bottom);
+  }
+
+  /// 스크롤로 숨겨질 때 위로 밀려 올라가는 앱바(제목 줄 + 경로 줄).
+  PreferredSizeWidget _chromeAppBar(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          tooltip: '뒤로',
-          onPressed: _back,
-        ),
-        title: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              widget.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium,
+    final double strip = ShellInsets.stripOf(context);
+    final bool showCrumb = widget.breadcrumb != null;
+    final double height = kToolbarHeight + (showCrumb ? 36 : 0);
+    final Widget bar = AppBar(
+      leading: IconButton(
+        icon: const Icon(Icons.arrow_back),
+        tooltip: '뒤로',
+        onPressed: _back,
+      ),
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            widget.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleMedium,
+          ),
+          Text(
+            _subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodySmall,
+          ),
+        ],
+      ),
+      actions: <Widget>[
+        PopupMenuButton<String>(
+          onSelected: _onMenuAction,
+          itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+            const PopupMenuItem<String>(
+              value: 'preview',
+              child: Text('정보 미리보기'),
             ),
-            Text(
-              _subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall,
+            const PopupMenuItem<String>(
+              value: 'restart',
+              child: Text('처음부터 읽기'),
             ),
           ],
         ),
+      ],
+    );
+    return PreferredSize(
+      // 탭 바(오버레이) 아래에서 시작하도록 높이를 더한다.
+      preferredSize: Size.fromHeight(height + strip),
+      child: Padding(
+        padding: EdgeInsets.only(top: strip),
+        // 제목 줄과 경로 줄이 함께 스크롤에 따라 숨는다. 본문은 앱바 뒤로
+        // 이어지므로(extendBodyBehindAppBar) 숨어도 빈 띠가 남지 않는다.
+        child: ClipRect(
+          child: ListenableBuilder(
+            listenable: _chrome,
+            builder: (BuildContext context, Widget? child) => AnimatedSlide(
+              offset: _chrome.visible ? Offset.zero : const Offset(0, -1),
+              duration: const Duration(milliseconds: 160),
+              curve: Curves.easeOut,
+              child: child,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                bar,
+                if (showCrumb)
+                  Material(
+                    key: const Key('book_breadcrumb'),
+                    color: theme.colorScheme.surface,
+                    child: SizedBox(
+                      height: 36,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            widget.breadcrumb!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
       ),
-      body: _body(),
     );
   }
 
@@ -244,35 +438,62 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     if (_pageCount <= 0) {
       return const Center(child: Text('페이지가 없습니다'));
     }
-    return LayoutBuilder(
-      builder: (BuildContext context, BoxConstraints c) {
-        const double pad = 3;
-        const double gap = 3;
-        final int cols = ((c.maxWidth - pad * 2) / 120).floor().clamp(2, 8);
-        final double extent =
-            ((c.maxWidth - pad * 2 - gap * (cols - 1)) / cols).clamp(1, 4096);
-        return GridView.builder(
-          padding: const EdgeInsets.all(pad),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: cols,
-            mainAxisSpacing: gap,
-            crossAxisSpacing: gap,
-          ),
-          itemCount: _pageCount,
-          itemBuilder: (BuildContext context, int index) =>
-              _tile(index, extent),
-        );
+    return NotificationListener<ScrollNotification>(
+      onNotification: (ScrollNotification n) {
+        _chrome.handle(n);
+        return false;
       },
+      child: NotificationListener<ScrollMetricsNotification>(
+        // 스크롤할 것이 없으면 바를 다시 보여준다.
+        onNotification: (ScrollMetricsNotification n) {
+          if (n.metrics.maxScrollExtent <= 0) {
+            WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+              if (mounted) _chrome.show();
+            });
+          }
+          return false;
+        },
+        child: EntryView(
+          // 바가 덮는 만큼 스크롤 내용에 여백을 준다(스크롤과 함께 사라짐).
+          scrollPadding: _barInsets(context),
+          mode: SettingsStore.instance.entryViewMode,
+          columns: SettingsStore.instance.entryColumns,
+          axis: SettingsStore.instance.galleryAxis == GalleryAxis.horizontal
+              ? Axis.horizontal
+              : Axis.vertical,
+          staggerKind: SettingsStore.instance.entryStaggerKind,
+          onZoomIn: SettingsStore.instance.zoomInEntries,
+          onZoomOut: SettingsStore.instance.zoomOutEntries,
+          invertLabelOnBright: SettingsStore.instance.invertLabelOnBright,
+          thumbBuilder: (EntryItem item, double extent) =>
+              _thumb(_indexOf(item.id), extent),
+          items: _entryItems(),
+        ),
+      ),
     );
   }
 
-  Widget _tile(int index, double extent) {
+  /// 페이지마다 'n페이지' 라벨을 붙인 항목을 만든다.
+  List<EntryItem> _entryItems() {
+    return <EntryItem>[
+      for (int i = 0; i < _pageCount; i++)
+        EntryItem(
+          id: '$_kPageIdPrefix$i',
+          title: '${i + 1}페이지',
+          onTap: () => _openPage(i),
+        ),
+    ];
+  }
+
+  int _indexOf(String id) =>
+      int.tryParse(id.substring(_kPageIdPrefix.length)) ?? 0;
+
+  Widget _thumb(int index, double extent) {
     final Uint8List? bytes = _getCache(index);
     if (bytes == null) _requestThumb(index);
-    final Widget content;
     if (bytes != null) {
       final double dpr = MediaQuery.of(context).devicePixelRatio;
-      content = Image.memory(
+      return Image.memory(
         bytes,
         fit: BoxFit.cover,
         gaplessPlayback: true,
@@ -280,17 +501,8 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
         errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
             _placeholder(index, failed: true),
       );
-    } else {
-      content = _placeholder(index, failed: _failed.contains(index));
     }
-    return InkWell(
-      key: ValueKey<String>('book_page_$index'),
-      onTap: () => _openPage(index),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(6),
-        child: content,
-      ),
-    );
+    return _placeholder(index, failed: _failed.contains(index));
   }
 
   Widget _placeholder(int index, {required bool failed}) {
@@ -314,6 +526,74 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
             Icon(Icons.broken_image_outlined, size: 16, color: scheme.error),
           ],
         ],
+      ),
+    );
+  }
+
+  // --- 하단 툴바 ----------------------------------------------------------
+
+  Widget _toolbar(BuildContext context) {
+    // 설정(보기 방식)이 바뀌면 아이콘도 바로 따라 바뀌어야 한다.
+    return ListenableBuilder(
+      listenable: SettingsStore.instance,
+      builder: (BuildContext context, Widget? _) => _toolbarContent(context),
+    );
+  }
+
+  Widget _toolbarContent(BuildContext context) {
+    final SettingsStore s = SettingsStore.instance;
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 48,
+          child: Row(
+            children: <Widget>[
+              // 버튼이 많아 좁은 화면에서 넘치므로 가로 스크롤로 둔다.
+              Expanded(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: <Widget>[
+                      IconButton(
+                        icon: const Icon(Icons.search),
+                        tooltip: '검색',
+                        onPressed: _askPageNumber,
+                      ),
+                      tileViewButton(s),
+                      IconButton(
+                        icon: const Icon(Icons.zoom_out),
+                        tooltip: '줌 아웃',
+                        onPressed: s.zoomOutEntries,
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.zoom_in),
+                        tooltip: '줌 인',
+                        onPressed: s.zoomInEntries,
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.menu_book_outlined),
+                        tooltip: '읽기',
+                        onPressed: _readWithAsk,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Text(
+                  '$_pageCount개',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -346,6 +626,60 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// 페이지 번호 입력 다이얼로그(컨트롤러 수명을 스스로 관리한다).
+class _PageInputDialog extends StatefulWidget {
+  final int pageCount;
+
+  const _PageInputDialog({required this.pageCount});
+
+  @override
+  State<_PageInputDialog> createState() => _PageInputDialogState();
+}
+
+class _PageInputDialogState extends State<_PageInputDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  /// 1부터 세는 입력을 0부터 세는 페이지로 바꾼다(범위를 넘으면 잘라낸다).
+  int? _parse(String value) {
+    final int? n = int.tryParse(value.trim());
+    if (n == null) return null;
+    final int idx = n - 1;
+    if (idx < 0) return 0;
+    if (idx >= widget.pageCount) return widget.pageCount - 1;
+    return idx;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('페이지 번호로 열기'),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        decoration: InputDecoration(hintText: '페이지 (1~${widget.pageCount})'),
+        onSubmitted: (String v) => Navigator.of(context).pop(_parse(v)),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('취소'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_parse(_ctrl.text)),
+          child: const Text('열기'),
+        ),
+      ],
     );
   }
 }

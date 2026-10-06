@@ -6,7 +6,9 @@ import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/book_document.dart';
+import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/reading_settings.dart';
+import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/book_gallery_screen.dart';
 import 'package:laf_gallery/screens/reading_mode_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -51,8 +53,10 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    ReadingSettingsStore.tabletProbeOverride = () => false;
+    await SettingsStore.init();
     await ReadingSettingsStore.init();
+    await HistoryStore.init();
+    ReadingSettingsStore.tabletProbeOverride = () => false;
     dir = Directory.systemTemp.createTempSync('laf_book_gallery');
   });
 
@@ -85,13 +89,87 @@ void main() {
 
     expect(find.byType(BookGalleryScreen), findsOneWidget);
     expect(find.text('book.cbz'), findsOneWidget);
-    expect(find.text('3페이지'), findsOneWidget);
+    // 앱바 부제(페이지 수) + 3페이지 타일 라벨.
+    expect(find.text('3페이지'), findsNWidgets(2));
 
     expect(find.byKey(const ValueKey<String>('book_page_0')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('book_page_1')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('book_page_2')), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('book_page_3')), findsNothing);
 
+    // 페이지 항목은 'n페이지' 라벨로 보인다.
+    expect(find.text('1페이지'), findsOneWidget);
+    expect(find.text('2페이지'), findsOneWidget);
+
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('하단 툴바에 검색·보기 방식·줌·읽기 버튼이 있다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+
+    await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    expect(find.byTooltip('검색'), findsOneWidget);
+    expect(find.byTooltip('보기 방식'), findsOneWidget);
+    expect(find.byTooltip('줌 아웃'), findsOneWidget);
+    expect(find.byTooltip('줌 인'), findsOneWidget);
+    expect(find.byTooltip('읽기'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('보기 방식 팝업에 그리드/엇갈림 항목이 있다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+
+    await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await tester.tap(find.byTooltip('보기 방식'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('그리드'), findsOneWidget);
+    expect(find.text('엇갈림 세로'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('검색 버튼 -> 페이지 번호로 열기 다이얼로그', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+
+    await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await tester.tap(find.byTooltip('검색'));
+    await tester.pumpAndSettle();
+    expect(find.text('페이지 번호로 열기'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), '2');
+    await tester.tap(find.text('열기'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final ReadingModeScreen reading =
+        tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
+    expect(reading.startPage, 1); // 2페이지 -> 0부터 세는 1
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('⋮ 처음부터 읽기 -> 리딩모드가 0페이지부터 열린다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+
+    await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    expect(find.text('처음부터 읽기'), findsOneWidget);
+
+    await tester.tap(find.text('처음부터 읽기'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final ReadingModeScreen reading =
+        tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
+    expect(reading.startPage ?? 0, 0);
     expect(tester.takeException(), isNull);
   });
 
@@ -108,7 +186,7 @@ void main() {
 
     final ReadingModeScreen reading =
         tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
-    expect(reading.start, 1);
+    expect(reading.startPage, 1);
     expect(reading.items, hasLength(1));
     expect(reading.items.first.kind, ReadingItemKind.book);
     expect(reading.items.first.path, book.path);

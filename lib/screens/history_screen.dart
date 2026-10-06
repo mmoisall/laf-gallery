@@ -8,7 +8,6 @@ import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
 import 'gallery_mode_screen.dart';
 import 'open_file.dart';
-import 'reading_mode_screen.dart';
 
 /// 최근 열람 기록과 보던 위치를 보여주고 이어보기를 제공한다.
 class HistoryScreen extends StatelessWidget {
@@ -69,14 +68,13 @@ class HistoryScreen extends StatelessWidget {
   static void _resume(BuildContext context, HistoryEntry e) {
     switch (e.kind) {
       case HistoryKind.book:
-        _push(
+        // 기록에서 누른 것이므로 묻지 않고 바로 이어본다.
+        openBookReading(
           context,
-          ReadingModeScreen(
-            items: <ReadingItem>[ReadingItem.book(e.name, e.id)],
-            start: 0,
-            startPage: e.lastPage > 0 ? e.lastPage - 1 : 0,
-            title: e.name,
-          ),
+          path: e.id,
+          name: e.name,
+          ask: false,
+          startPage: e.lastPage > 0 ? e.lastPage - 1 : 0,
         );
       case HistoryKind.folder:
         const String prefix = 'folder:';

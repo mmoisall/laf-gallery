@@ -36,7 +36,7 @@ Future<void> openLocalFile(BuildContext context, String path) async {
     case FileKind.video:
       _openReadingMode(context, ReadingItem.video(name, path), name);
     case FileKind.book:
-      _openReadingMode(context, ReadingItem.book(name, path), name);
+      await openBookReading(context, path: path, name: name);
     case FileKind.text:
       _openReadingMode(context, ReadingItem.text(name, path), name);
     case FileKind.folder:
@@ -45,10 +45,79 @@ Future<void> openLocalFile(BuildContext context, String path) async {
   }
 }
 
-void _openReadingMode(BuildContext context, ReadingItem item, String title) {
+/// 책 파일을 리딩모드로 연다.
+///
+/// 기록이 있으면 [ask]가 참일 때 '이어보기 / 처음부터'를 물어본다.
+/// [startPage]를 주면 그 페이지부터(0부터) 시작하고 묻지 않는다.
+Future<void> openBookReading(
+  BuildContext context, {
+  required String path,
+  required String name,
+  bool ask = true,
+  int? startPage,
+}) async {
+  final FileKind kind = fileKindOf(name);
+  // 책은 항상 기록한다(읽던 위치는 리딩모드가 갱신).
+  if (kind == FileKind.book) {
+    HistoryStore.instance.record(
+      id: path,
+      name: name,
+      kind: HistoryKind.book,
+      location: path.length > name.length
+          ? path.substring(0, path.length - name.length)
+          : '',
+    );
+  }
+
+  int page = startPage ?? 0;
+  if (startPage == null && ask) {
+    final HistoryEntry? e = HistoryStore.instance.byId(path);
+    if (e != null && e.lastPage > 1) {
+      final int? choice = await showDialog<int>(
+        context: context,
+        builder: (BuildContext ctx) => AlertDialog(
+          title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
+          content: Text(
+            e.pageCount > 0
+                ? '보던 ${e.lastPage}페이지 (${e.lastPage} / ${e.pageCount} · '
+                    '${(e.lastPage / e.pageCount * 100).round()}%)'
+                : '보던 ${e.lastPage}페이지',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(0),
+              child: const Text('처음부터'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(1),
+              child: const Text('이어보기'),
+            ),
+          ],
+        ),
+      );
+      if (choice == null) return; // 취소(바깥 탭).
+      if (choice == 1) page = e.lastPage - 1;
+    }
+  }
+  if (!context.mounted) return;
+  _openReadingMode(
+    context,
+    ReadingItem.book(name, path),
+    name,
+    startPage: page,
+  );
+}
+
+void _openReadingMode(
+  BuildContext context,
+  ReadingItem item,
+  String title, {
+  int? startPage,
+}) {
   final Widget screen = ReadingModeScreen(
     items: <ReadingItem>[item],
     title: title,
+    startPage: startPage,
   );
   final TabStack? stack = TabStackScope.maybeOf(context);
   if (stack != null) {

@@ -19,6 +19,7 @@ import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
 import 'book_gallery_screen.dart';
 import 'book_preview_screen.dart';
+import 'open_file.dart';
 import 'reading_mode_screen.dart';
 
 /// 갤러리모드가 그리는 항목 하나(폴더 또는 파일).
@@ -420,6 +421,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       case FileKind.video:
         _openMedia(entry, scope);
       case FileKind.book:
+        _openBookGallery(entry);
       case FileKind.text:
         _openBookPreview(entry);
       case FileKind.other:
@@ -490,6 +492,21 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     ));
   }
 
+  Future<void> _openBookGallery(GalleryEntry entry) async {
+    final String? local = await _localPathOf(entry.path, entry.name);
+    if (local == null) {
+      if (mounted) _toast('파일을 읽을 수 없습니다');
+      return;
+    }
+    if (!mounted) return;
+    // 탐색기 기본 갤러리모드와 같은 화면으로 곧바로 연다(경로 줄 = 현재 폴더).
+    _push(BookGalleryScreen(
+      path: local,
+      name: entry.name,
+      breadcrumb: _current.name,
+    ));
+  }
+
   Future<void> _openBookPreview(GalleryEntry entry) async {
     final String? local = await _localPathOf(entry.path, entry.name);
     if (local == null) {
@@ -516,11 +533,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         }
       },
       onOpenReading: (BuildContext context) async {
-        final ReadingItem item = isBook
-            ? ReadingItem.book(entry.name, local)
-            : ReadingItem.text(entry.name, local);
+        if (isBook) {
+          // 기록이 있으면 이어보기/처음부터를 물어본다.
+          await openBookReading(context, path: local, name: entry.name);
+          return;
+        }
         _push(ReadingModeScreen(
-          items: <ReadingItem>[item],
+          items: <ReadingItem>[ReadingItem.text(entry.name, local)],
           start: 0,
           title: entry.name,
         ));

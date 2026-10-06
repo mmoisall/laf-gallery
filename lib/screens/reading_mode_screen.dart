@@ -356,6 +356,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     if (resolver == null) {
       _resolvedPath = item.path;
       _beginKindLoad();
+      _scheduleNearbyPrefetch();
       return;
     }
     setState(() {
@@ -377,6 +378,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         _settings = ReadingSettingsStore.instance.forContent(path);
       }
       _beginKindLoad();
+      _scheduleNearbyPrefetch();
     }).catchError((Object _) {
       if (!mounted) return;
       setState(() {
@@ -607,6 +609,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     await old?.dispose();
     _jumpToInitialBookPage();
     _recordHistoryNow();
+    _prefetchNearby();
   }
 
   Future<void> _promptBookPassword() async {
@@ -1296,6 +1299,59 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       }
       _trimBookCache(keepFrom: idx - 1);
     }
+    _prefetchNearby();
+  }
+
+  /// 다음 프레임에 주변 항목 미리 읽기를 시작한다(빌드 중 호출 방지).
+  void _scheduleNearbyPrefetch() {
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (mounted) _prefetchNearby();
+    });
+  }
+
+  /// 지금 보는 위치 주변(±[range])을 미리 준비해 넘길 때 렉이 없게 한다.
+  ///
+  /// - 책: 페이지 바이트(압축 해제/렌더)를 미리 받아 둔다. 이미지 캐시가 남는다.
+  /// - 이미지 폴더: 이웃 사진을 미리 디코드해 둔다(지연 경로는 해석까지).
+  /// 이미 보고 있는 항목과 범위 밖은 건너뛴다.
+  void _prefetchNearby() {
+    const int range = 2;
+    switch (_current.kind) {
+      case ReadingItemKind.book:
+        final int count = _book?.pageCount ?? 0;
+        if (count == 0) return;
+        for (int i = _bookPage - range; i <= _bookPage + range; i++) {
+          if (i < 0 || i >= count || i == _bookPage) continue;
+          unawaited(_pageFuture(i));
+        }
+        _trimBookCacheToWindow();
+      case ReadingItemKind.image:
+        if (_imageItems.length < 2) return;
+        for (int i = _imageIndex - range; i <= _imageIndex + range; i++) {
+          if (i < 0 || i >= _imageItems.length || i == _imageIndex) continue;
+          unawaited(_prefetchImage(_imageItems[i]));
+        }
+      case ReadingItemKind.video:
+      case ReadingItemKind.text:
+        return;
+    }
+  }
+
+  /// 사진 한 장을 미리 디코드해 둔다(지연 경로면 경로 해석부터).
+  Future<void> _prefetchImage(ReadingItem item) async {
+    try {
+      final String? path = await _pathFor(item);
+      if (!mounted || path == null || path.isEmpty) return;
+      final File file = File(path);
+      if (!file.existsSync()) return;
+      await precacheImage(
+        FileImage(file),
+        context,
+        onError: (Object _, StackTrace? _) {},
+      );
+    } catch (_) {
+      // 미리 받기 실패는 무시한다(화면에 나올 때 다시 시도된다).
+    }
   }
 
   /// 스크롤 모드에서 메모리를 묶기 위해 먼 쪽 페이지는 버린다.
@@ -1305,6 +1361,21 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     for (final int k in keys) {
       if (_bookPageCache.length <= 8) break;
       if (k < keepFrom) _bookPageCache.remove(k);
+    }
+  }
+
+  /// 지금 보는 페이지에서 먼 것부터 버려 캐시를 [keep]개 이하로 유지한다.
+  ///
+  /// 한장 넘김 모드에서도 쌓이지 않게 한다(특히 pdf는 페이지마다 렌더 결과가 쌓인다).
+  void _trimBookCacheToWindow({int keep = 12}) {
+    if (_bookPageCache.length <= keep) return;
+    final int center = _bookPage;
+    final List<int> keys = _bookPageCache.keys.toList()
+      ..sort((int a, int b) =>
+          (b - center).abs().compareTo((a - center).abs()));
+    for (final int k in keys) {
+      if (_bookPageCache.length <= keep) break;
+      _bookPageCache.remove(k);
     }
   }
 
@@ -1558,9 +1629,38 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
             Positioned(top: 0, left: 0, right: 0, child: _buildTopOverlay()),
             Positioned(bottom: 0, left: 0, right: 0, child: _buildBottomBar()),
           ],
+          // 바가 숨겨졌을 때만: 페이지 현황을 좌상단에 옅게 띄운다.
+          if (!_showChrome && widget.items.isNotEmpty)
+            Positioned(
+              left: 12,
+              top: MediaQuery.paddingOf(context).top + 8,
+              child: IgnorePointer(child: _PageBadge(text: _pageStatus)),
+            ),
         ],
       ),
     );
+  }
+
+  /// 지금 보는 위치(예: 12 / 240 · 5%). 텍스트 뷰어는 페이지가 없어 빈 문자열.
+  String get _pageStatus {
+    final int index;
+    final int total;
+    switch (_current.kind) {
+      case ReadingItemKind.image:
+        index = _imageIndex + 1;
+        total = _imageItems.length;
+      case ReadingItemKind.video:
+        index = _videoIndex + 1;
+        total = _videoItems.length;
+      case ReadingItemKind.book:
+        index = _bookPage + 1;
+        total = _book?.pageCount ?? 0;
+      case ReadingItemKind.text:
+        return '';
+    }
+    if (total <= 0) return '';
+    final int percent = (index / total * 100).clamp(0, 100).round();
+    return '$index / $total · $percent%';
   }
 
   Widget _buildBody() {
@@ -1598,6 +1698,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         onPageChanged: (int i) {
           setState(() => _imageIndex = i);
           _scheduleHistory();
+          _prefetchNearby();
         },
         itemBuilder: (BuildContext c, int i) => _pagedItem(
           vp: vp,
@@ -2201,6 +2302,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         onPageChanged: (int i) {
           setState(() => _bookPage = spreads[i].left ?? 0);
           _scheduleHistory();
+          _prefetchNearby();
         },
         itemBuilder: (BuildContext c, int i) => _spread(spreads[i]),
       );
@@ -2213,6 +2315,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       onPageChanged: (int i) {
         setState(() => _bookPage = i);
         _scheduleHistory();
+        _prefetchNearby();
       },
       itemBuilder: (BuildContext c, int i) => Padding(
         padding: EdgeInsets.all(_settings.gap / 2),
@@ -2928,6 +3031,30 @@ class _AspectProbeState extends State<AspectProbe> {
 
   @override
   Widget build(BuildContext context) => widget.child;
+}
+
+/// 좌상단에 옅게 띄우는 페이지 현황(읽기를 방해하지 않게).
+class _PageBadge extends StatelessWidget {
+  final String text;
+
+  const _PageBadge({required this.text});
+
+  @override
+  Widget build(BuildContext context) {
+    if (text.isEmpty) return const SizedBox.shrink();
+    return Text(
+      text,
+      style: const TextStyle(
+        // 사진 위에서도 읽히도록 옅은 흰색 + 옅은 그림자.
+        color: Colors.white38,
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        shadows: <Shadow>[
+          Shadow(color: Colors.black45, blurRadius: 4),
+        ],
+      ),
+    );
+  }
 }
 
 class _BrokenImage extends StatelessWidget {

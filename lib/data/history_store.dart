@@ -141,6 +141,14 @@ class HistoryStore extends ChangeNotifier {
   /// 최신순 정렬된 기록.
   List<HistoryEntry> get entries => List<HistoryEntry>.unmodifiable(_entries);
 
+  /// [id] 기록 한 건(없으면 null). 책 이어보기 선택지에 쓴다.
+  HistoryEntry? byId(String id) {
+    for (final HistoryEntry e in _entries) {
+      if (e.id == id) return e;
+    }
+    return null;
+  }
+
   static Future<void> init() async {
     final SharedPreferences p = await SharedPreferences.getInstance();
     final HistoryStore s = HistoryStore._();

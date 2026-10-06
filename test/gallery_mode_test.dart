@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/settings_store.dart';
+import 'package:laf_gallery/screens/book_gallery_screen.dart';
+import 'package:laf_gallery/screens/book_preview_screen.dart';
 import 'package:laf_gallery/screens/gallery_mode_screen.dart';
 import 'package:laf_gallery/widgets.dart' show ScrollChromeController;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -129,6 +131,16 @@ void main() {
     expect(opened, isNotNull);
     expect(opened!.name, 'blob.bin');
     expect(opened!.kind.name, 'other');
+  });
+
+  testWidgets('책 파일을 누르면 미리보기 대신 책 갤러리가 열린다',
+      (WidgetTester tester) async {
+    await _boot(tester, _screen(startPath: root.path));
+
+    await _act(tester, () => tester.tap(find.text('book.zip')));
+
+    expect(find.byType(BookGalleryScreen), findsOneWidget);
+    expect(find.byType(BookPreviewScreen), findsNothing);
   });
 
   testWidgets('onOpenItem receives scope and index', (WidgetTester tester) async {
