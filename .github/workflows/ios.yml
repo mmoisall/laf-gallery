@@ -1,12 +1,19 @@
 name: iOS 빌드 (서명 없음)
 
 # macOS 러너에서만 iOS를 빌드할 수 있다(Windows/Linux 불가).
-# 결과물: 서명 없는 LAF-Gallery-unsigned.ipa  -> KravaSign/SideStore로 서명·설치.
+# 결과물: 서명 없는 IPA
+#   - Actions 아티팩트: LAF-Gallery-unsigned-ipa
+#   - 릴리스(rolling): ios-latest  -> 릴리스 페이지에서 바로 내려받기
+#   - 태그(ios-v*)를 밀면 그 태그 릴리스에도 첨부
 
 on:
   push:
     branches: [main]
+    tags: ['ios-v*']
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build-ios:
@@ -35,9 +42,40 @@ jobs:
           cd build/ipa && zip -qry ../LAF-Gallery-unsigned.ipa Payload
           ls -lh ../LAF-Gallery-unsigned.ipa
 
+      - name: 버전 읽기
+        id: meta
+        run: |
+          VER="$(grep -m1 '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          cp build/LAF-Gallery-unsigned.ipa "build/LAF-Gallery-ios-${VER}-unsigned.ipa"
+          ls -lh build/*.ipa
+
       - name: 아티팩트 업로드
         uses: actions/upload-artifact@v4
         with:
           name: LAF-Gallery-unsigned-ipa
           path: build/LAF-Gallery-unsigned.ipa
           if-no-files-found: error
+
+      - name: 릴리스 ios-latest 에 올리기(항상 최신)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view ios-latest >/dev/null 2>&1 || \
+            gh release create ios-latest --prerelease \
+              --title "iOS 최신 빌드(서명 없음)" \
+              --notes "main 브랜치 최신 빌드입니다. 매번 자동으로 교체됩니다.
+          서명 없는 IPA이므로 KravaSign 등에서 서명하거나 SideStore/Sideloadly로 설치하세요.
+          버전은 설치 후 앱에서 확인할 수 있습니다."
+          gh release upload ios-latest build/LAF-Gallery-unsigned.ipa --clobber
+
+      - name: 태그 릴리스에도 첨부
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          gh release view "$TAG" >/dev/null 2>&1 || \
+            gh release create "$TAG" --prerelease --title "$TAG" \
+              --notes "iOS 빌드 ${{ steps.meta.outputs.version }}"
+          gh release upload "$TAG" "build/LAF-Gallery-ios-${{ steps.meta.outputs.version }}-unsigned.ipa" --clobber
