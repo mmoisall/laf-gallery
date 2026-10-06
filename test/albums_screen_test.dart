@@ -74,12 +74,23 @@ void main() {
     await tester.tap(find.text('확인'));
     await tester.pumpAndSettle();
 
-    expect(find.text('여행'), findsOneWidget);
+    expect(find.text('여행'), findsWidgets);
     expect(find.text('그룹 · 0개'), findsOneWidget);
     expect(AlbumsStore.instance.items.single, isA<AlbumGroup>());
-
-    // 다시 그리지 않고도 저장소가 늘어난다(재시작 유지).
     expect(AlbumsStore.instance.items.length, 1);
+  });
+
+  testWidgets('줌 · 보기 방식 · 정렬 버튼이 하단 툴바에 있다',
+      (WidgetTester tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(home: AlbumsScreen()),
+    );
+    await tester.pump();
+
+    expect(find.byIcon(Icons.zoom_in), findsOneWidget);
+    expect(find.byIcon(Icons.zoom_out), findsOneWidget);
+    expect(find.byIcon(Icons.sort), findsOneWidget);
+    expect(find.byIcon(Icons.search), findsOneWidget);
   });
 
   testWidgets('등록된 폴더를 삭제하면 목록에서 사라진다', (WidgetTester tester) async {
@@ -95,10 +106,10 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Camera'), findsOneWidget);
-    expect(find.text('그룹 · 0개'), findsNothing);
+    expect(find.text('Camera'), findsWidgets);
 
-    await tester.tap(find.byType(PopupMenuButton<String>).first);
+    // 그리드 타일은 길게 눌러 ⋮ 메뉴를 연다.
+    await tester.longPress(find.byKey(const ValueKey<String>('a1')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('삭제'));
     await tester.pumpAndSettle();
@@ -115,7 +126,7 @@ void main() {
         AlbumGroup(
           id: 'g:1',
           name: '여행',
-          children: <AlbumFolder>[
+          children: <AlbumNode>[
             const AlbumFolder(albumId: 'a2', name: '제주'),
           ],
         ),
@@ -128,14 +139,92 @@ void main() {
     );
     await tester.pump();
 
-    expect(find.text('Camera'), findsOneWidget);
-    expect(find.text('여행'), findsOneWidget);
+    expect(find.text('Camera'), findsWidgets);
+    expect(find.text('여행'), findsWidgets);
     expect(find.text('그룹 · 1개'), findsOneWidget);
 
-    // 그룹은 ⋮ 메뉴에 '폴더 추가'가 있고, 폴더에는 없다.
-    await tester.tap(find.byType(PopupMenuButton<String>).last);
+    // 그룹은 ⋮ 메뉴에 '폴더 추가'·'하위 그룹 만들기'가 있고, 폴더에는 없다.
+    await tester.longPress(find.byKey(const ValueKey<String>('g:1')));
     await tester.pumpAndSettle();
+    expect(find.text('하위 그룹 만들기'), findsOneWidget);
     expect(find.text('폴더 추가'), findsOneWidget);
     expect(find.text('이름 변경'), findsOneWidget);
+    expect(find.text('그룹에 넣기'), findsNothing);
+  });
+
+  testWidgets('하위 그룹에 들어가면 브레드크럼과 앞/뒤로가기가 동작한다',
+      (WidgetTester tester) async {
+    AlbumsStore.resetForTest(
+      <AlbumNode>[
+        AlbumGroup(
+          id: 'g:1',
+          name: '여행',
+          children: <AlbumNode>[
+            AlbumGroup(id: 'g:2', name: '제주'),
+          ],
+        ),
+      ],
+      const <String>{},
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(home: AlbumsScreen()),
+    );
+    await tester.pump();
+
+    // 루트: 경로 줄이 있고 뒤로가기는 비활성, 앞으로가기도 비활성.
+    expect(find.byKey(const Key('alb_breadcrumb')), findsOneWidget);
+    expect(AlbumsStore.instance.depthOfGroup('g:1'), 0);
+
+    // 그룹으로 들어간다.
+    await tester.tap(find.byKey(const ValueKey<String>('g:1')));
+    await tester.pumpAndSettle();
+    // 브레드크럼: 앨범 / 여행.
+    expect(find.text('여행'), findsWidgets);
+    expect(find.text('앨범'), findsOneWidget);
+
+    // 하위 그룹으로 들어간다(빈 그룹).
+    await tester.tap(find.byKey(const ValueKey<String>('g:2')));
+    await tester.pumpAndSettle();
+    expect(find.text('이 그룹에 항목이 없습니다'), findsOneWidget);
+
+    // 뒤로 → 여행(제주 타일이 다시 보인다).
+    await tester.tap(find.byIcon(Icons.arrow_back));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('g:2')), findsOneWidget);
+
+    // 앞으로 → 제주(다시 빈 그룹).
+    await tester.tap(find.byIcon(Icons.arrow_forward));
+    await tester.pumpAndSettle();
+    expect(find.text('이 그룹에 항목이 없습니다'), findsOneWidget);
+
+    // 브레드크럼의 '앨범'을 누르면 루트로 점프한다.
+    await tester.tap(find.text('앨범'));
+    await tester.pumpAndSettle();
+    expect(find.text('그룹 · 1개'), findsOneWidget);
+  });
+
+  testWidgets('그룹 안의 가운데 +는 하위 그룹 만들기/폴더 추가를 보여준다',
+      (WidgetTester tester) async {
+    AlbumsStore.resetForTest(
+      <AlbumNode>[
+        AlbumGroup(id: 'g:1', name: '여행'),
+      ],
+      const <String>{},
+    );
+
+    await tester.pumpWidget(
+      const MaterialApp(home: AlbumsScreen()),
+    );
+    await tester.pump();
+
+    await tester.tap(find.byKey(const ValueKey<String>('g:1')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byIcon(Icons.add));
+    await tester.pumpAndSettle();
+    expect(find.text('폴더 추가'), findsOneWidget);
+    expect(find.text('하위 그룹 만들기'), findsOneWidget);
+    expect(find.text('모든 폴더 등록하기'), findsNothing);
   });
 }

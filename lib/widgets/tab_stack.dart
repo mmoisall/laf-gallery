@@ -20,6 +20,11 @@ class TabStack extends ChangeNotifier {
   /// 몰입형 화면이 뒤로가기를 먼저 가로챌 때 쓴다. true를 돌려주면 소비된 것이다.
   bool Function()? interceptBack;
 
+  /// 화면이 자기 내부 이동(폴더/그룹 앞으로)을 처리할 때 쓴다.
+  ///
+  /// [interceptBack]과 대칭이다. true를 돌려주면 소비된 것이다.
+  bool Function()? interceptForward;
+
   /// 탭 루트 화면이 자기 내부 이동(폴더 상위 등)을 되돌릴 때 쓴다.
   ///
   /// [interceptBack]이 다른 화면에 넘어가 있어도 이 훅은 남아 있으므로,

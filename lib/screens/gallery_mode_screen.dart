@@ -13,6 +13,7 @@ import '../data/settings_store.dart';
 import '../data/text_preview.dart';
 import '../data/thumb_cache.dart';
 import '../widgets.dart' show ScrollChromeController;
+import '../widgets/entry_chrome.dart';
 import '../widgets/entry_view.dart';
 import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
@@ -131,11 +132,16 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       if (_tabStack?.interceptBack == _interceptBack) {
         _tabStack!.interceptBack = null;
       }
+      if (_tabStack?.interceptForward == _interceptForward) {
+        _tabStack!.interceptForward = null;
+      }
       if (_tabStack?.rootBack == _interceptBack) {
         _tabStack!.rootBack = null;
       }
       _tabStack = stack;
       stack?.interceptBack = _interceptBack;
+      // 하드웨어 앞으로가기도 내부 폴더 스택을 먼저 되돌린다.
+      stack?.interceptForward = _interceptForward;
       // 탭 루트에서도 폴더 상위로 갈 수 있게 별도 훅을 남겨 둔다.
       stack?.rootBack = _interceptBack;
     } else if (stack != null && stack.rootBack == null) {
@@ -149,6 +155,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     if (_tabStack?.interceptBack == _interceptBack) {
       _tabStack!.interceptBack = null;
     }
+    if (_tabStack?.interceptForward == _interceptForward) {
+      _tabStack!.interceptForward = null;
+    }
     if (_tabStack?.rootBack == _interceptBack) {
       _tabStack!.rootBack = null;
     }
@@ -160,6 +169,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   /// 안드로이드 뒤로가기를 먼저 가로채 내부 폴더 스택을 되돌린다.
   bool _interceptBack() => _back();
+
+  /// 하드웨어 앞으로가기를 가로채 내부 폴더 스택을 앞으로 되돌린다.
+  bool _interceptForward() {
+    if (!_canForward) return false;
+    _forward();
+    return true;
+  }
 
   // --- 소스 ---------------------------------------------------------------
 
@@ -965,52 +981,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                               });
                             },
                           ),
-                  PopupMenuButton<String>(
-                    icon: Icon(_tileViewIcon(s)),
-                    tooltip: '보기 방식',
-                    onSelected: (String v) {
-                      switch (v) {
-                        case 'grid':
-                          s.setTileView(staggered: false);
-                        case 'staggered-h':
-                          s.setTileView(
-                              staggered: true, kind: StaggerKind.horizontal);
-                        case 'staggered-v':
-                          s.setTileView(
-                              staggered: true, kind: StaggerKind.vertical);
-                        case 'staggered-b':
-                          s.setTileView(
-                              staggered: true, kind: StaggerKind.both);
-                      }
-                    },
-                    itemBuilder: (BuildContext context) =>
-                        <PopupMenuEntry<String>>[
-                      _tileViewItem(
-                        value: 'grid',
-                        icon: Icons.grid_view,
-                        label: '그리드',
-                        checked: _tileViewKey(s) == 'grid',
-                      ),
-                      _tileViewItem(
-                        value: 'staggered-h',
-                        icon: Icons.view_day,
-                        label: '엇갈림 가로',
-                        checked: _tileViewKey(s) == 'staggered-h',
-                      ),
-                      _tileViewItem(
-                        value: 'staggered-v',
-                        icon: Icons.view_week,
-                        label: '엇갈림 세로',
-                        checked: _tileViewKey(s) == 'staggered-v',
-                      ),
-                      _tileViewItem(
-                        value: 'staggered-b',
-                        icon: Icons.view_quilt,
-                        label: '엇갈림 양방',
-                        checked: _tileViewKey(s) == 'staggered-b',
-                      ),
-                    ],
-                  ),
+                  tileViewButton(s),
                   IconButton(
                     icon: Icon(s.galleryAxis == GalleryAxis.vertical
                         ? Icons.swap_vert
@@ -1132,49 +1103,6 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(message)));
   }
-}
-
-/// 사용자가 고를 수 있는 목록 보기 키(자세히/간결은 줌으로만 들어간다).
-String _tileViewKey(SettingsStore s) {
-  if (s.entryViewMode != EntryViewMode.staggered) return 'grid';
-  return switch (s.entryStaggerKind) {
-    StaggerKind.horizontal => 'staggered-h',
-    StaggerKind.both => 'staggered-b',
-    StaggerKind.vertical => 'staggered-v',
-  };
-}
-
-/// 보기 방식 버튼 아이콘.
-///
-/// 엇갈림은 '어느 쪽으로 흐르는 물결인지'를 그대로 그린다.
-/// - 세로 흐름(열마다 높이가 다름) → 세로 막대
-/// - 가로 흐름(행마다 높이가 다름) → 가로 막대
-/// - 양방(가로·세로 섞인 모자이크) → 모자이크
-IconData _tileViewIcon(SettingsStore s) => switch (_tileViewKey(s)) {
-      'staggered-v' => Icons.view_week,
-      'staggered-h' => Icons.view_day,
-      'staggered-b' => Icons.view_quilt,
-      _ => Icons.grid_view,
-    };
-
-/// 보기 방식 메뉴 항목(아이콘 + 이름).
-CheckedPopupMenuItem<String> _tileViewItem({
-  required String value,
-  required IconData icon,
-  required String label,
-  required bool checked,
-}) {
-  return CheckedPopupMenuItem<String>(
-    value: value,
-    checked: checked,
-    child: Row(
-      children: <Widget>[
-        Icon(icon, size: 18, color: Colors.white70),
-        const SizedBox(width: 10),
-        Text(label),
-      ],
-    ),
-  );
 }
 
 String _fmtSize(int bytes) {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -60,6 +62,38 @@ class _HomeShellState extends State<HomeShell> {
     SettingsStore.instance.addListener(_onSettings);
     // 스크롤로 탭 바가 숨겨지면 셸도 다시 그려야 한다.
     _chrome.addListener(_onChromeChanged);
+    // 브라우저처럼: 하드웨어 앞으로/뒤로 키(삼성 기본 입력·마우스 앞뒤 버튼·
+    // Alt+←/→)를 지금 탭의 스택으로 보낸다.
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
+  }
+
+  /// 하드웨어 키에서 브라우저식 앞/뒤 이동을 처리한다.
+  bool _onHardwareKey(KeyEvent event) {
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
+    final LogicalKeyboardKey key = event.logicalKey;
+    final bool alt = HardwareKeyboard.instance.isAltPressed;
+    final bool isForward = key == LogicalKeyboardKey.browserForward ||
+        (alt && key == LogicalKeyboardKey.arrowRight);
+    if (isForward) {
+      _handleForward();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.browserBack ||
+        (alt && key == LogicalKeyboardKey.arrowLeft)) {
+      unawaited(_handleBack().then((bool exitApp) {
+        if (exitApp) unawaited(SystemNavigator.pop());
+      }));
+      return true;
+    }
+    return false;
+  }
+
+  /// 앞으로가기: 화면이 자기 내부 이동을 먼저 처리하고, 아니면 탭 스택을 쓴다.
+  void _handleForward() {
+    if (_tabs.isEmpty) return;
+    final TabStack stack = _stackFor(_currentTabId);
+    if (stack.interceptForward?.call() ?? false) return;
+    stack.forward();
   }
 
   void _onChromeChanged() {
@@ -74,6 +108,7 @@ class _HomeShellState extends State<HomeShell> {
       s.dispose();
     }
     _pages.dispose();
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _chrome.removeListener(_onChromeChanged);
     _chrome.dispose();
     super.dispose();

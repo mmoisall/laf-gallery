@@ -308,16 +308,9 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
   }
 
   bool _inGroup(String albumId) {
-    final String? gid = widget.groupId;
-    if (gid == null) {
-      return widget.alreadyIn?.contains(albumId) ?? false;
-    }
-    for (final AlbumNode n in _store.items) {
-      if (n is AlbumGroup && n.id == gid) {
-        return n.children.any((AlbumFolder f) => f.albumId == albumId);
-      }
-    }
-    return false;
+    // 트리 어디든(하위 그룹 포함) 등록돼 있으면 '이미 그룹에 있음'으로 본다.
+    if (_store.isRegistered(albumId)) return true;
+    return widget.alreadyIn?.contains(albumId) ?? false;
   }
 
   Widget _row(FolderCandidate c) {
