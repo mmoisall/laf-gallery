@@ -6,13 +6,14 @@ import '../data/net_fs_source.dart';
 import '../data/network_store.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart';
+import 'device_gallery.dart';
 import 'gallery_mode_screen.dart';
-import 'gallery_screen.dart';
 
 /// 탐색기 탭의 뿌리.
 ///
 /// 갤러리모드 고정이다. 범위(scope)에 따라
-/// - [GalleryScope.devicePhotos] → 기기 사진 갤러리
+/// - [GalleryScope.devicePhotos] → 기기 사진 갤러리(로컬 저장소가 직접
+///   경로로 연결돼 있으면 갤모드(미디어만), 아니면 기기 사진 화면)
 /// - [GalleryScope.folder] → 폴더 갤러리모드
 /// - [GalleryScope.network] → SMB/FTP 서버 갤러리모드
 /// 를 보여준다. 홈에서 새 위치 요청이 오면 셸이 이 위젯을 새로 만들어
@@ -81,9 +82,16 @@ class _ExplorerTabRootState extends State<ExplorerTabRoot> {
   @override
   Widget build(BuildContext context) {
     if (_scope == GalleryScope.devicePhotos) {
-      return GalleryScreen(
-        key: const ValueKey<String>('device-photos'),
-        chrome: widget.chrome,
+      // 기기 사진도 탐색기 기본 화면과 같은 규칙으로 그린다 —
+      // 로컬 저장소가 직접 경로(direct)면 갤모드(미디어만), 아니면
+      // MediaStore 기반 기기 사진 화면(폴백). 설정이 바뀌면 바로 따라간다.
+      return ListenableBuilder(
+        listenable: SettingsStore.instance,
+        builder: (BuildContext context, Widget? _) => deviceGalleryScreen(
+          key: const ValueKey<String>('device-photos'),
+          chrome: widget.chrome,
+          folderPath: localRootIdFromSettings(),
+        ),
       );
     }
     if (_scope == GalleryScope.network) {

@@ -166,6 +166,117 @@ class SettingsScreen extends StatelessWidget {
                     s.setThemeMode(v.first),
               ),
             ),
+            ..._tabConfig(context, s),
+            const Divider(),
+            const _SectionHeader('탐색기(갤러리모드)'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text(
+                '목록 보기·라벨·스크러버 등 갤러리모드 표시 설정입니다.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_open_outlined),
+              title: const Text('기본 화면'),
+              subtitle: Text(_explorerRootLabel(s.explorerRootMode)),
+              trailing: DropdownButton<ExplorerRootMode>(
+                value: s.explorerRootMode,
+                onChanged: (ExplorerRootMode? v) {
+                  if (v != null) s.setExplorerRootMode(v);
+                },
+                items: ExplorerRootMode.values
+                    .map((ExplorerRootMode e) =>
+                        DropdownMenuItem<ExplorerRootMode>(
+                          value: e,
+                          child: Text(_explorerRootLabel(e)),
+                        ))
+                    .toList(),
+              ),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.vertical_split_outlined),
+              title: const Text('폴더·파일 영역 구분'),
+              subtitle: const Text('폴더를 먼저 묶고 파일을 따로 보여줍니다'),
+              value: s.gallerySplitFolders,
+              onChanged: s.setGallerySplitFolders,
+            ),
+            ListTile(
+              leading: const Icon(Icons.view_list_outlined),
+              title: const Text('목록 보기'),
+              subtitle: Text(_tileViewLabel(s)),
+              trailing: DropdownButton<String>(
+                value: _tileViewKey(s),
+                onChanged: (String? v) {
+                  if (v == null) return;
+                  switch (v) {
+                    case 'grid':
+                      s.setTileView(staggered: false);
+                    case 'staggered-h':
+                      s.setTileView(
+                          staggered: true, kind: StaggerKind.horizontal);
+                    case 'staggered-v':
+                      s.setTileView(
+                          staggered: true, kind: StaggerKind.vertical);
+                    case 'staggered-b':
+                      s.setTileView(staggered: true, kind: StaggerKind.both);
+                  }
+                },
+                items: const <DropdownMenuItem<String>>[
+                  DropdownMenuItem<String>(
+                    value: 'grid',
+                    child: Text('그리드'),
+                  ),
+                  DropdownMenuItem<String>(
+                    value: 'staggered-h',
+                    child: Text('엇갈림 가로'),
+                  ),
+                  DropdownMenuItem<String>(
+                    value: 'staggered-v',
+                    child: Text('엇갈림 세로'),
+                  ),
+                  DropdownMenuItem<String>(
+                    value: 'staggered-b',
+                    child: Text('엇갈림 양방'),
+                  ),
+                ],
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.swap_horiz),
+              title: const Text('스크롤 방향'),
+              subtitle: const Text('사진 갤러리와 목록에 함께 적용'),
+              trailing: DropdownButton<GalleryAxis>(
+                value: s.galleryAxis,
+                onChanged: (GalleryAxis? v) {
+                  if (v != null) s.setGalleryAxis(v);
+                },
+                items: const <DropdownMenuItem<GalleryAxis>>[
+                  DropdownMenuItem<GalleryAxis>(
+                    value: GalleryAxis.vertical,
+                    child: Text('세로'),
+                  ),
+                  DropdownMenuItem<GalleryAxis>(
+                    value: GalleryAxis.horizontal,
+                    child: Text('가로'),
+                  ),
+                ],
+              ),
+            ),
+            _SliderRow(
+              icon: Icons.grid_view_outlined,
+              title: '목록 열 개수',
+              valueText: '${s.entryColumns}열',
+              value: s.entryColumns.toDouble(),
+              min: 2,
+              max: 8,
+              divisions: 6,
+              sliderLabel: '${s.entryColumns}열',
+              onChanged: (s.entryViewMode == EntryViewMode.detail ||
+                      s.entryViewMode == EntryViewMode.compact)
+                  ? null
+                  : (double v) => s.setEntryColumns(v.round()),
+            ),
             ListTile(
               leading: const Icon(Icons.grid_view_outlined),
               title: const Text('갤러리 행/열 개수'),
@@ -262,86 +373,6 @@ class SettingsScreen extends StatelessWidget {
                 ],
               ),
             ),
-            const Divider(),
-            const _SectionHeader('목록 보기(공통)'),
-            ListTile(
-              leading: const Icon(Icons.view_list_outlined),
-              title: const Text('목록 보기'),
-              subtitle: Text(_tileViewLabel(s)),
-              trailing: DropdownButton<String>(
-                value: _tileViewKey(s),
-                onChanged: (String? v) {
-                  if (v == null) return;
-                  switch (v) {
-                    case 'grid':
-                      s.setTileView(staggered: false);
-                    case 'staggered-h':
-                      s.setTileView(
-                          staggered: true, kind: StaggerKind.horizontal);
-                    case 'staggered-v':
-                      s.setTileView(
-                          staggered: true, kind: StaggerKind.vertical);
-                    case 'staggered-b':
-                      s.setTileView(staggered: true, kind: StaggerKind.both);
-                  }
-                },
-                items: const <DropdownMenuItem<String>>[
-                  DropdownMenuItem<String>(
-                    value: 'grid',
-                    child: Text('그리드'),
-                  ),
-                  DropdownMenuItem<String>(
-                    value: 'staggered-h',
-                    child: Text('엇갈림 가로'),
-                  ),
-                  DropdownMenuItem<String>(
-                    value: 'staggered-v',
-                    child: Text('엇갈림 세로'),
-                  ),
-                  DropdownMenuItem<String>(
-                    value: 'staggered-b',
-                    child: Text('엇갈림 양방'),
-                  ),
-                ],
-              ),
-            ),
-            ListTile(
-              leading: const Icon(Icons.swap_horiz),
-              title: const Text('스크롤 방향'),
-              subtitle: const Text('사진 갤러리와 목록에 함께 적용'),
-              trailing: DropdownButton<GalleryAxis>(
-                value: s.galleryAxis,
-                onChanged: (GalleryAxis? v) {
-                  if (v != null) s.setGalleryAxis(v);
-                },
-                items: const <DropdownMenuItem<GalleryAxis>>[
-                  DropdownMenuItem<GalleryAxis>(
-                    value: GalleryAxis.vertical,
-                    child: Text('세로'),
-                  ),
-                  DropdownMenuItem<GalleryAxis>(
-                    value: GalleryAxis.horizontal,
-                    child: Text('가로'),
-                  ),
-                ],
-              ),
-            ),
-            _SliderRow(
-              icon: Icons.grid_view_outlined,
-              title: '목록 열 개수',
-              valueText: '${s.entryColumns}열',
-              value: s.entryColumns.toDouble(),
-              min: 2,
-              max: 8,
-              divisions: 6,
-              sliderLabel: '${s.entryColumns}열',
-              onChanged: (s.entryViewMode == EntryViewMode.detail ||
-                      s.entryViewMode == EntryViewMode.compact)
-                  ? null
-                  : (double v) => s.setEntryColumns(v.round()),
-            ),
-            const Divider(),
-            const _SectionHeader('탐색기 정보 라벨'),
             SwitchListTile(
               secondary: const Icon(Icons.invert_colors_on),
               title: const Text('밝은 배경이면 색 반전'),
@@ -398,8 +429,6 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (double v) =>
                   s.setLabelMinColumnsUnsupported(v.round()),
             ),
-            const Divider(),
-            const _SectionHeader('사진 라벨 · 스크러버'),
             ListTile(
               leading: const Icon(Icons.label_outline),
               title: const Text('사진 라벨'),
@@ -477,7 +506,7 @@ class SettingsScreen extends StatelessWidget {
                   s.setScrubberMinSensitivity(v.round()),
             ),
             const Divider(),
-            const _SectionHeader('리더 기본값'),
+            const _SectionHeader('리딩(리더)'),
             SwitchListTile(
               secondary: const Icon(Icons.menu_book_outlined),
               title: const Text('기본 2페이지 보기'),
@@ -491,6 +520,8 @@ class SettingsScreen extends StatelessWidget {
               value: s.readerCrop,
               onChanged: s.setReaderCrop,
             ),
+            const Divider(),
+            const _SectionHeader('미리보기'),
             _SliderRow(
               icon: Icons.preview_outlined,
               // 책은 '다음 장', 폴더는 '양옆 장수'로 쓰인다.
@@ -514,36 +545,8 @@ class SettingsScreen extends StatelessWidget {
               onChanged: s.setRecordOtherFiles,
             ),
             const Divider(),
-            const _SectionHeader('탐색기(갤러리모드)'),
-            ListTile(
-              leading: const Icon(Icons.folder_open_outlined),
-              title: const Text('기본 화면'),
-              subtitle: Text(_explorerRootLabel(s.explorerRootMode)),
-              trailing: DropdownButton<ExplorerRootMode>(
-                value: s.explorerRootMode,
-                onChanged: (ExplorerRootMode? v) {
-                  if (v != null) s.setExplorerRootMode(v);
-                },
-                items: ExplorerRootMode.values
-                    .map((ExplorerRootMode e) =>
-                        DropdownMenuItem<ExplorerRootMode>(
-                          value: e,
-                          child: Text(_explorerRootLabel(e)),
-                        ))
-                    .toList(),
-              ),
-            ),
-            SwitchListTile(
-              secondary: const Icon(Icons.vertical_split_outlined),
-              title: const Text('폴더·파일 영역 구분'),
-              subtitle: const Text('폴더를 먼저 묶고 파일을 따로 보여줍니다'),
-              value: s.gallerySplitFolders,
-              onChanged: s.setGallerySplitFolders,
-            ),
-            const Divider(),
             const _SectionHeader('캐시'),
             const _CacheTtlRow(),
-            ..._tabConfig(context, s),
             const Divider(),
             const _SectionHeader('정보'),
             const ListTile(

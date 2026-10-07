@@ -314,6 +314,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       stack.interceptBack = _prevIntercept;
     }
     _labelTimer?.cancel();
+    _scrollCooldown?.cancel();
     _historyTimer?.cancel();
     // 화면을 닫을 때 마지막 위치를 즉시 반영한다.
     _commitHistory();
@@ -359,8 +360,49 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     if (z != _zoomed && mounted) setState(() => _zoomed = z);
   }
 
+  /// 방금 스크롤했는가(두 번 탭 확대를 잠시 막는다).
+  bool _recentlyScrolled = false;
+  Timer? _scrollCooldown;
+
+  /// 스크롤 활동을 표시하고 잠깐(300ms) 확대를 막는다.
+  void _markScroll() {
+    _recentlyScrolled = true;
+    _scrollCooldown?.cancel();
+    _scrollCooldown = Timer(const Duration(milliseconds: 300), () {
+      if (mounted) _recentlyScrolled = false;
+    });
+  }
+
+  /// 지금 스크롤(넘김 포함)이 움직이는 중인가.
+  bool get _scrollActive {
+    if (_dragging) return true;
+    for (final ScrollController c in <ScrollController>[
+      _imageScroll,
+      _bookScroll,
+      _textScroll,
+    ]) {
+      if (c.hasClients && c.position.isScrollingNotifier.value) return true;
+    }
+    for (final PageController? p in <PageController?>[
+      _imageController,
+      _bookController,
+      _videoController,
+    ]) {
+      if (p != null && p.hasClients && p.position.isScrollingNotifier.value) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   /// 두 번 탭하면 그 자리를 중심으로 화면 전체를 확대/축소한다.
+  ///
+  /// 스크롤/넘김이 움직이는 중이면 무시한다(스크롤하다 실수로 확대되는 것 방지).
   void _onZoomPointerDown(PointerDownEvent e) {
+    if (_scrollActive || _recentlyScrolled) {
+      _zoomLastDown = null;
+      return;
+    }
     final Duration? last = _zoomLastDown;
     final Duration t = e.timeStamp;
     final Duration gap = last == null ? Duration.zero : t - last;
@@ -1681,6 +1723,9 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                     maxScale: 6,
                     // 1배에서는 넘김/스크롤이 그대로, 확대했을 때만 끌어서 이동.
                     panEnabled: _zoomed,
+                    // 확대했을 때 사방으로 밀어 볼 수 있게 여유를 준다.
+                    boundaryMargin:
+                        EdgeInsets.all(MediaQuery.sizeOf(context).shortestSide * 0.6),
                     child: _buildBody(),
                   ),
                 ),
@@ -1691,6 +1736,13 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
             Positioned(top: 0, left: 0, right: 0, child: _buildTopOverlay()),
             Positioned(bottom: 0, left: 0, right: 0, child: _buildBottomBar()),
           ],
+          // 스크러버를 잡는 동안: 대상 썸네일을 화면 가운데에 크게 띄운다.
+          if (_scrubbing)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: Center(child: _buildScrubPreview()),
+              ),
+            ),
           // 바가 숨겨졌을 때만: 페이지 현황을 좌상단에 옅게 띄운다.
           if (!_showChrome && widget.items.isNotEmpty)
             Positioned(
@@ -2175,6 +2227,11 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   /// - 좌우 스크롤/넘김: 어느 쪽으로 밀어도 감춘다
   /// - 상하 스크롤: 내려가면 감추고, 되돌리면 보여 준다
   bool _onScrollNotify(ScrollNotification n) {
+    if (n is ScrollStartNotification ||
+        n is ScrollUpdateNotification ||
+        n is ScrollEndNotification) {
+      _markScroll();
+    }
     if (n is UserScrollNotification) {
       if (n.direction != ScrollDirection.idle) _userScrolled = true;
     } else if (n is ScrollStartNotification) {
@@ -2807,7 +2864,6 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            if (_scrubbing) _buildScrubPreview(),
             SliderTheme(
               data: SliderThemeData(
                 trackHeight: 3,
@@ -2837,11 +2893,18 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         _current.kind == ReadingItemKind.image;
     return Container(
       key: const Key('rd_scrub_preview'),
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      padding: const EdgeInsets.all(8),
+      margin: const EdgeInsets.all(24),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: const Color(0xCC1A1A1A),
-        borderRadius: BorderRadius.circular(8),
+        color: const Color(0xE6101010),
+        borderRadius: BorderRadius.circular(14),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.45),
+            blurRadius: 24,
+            spreadRadius: -4,
+          ),
+        ],
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -2851,18 +2914,18 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
               borderRadius: BorderRadius.circular(4),
               child: Image.memory(
                 _previewBytes!,
-                width: 72,
-                height: 96,
+                width: 144,
+                height: 192,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
                 errorBuilder: (BuildContext c, Object e, StackTrace? s) =>
-                    const SizedBox(width: 72, height: 96),
+                    const SizedBox(width: 144, height: 192),
               ),
             )
           else if (thumbKind)
             const SizedBox(
-              width: 72,
-              height: 96,
+              width: 144,
+              height: 192,
               child: Icon(Icons.image_outlined, color: Colors.white38),
             ),
           const SizedBox(width: 10),

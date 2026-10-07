@@ -438,6 +438,21 @@ void main() {
     expect(find.byKey(const Key('rd_scrub_preview')), findsOneWidget);
     expect(find.textContaining('· b'), findsOneWidget);
 
+    // 썸네일은 2배 크기(144x192)로, 미리보기 카드는 화면 가운데에 뜬다.
+    final Finder box = find.descendant(
+      of: find.byKey(const Key('rd_scrub_preview')),
+      matching: find.byWidgetPredicate(
+        (Widget w) => w is SizedBox && w.width == 144 && w.height == 192,
+      ),
+    );
+    expect(box, findsOneWidget);
+    final Size screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+    final Offset card = tester.getCenter(
+      find.byKey(const Key('rd_scrub_preview')),
+    );
+    expect(card.dx, closeTo(screen.width / 2, 1));
+    expect(card.dy, closeTo(screen.height / 2, 1));
+
     await gesture.up();
     await tester.pump();
     expect(find.byKey(const Key('rd_scrub_preview')), findsNothing);
@@ -787,6 +802,59 @@ void main() {
     await tester.tapAt(center);
     await tester.pumpAndSettle();
     expect(scale(), closeTo(1, 0.01));
+  });
+
+  testWidgets('스크롤이 움직이는 중에는 더블탭 확대가 안 된다',
+      (WidgetTester tester) async {
+    await ReadingSettingsStore.instance.saveGlobal(
+      const ReadingSettings(
+        pages: ReadingPages.off,
+        flow: ReadingFlow.scroll,
+        axis: ReadingAxis.vertical,
+      ),
+    );
+    await writeImages(tester);
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await pumpScreen(
+      tester,
+      <ReadingItem>[
+        for (int i = 0; i < 6; i++)
+          ReadingItem.image('p$i', i.isEven ? img1 : img2),
+      ],
+      title: '내 폴더',
+    );
+    await settleAsync(tester);
+
+    double scale() => tester
+        .widget<InteractiveViewer>(find.byType(InteractiveViewer).first)
+        .transformationController!
+        .value
+        .getMaxScaleOnAxis();
+
+    // 위로 튕겨 스크롤을 만든 뒤(관성 진행 중) 두 번 탭한다.
+    await tester.fling(
+      find.byKey(const Key('rd_scroller')),
+      const Offset(0, -300),
+      1200,
+    );
+    await tester.pump(const Duration(milliseconds: 60));
+    const Offset center = Offset(500, 800);
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(scale(), closeTo(1, 0.01));
+
+    // 스크롤이 멈추고 잠깐(쿨다운) 지나면 다시 확대된다.
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(scale(), greaterThan(1.5));
   });
 
   testWidgets('두 손가락으로 벌리면 화면 전체가 확대된다', (WidgetTester tester) async {

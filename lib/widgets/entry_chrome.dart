@@ -62,9 +62,12 @@ void applyTileView(SettingsStore s, String value) {
 }
 
 /// 보기 방식 팝업 메뉴(그리드/엇갈림 가로·세로·양방)를 만든다.
-PopupMenuButton<String> tileViewButton(SettingsStore s) {
+///
+/// [child]를 주면 아이콘 대신 그 위젯을 버튼으로 쓴다(툴바가 이름을 함께
+/// 그리는 경우).
+PopupMenuButton<String> tileViewButton(SettingsStore s, {Widget? child}) {
   return PopupMenuButton<String>(
-    icon: Icon(tileViewIcon(s)),
+    icon: child == null ? Icon(tileViewIcon(s)) : null,
     tooltip: '보기 방식',
     onSelected: (String v) => applyTileView(s, v),
     itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[

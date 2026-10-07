@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
@@ -13,8 +11,8 @@ import '../data/photos_repository.dart';
 import '../widgets.dart' show ScrollChromeController;
 import '../widgets/tab_stack.dart';
 import 'book_preview_screen.dart';
+import 'device_gallery.dart';
 import 'gallery_mode_screen.dart';
-import 'gallery_screen.dart';
 
 /// 사진 접근 권한이 없을 때 [loadFolderCandidates]가 던진다.
 class PhotoPermissionDenied implements Exception {
@@ -118,15 +116,16 @@ Future<List<FolderCandidate>> loadBookFileCandidates({
 /// 경로를 못 찾았거나(권한 없음 등) SAF/미연결이면 기기 사진 화면으로 대체한다.
 @visibleForTesting
 bool canOpenFolderInGalleryMode(String? path, LocalFsSource? src) =>
-    path != null && src != null && src.kind == 'direct';
+    path != null && canUseGalleryModeForDevicePhotos(src);
 
 /// 등록된 폴더/파일을 종류에 맞는 화면으로 연다.
 ///
 /// - 라이브러리의 **책 파일**은 새 미리보기 화면([showBookPreview])으로.
 /// - 라이브러리의 **폴더**는 탐색기 갤모드(미디어 파일만)로.
-/// - 사진 앨범은 앨범의 실제 폴더 경로를 찾아 갤모드(미디어만)로 연다.
-///   경로를 못 찾거나(권한 없음 등) 로컬 저장소가 직접 경로로 연결돼 있지
-///   않으면 그 폴더를 읽을 수 없으므로 기기 사진 화면으로 대체한다.
+/// - 사진 앨범은 기기 사진 전체 진입점과 같은 규칙([openDeviceGallery])으로
+///   연다 — 앨범의 실제 폴더 경로를 찾아 갤모드(미디어만)로, 경로를 못
+///   찾거나(권한 없음 등) 직접 경로로 연결돼 있지 않으면 MediaStore를
+///   뒤지는 기기 사진 화면으로 대체한다.
 Future<void> openAlbumFolder(
   BuildContext context,
   CollectionKind kind, {
@@ -148,54 +147,9 @@ Future<void> openAlbumFolder(
     );
     return;
   }
-  // 사진 앨범 id는 MediaStore 앨범 id라 경로가 아니다 — 첫 사진의 파일
-  // 경로에서 부모 폴더를 뽑아야 갤모드로 열 수 있다.
-  final String? path = await _photoAlbumPath(id);
-  if (!context.mounted) return;
-  // 갤모드는 로컬 저장소를 직접 경로(direct)로 볼 때만 그 폴더를 열 수 있다.
-  // SAF/미연결이면 MediaStore 경로를 읽지 못하므로 기기 사진 화면으로 대체한다.
-  final LocalFsSource? src = localSourceFromSettings();
-  if (canOpenFolderInGalleryMode(path, src)) {
-    pushIntoTab(
-      context,
-      GalleryModeScreen(
-        chrome: ScrollChromeController(),
-        startPath: path,
-        mediaOnly: true,
-      ),
-    );
-    return;
-  }
-  // 경로를 못 찾았을 때만 기존 기기 사진 화면으로 연다.
-  pushIntoTab(
-    context,
-    GalleryScreen(
-      chrome: ScrollChromeController(),
-      albumIds: <String>[id],
-      title: name,
-    ),
-  );
-}
-
-/// 사진 앨범의 실제 폴더 경로(첫 사진의 부모 디렉터리). 못 찾으면 null.
-Future<String?> _photoAlbumPath(String albumId) async {
-  try {
-    final PhotosRepository repo = PhotosRepository();
-    final PermissionState ps = await repo.requestPermission();
-    if (!ps.isAuth) return null;
-    await repo.loadPaths();
-    final List<AssetPathEntity> paths = repo.pathsFor(<String>[albumId]);
-    if (paths.isEmpty) return null;
-    // 앨범 전체를 읽지 않고 첫 사진 한 장만 본다.
-    final AssetEntity? first = await repo.coverOf(paths.first);
-    if (first == null) return null;
-    final File? file = await first.file;
-    if (file == null || file.path.isEmpty) return null;
-    final String parent = parentPath(file.path);
-    return parent.isEmpty ? null : parent;
-  } catch (_) {
-    return null;
-  }
+  // 사진 앨범도 기기 사진 전체와 같은 규칙으로 연다 — 로컬 저장소가 직접
+  // 경로(direct)면 탐색기 갤모드(미디어만), 아니면 기존 기기 사진 화면.
+  await openDeviceGallery(context, albumId: id, name: name);
 }
 
 /// 폴더/책 파일 등록/숨김/그룹 추가 화면.
