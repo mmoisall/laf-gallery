@@ -232,6 +232,25 @@ void main() {
     expect(gallery.startPage, 24);
   });
 
+  testWidgets('startPage를 주면 그 페이지가 스트립 가운데에 온다',
+      (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 6);
+
+    await _pump(
+      tester,
+      BookPreviewScreen(path: book.path, name: 'book.cbz', startPage: 3),
+    );
+    await _settleIO(tester);
+
+    expect(find.text('4 / 6'), findsOneWidget);
+    // 그 페이지부터 읽기.
+    await _tap(tester, '처음부터');
+    await _settleIO(tester);
+    final ReadingModeScreen screen =
+        tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
+    expect(screen.start, 0);
+  });
+
   testWidgets('빈 화면을 누르면 닫힌다(뒤로가기)', (WidgetTester tester) async {
     final File book = writeZip('book.cbz', 2);
     // 실제 흐름처럼 push해서 띄운다(닫기 = pop).

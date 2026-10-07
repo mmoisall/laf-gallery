@@ -788,4 +788,50 @@ void main() {
     await tester.pumpAndSettle();
     expect(scale(), closeTo(1, 0.01));
   });
+
+  testWidgets('두 손가락으로 벌리면 화면 전체가 확대된다', (WidgetTester tester) async {
+    await ReadingSettingsStore.instance.saveGlobal(
+      const ReadingSettings(
+        pages: ReadingPages.one,
+        flow: ReadingFlow.paged,
+      ),
+    );
+    await writeImages(tester);
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await pumpScreen(
+      tester,
+      <ReadingItem>[
+        ReadingItem.image('a', img1),
+        ReadingItem.image('b', img2),
+      ],
+      title: '내 폴더',
+    );
+    await settleAsync(tester);
+
+    double scale() => tester
+        .widget<InteractiveViewer>(find.byType(InteractiveViewer).first)
+        .transformationController!
+        .value
+        .getMaxScaleOnAxis();
+
+    expect(scale(), closeTo(1, 0.01));
+
+    // 두 손가락을 서로 반대로 벌린다(핀치 확대).
+    const Offset c = Offset(500, 800);
+    final TestGesture g1 = await tester.startGesture(c + const Offset(-40, 0));
+    final TestGesture g2 = await tester.startGesture(c + const Offset(40, 0));
+    await tester.pump();
+    for (int i = 0; i < 6; i++) {
+      await g1.moveBy(const Offset(-24, 0));
+      await g2.moveBy(const Offset(24, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await g1.up();
+    await g2.up();
+    await tester.pumpAndSettle();
+
+    expect(scale(), greaterThan(1.2));
+  });
 }

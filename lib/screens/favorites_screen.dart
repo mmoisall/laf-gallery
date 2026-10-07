@@ -1,10 +1,15 @@
 import 'dart:async';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../data/archive_utils.dart';
 import '../data/book_document.dart';
+import '../data/cover_cache.dart';
+import '../data/external_open.dart';
 import '../data/favorites_store.dart';
+import '../data/file_kinds.dart';
+import '../data/local_fs.dart';
 import '../data/settings_store.dart';
 import '../data/thumb_cache.dart';
 import '../widgets.dart';
@@ -12,13 +17,16 @@ import '../widgets/entry_view.dart';
 import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
 import 'book_preview_screen.dart';
+import 'folder_preview_screen.dart';
 import 'gallery_mode_screen.dart';
 import 'open_file.dart';
 
 /// 즐겨찾기한 바로가기(폴더/책 파일)와 북마크(책 페이지/폴더 안 미디어) 목록.
 ///
-/// 바로가기는 누르면 그 위치를 열고, 북마크는 선택 화면을 띄워
-/// '리딩모드로 열기 / 갤모드로 그 위치 열기 / 북마크 해제' 중 고르게 한다.
+/// 항목을 누르면 그 대상의 **미리보기**(책=페이지 스트립, 폴더=가운데 크게)가
+/// 뜬다. ⋮ 버튼(목록 모드)이나 길게 누르기(모든 모드)로 뜨는 메뉴에서
+/// 리딩모드로 열기 / 갤모드로 그 위치 열기 / 홈 화면에 바로가기 /
+/// 즐겨찾기에서 제거를 고를 수 있다.
 class FavoritesScreen extends StatelessWidget {
   const FavoritesScreen({super.key});
 
@@ -30,11 +38,29 @@ class FavoritesScreen extends StatelessWidget {
         preferredSize: Size.fromHeight(kToolbarHeight + strip),
         child: Padding(
           padding: EdgeInsets.only(top: strip),
-          child: AppBar(title: const Text('즐겨찾기')),
+          child: AppBar(
+            title: const Text('즐겨찾기'),
+            actions: <Widget>[
+              ListenableBuilder(
+                listenable: FavoritesStore.instance,
+                builder: (BuildContext context, _) => IconButton(
+                  tooltip: '즐겨찾기 전체 비우기',
+                  icon: const Icon(Icons.delete_sweep_outlined),
+                  onPressed: FavoritesStore.instance.entries.isEmpty
+                      ? null
+                      : () => _clearAll(context),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       body: ListenableBuilder(
-        listenable: FavoritesStore.instance,
+        // 줌(열 수)·라벨 반전 설정이 바뀌면 곧바로 다시 그린다.
+        listenable: Listenable.merge(<Listenable>[
+          FavoritesStore.instance,
+          SettingsStore.instance,
+        ]),
         builder: (BuildContext context, _) {
           final List<FavoriteEntry> entries = FavoritesStore.instance.entries;
           final List<FavoriteEntry> shortcuts = <FavoriteEntry>[
@@ -45,18 +71,28 @@ class FavoritesScreen extends StatelessWidget {
             for (final FavoriteEntry e in entries)
               if (e.kind == FavoriteKind.bookmark) e,
           ];
-          return EntryView(
-            mode: SettingsStore.instance.entryViewMode,
-            columns: SettingsStore.instance.entryColumns,
-            scrollPadding: EdgeInsets.only(top: strip),
-            onZoomIn: SettingsStore.instance.zoomInEntries,
-            onZoomOut: SettingsStore.instance.zoomOutEntries,
-            empty: const Center(child: Text('즐겨찾기가 비어 있습니다')),
-            items: <EntryItem>[
-              for (final FavoriteEntry e in shortcuts)
-                _item(context, e, '바로가기'),
-              for (final FavoriteEntry e in bookmarks)
-                _item(context, e, '북마크'),
+          if (entries.isEmpty) return _emptyState(context, strip);
+          return ListView(
+            padding: EdgeInsets.only(top: strip + 4, bottom: 24),
+            children: <Widget>[
+              SectionHeader(
+                title: '바로가기',
+                trailing: '${shortcuts.length}개',
+              ),
+              _section(
+                context,
+                shortcuts,
+                emptyTitle: '즐겨찾기한 폴더·책 파일이 없습니다',
+                emptyHint: '탐색기나 미리보기에서 ★를 누르면 여기에 추가됩니다.',
+              ),
+              const SizedBox(height: 4),
+              SectionHeader(title: '북마크', trailing: '${bookmarks.length}개'),
+              _section(
+                context,
+                bookmarks,
+                emptyTitle: '북마크한 페이지가 없습니다',
+                emptyHint: '책 갤러리에서 \'북마크\'를 누르면 페이지가 여기에 추가됩니다.',
+              ),
             ],
           );
         },
@@ -64,93 +100,210 @@ class FavoritesScreen extends StatelessWidget {
     );
   }
 
-  EntryItem _item(BuildContext context, FavoriteEntry e, String section) {
-    final bool bookmark = e.kind == FavoriteKind.bookmark;
-    final bool book = _isBook(e);
-    // 북마크는 'n페이지' / 'n번째'처럼 위치를 부제로, 바로가기는 담은 폴더를 보여 준다.
-    final String? subtitle = bookmark
-        ? (book ? '북마크 · ${e.index + 1}페이지' : '북마크 · ${e.index + 1}번째')
-        : (e.location.isEmpty ? null : e.location);
-    return EntryItem(
-      id: e.id,
-      title: e.name,
-      subtitle: subtitle,
-      detail: e.location.isEmpty ? null : e.location,
-      group: section,
-      thumb: Icon(
-        bookmark
-            ? (book ? Icons.bookmark_outlined : Icons.image_outlined)
-            : (e.isFolder ? Icons.folder_outlined : Icons.menu_book_outlined),
-        size: 40,
-      ),
-      trailing: IconButton(
-        tooltip: '즐겨찾기 해제',
-        icon: const Icon(Icons.star, size: 20),
-        onPressed: () => FavoritesStore.instance.remove(e.id),
-      ),
-      onTap: () {
-        if (bookmark) {
-          unawaited(_openBookmark(context, e));
-        } else {
-          _openShortcut(context, e);
-        }
+  /// 한 섹션의 목록. 비어 있으면 무엇을 하면 채워지는지 안내한다.
+  ///
+  /// 부모 [ListView] 안에 들어가므로 [EntryView.shrinkWrap]으로 그린다.
+  Widget _section(
+    BuildContext context,
+    List<FavoriteEntry> items, {
+    required String emptyTitle,
+    required String emptyHint,
+  }) {
+    final bool invert = SettingsStore.instance.invertLabelOnBright;
+    final Map<String, FavoriteEntry> byId = <String, FavoriteEntry>{
+      for (final FavoriteEntry e in items) e.id: e,
+    };
+    return EntryView(
+      mode: SettingsStore.instance.entryViewMode,
+      columns: SettingsStore.instance.entryColumns,
+      shrinkWrap: true,
+      invertLabelOnBright: invert,
+      onZoomIn: SettingsStore.instance.zoomInEntries,
+      onZoomOut: SettingsStore.instance.zoomOutEntries,
+      thumbBuilder: (EntryItem item, double extent) {
+        final FavoriteEntry? e = byId[item.id];
+        return e == null
+            ? const SizedBox.shrink()
+            : _FavoriteThumb(entry: e, extent: extent);
       },
+      empty: _sectionHint(context, emptyTitle, emptyHint),
+      items: <EntryItem>[
+        for (final FavoriteEntry e in items) _item(context, e),
+      ],
     );
   }
 
-  /// 바로가기: 폴더면 갤러리모드, 책 파일이면 미리보기, 그 밖의 파일은 그냥 연다.
-  void _openShortcut(BuildContext context, FavoriteEntry e) {
-    final String path = e.path.isEmpty ? e.id : e.path;
+  Widget _sectionHint(BuildContext context, String title, String hint) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 2, 16, 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(title, style: const TextStyle(fontSize: 13)),
+          const SizedBox(height: 2),
+          Text(
+            hint,
+            style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 둘 다 비었을 때의 첫 화면 안내.
+  Widget _emptyState(BuildContext context, double strip) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: EdgeInsets.only(top: strip),
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Icon(
+                Icons.star_border_rounded,
+                size: 56,
+                color: scheme.onSurfaceVariant,
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '즐겨찾기가 비어 있습니다',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                '탐색기나 미리보기에서 ★를 누르면 폴더·책 바로가기가,\n'
+                '책 갤러리에서 북마크를 누르면 페이지가 여기에 모입니다.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.4,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  EntryItem _item(BuildContext context, FavoriteEntry e) {
+    return EntryItem(
+      id: e.id,
+      title: e.name,
+      subtitle: _subtitleOf(e),
+      // 자세히 목록에서는 담고 있는 폴더 경로까지 보여 준다.
+      detail: e.location.isEmpty ? null : e.location,
+      // 책은 표지처럼 세로로 길어 스태거드에서 엇갈리게 둔다.
+      aspect: _isBook(e) ? tileAspectFor(FileKind.book) : 1,
+      trailing: _menuButton(context, e),
+      onTap: () => _openPreview(context, e),
+      onLongPress: () => _showMenu(context, e),
+    );
+  }
+
+  /// 북마크는 위치를, 바로가기는 종류(폴더/형식)를 한 줄로 보여 준다.
+  String _subtitleOf(FavoriteEntry e) {
+    if (e.kind == FavoriteKind.bookmark) {
+      return _isBook(e) ? '${e.index + 1}페이지' : '${e.index + 1}번째';
+    }
+    if (e.isFolder) return '폴더';
+    final String label = fileExtLabel(e.name);
+    return label.isEmpty ? '파일' : label;
+  }
+
+  // --- 열기 ---------------------------------------------------------------
+
+  /// 항목을 눌렀을 때: 그 대상의 미리보기 모드로 연다.
+  ///
+  /// - 바로가기(폴더) / 북마크(폴더 안 미디어) → 폴더 미리보기(가운데 크게)
+  /// - 바로가기(책) / 북마크(책 페이지) → 책 미리보기(페이지 스트립)
+  void _openPreview(BuildContext context, FavoriteEntry e) {
+    if (e.kind == FavoriteKind.bookmark) {
+      if (_isBook(e)) {
+        showBookPreview(
+          context,
+          path: e.path,
+          name: e.name,
+          startPage: e.index,
+        );
+      } else {
+        _previewContainingFolder(context, e, e.path);
+      }
+      return;
+    }
+    final String path = _pathOf(e);
     if (e.isFolder) {
-      _pushGallery(context, startPath: path, highlightPath: null, mediaOnly: true);
+      showFolderPreview(context, path: path, name: e.name);
       return;
     }
     if (_isBook(e)) {
       showBookPreview(context, path: path, name: e.name);
       return;
     }
-    openLocalFile(context, path);
+    // 그 밖의 파일은 담긴 폴더를 열고 그 파일을 가운데에 둔다.
+    _previewContainingFolder(context, e, path);
   }
 
-  /// 북마크: 선택 화면(모달 시트)을 띄운다.
-  Future<void> _openBookmark(BuildContext context, FavoriteEntry e) async {
-    final bool book = _isBook(e);
-    await showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      builder: (BuildContext sheet) => _BookmarkSheet(
-        entry: e,
-        isBook: book,
-        onOpenReading: () {
-          Navigator.of(sheet).pop();
-          if (book) {
-            openBookReading(
-              context,
-              path: e.path,
-              name: e.name,
-              ask: false,
-              startPage: e.index,
-            );
-          } else {
-            openLocalFile(context, e.path);
-          }
-        },
-        onOpenGallery: () {
-          Navigator.of(sheet).pop();
-          final String folder =
-              e.location.isNotEmpty ? e.location : _parentDir(e.path);
-          _pushGallery(
-            context,
-            startPath: folder,
-            highlightPath: e.path,
-            mediaOnly: false,
-          );
-        },
-        onRemove: () {
-          Navigator.of(sheet).pop();
-          FavoritesStore.instance.remove(e.id);
-        },
-      ),
+  /// [file]이 담긴 폴더를 미리보기로 열고 [file]을 가운데에 강조한다.
+  void _previewContainingFolder(
+    BuildContext context,
+    FavoriteEntry e,
+    String file,
+  ) {
+    final String folder = e.location.isNotEmpty ? e.location : parentOf(file);
+    if (folder.isEmpty) {
+      // 담긴 폴더를 알 수 없으면(예외적인 저장값) 그 파일 자체를 연다.
+      unawaited(openLocalFile(context, file));
+      return;
+    }
+    final String name = baseName(folder);
+    showFolderPreview(
+      context,
+      path: folder,
+      name: name.isEmpty ? e.name : name,
+      focusPath: file,
+    );
+  }
+
+  /// 리딩모드로 연다(책은 그 페이지부터, 그 밖의 파일은 리딩모드/연결프로그램).
+  void _openReading(BuildContext context, FavoriteEntry e) {
+    final String path = _pathOf(e);
+    if (_isBook(e)) {
+      final bool bookmark = e.kind == FavoriteKind.bookmark;
+      openBookReading(
+        context,
+        path: path,
+        name: e.name,
+        ask: false,
+        startPage: bookmark ? e.index : null,
+      );
+      return;
+    }
+    unawaited(openLocalFile(context, path));
+  }
+
+  /// 갤모드로 연다(북마크는 그 위치를 강조).
+  void _openGallery(BuildContext context, FavoriteEntry e) {
+    if (e.kind == FavoriteKind.bookmark) {
+      final String folder =
+          e.location.isNotEmpty ? e.location : parentOf(e.path);
+      _pushGallery(
+        context,
+        startPath: folder,
+        highlightPath: e.path,
+        mediaOnly: false,
+      );
+      return;
+    }
+    _pushGallery(
+      context,
+      startPath: _pathOf(e),
+      highlightPath: null,
+      mediaOnly: true,
     );
   }
 
@@ -171,183 +324,322 @@ class FavoritesScreen extends StatelessWidget {
     );
   }
 
-  static bool _isBook(FavoriteEntry e) => isBookPath(e.path.isEmpty ? e.id : e.path);
+  // --- 메뉴 ---------------------------------------------------------------
 
-  static String _parentDir(String path) {
-    final int slash = path.lastIndexOf('/');
-    final int back = path.lastIndexOf('\\');
-    final int sep = slash > back ? slash : back;
-    return sep > 0 ? path.substring(0, sep) : '';
+  /// 항목의 ⋮ 메뉴(자세히/간결 목록의 트레일링).
+  PopupMenuButton<String> _menuButton(BuildContext context, FavoriteEntry e) {
+    return PopupMenuButton<String>(
+      tooltip: '더보기',
+      onSelected: (String v) => _onMenuAction(context, e, v),
+      itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+        for (final ({String value, String label}) a in _actions(e))
+          PopupMenuItem<String>(value: a.value, child: Text(a.label)),
+      ],
+    );
   }
-}
 
-/// 북마크 선택 화면(모달 시트 본문).
-///
-/// 큰 썸네일과 함께 '리딩모드로 열기 / 갤모드로 그 위치 열기 / 북마크 해제'를
-/// 제공한다. 각 버튼은 시트를 먼저 닫고 동작을 실행한다.
-class _BookmarkSheet extends StatelessWidget {
-  final FavoriteEntry entry;
-  final bool isBook;
-  final VoidCallback onOpenReading;
-  final VoidCallback onOpenGallery;
-  final VoidCallback onRemove;
-
-  const _BookmarkSheet({
-    required this.entry,
-    required this.isBook,
-    required this.onOpenReading,
-    required this.onOpenGallery,
-    required this.onRemove,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return SafeArea(
-      top: false,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+  /// 길게 누르면 뜨는 항목 메뉴(하단 시트).
+  ///
+  /// 그리드/엇갈림 타일에는 ⋮ 버튼을 붙일 자리가 없어 길게 누르기를 쓴다.
+  void _showMenu(BuildContext context, FavoriteEntry e) {
+    final String subtitle = _subtitleOf(e);
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext sheet) => SafeArea(
+        top: false,
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Center(child: _BookmarkThumb(entry: entry, size: 180)),
-            const SizedBox(height: 12),
-            Text(
-              entry.name,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleMedium,
+            ListTile(
+              leading: SizedBox(
+                width: 48,
+                height: 48,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: _FavoriteThumb(entry: e, extent: 48),
+                ),
+              ),
+              title: Text(
+                e.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(subtitle),
             ),
-            const SizedBox(height: 4),
-            Text(
-              isBook
-                  ? '${entry.index + 1}페이지'
-                  : '${entry.location.isEmpty ? entry.name : entry.location} · ${entry.index + 1}번째',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall,
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: onOpenReading,
-              icon: const Icon(Icons.menu_book_rounded, size: 18),
-              label: const Text('리딩모드로 열기'),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: onOpenGallery,
-              icon: const Icon(Icons.grid_view_rounded, size: 18),
-              label: const Text('갤모드로 그 위치 열기'),
-            ),
-            const SizedBox(height: 8),
-            TextButton.icon(
-              onPressed: onRemove,
-              icon: const Icon(Icons.star_border, size: 18),
-              label: const Text('북마크 해제'),
-            ),
+            const Divider(height: 1),
+            for (final ({String value, String label}) a in _actions(e))
+              ListTile(
+                title: Text(a.label),
+                onTap: () {
+                  Navigator.of(sheet).pop();
+                  _onMenuAction(context, e, a.value);
+                },
+              ),
           ],
         ),
       ),
     );
   }
+
+  /// 항목 종류에 맞는 메뉴 항목들.
+  List<({String value, String label})> _actions(FavoriteEntry e) {
+    final bool bookmark = e.kind == FavoriteKind.bookmark;
+    return <({String value, String label})>[
+      (value: 'preview', label: '미리보기로 열기'),
+      if (!e.isFolder) (value: 'reading', label: '리딩모드로 열기'),
+      if (bookmark || e.isFolder)
+        (
+          value: 'gallery',
+          label: bookmark ? '갤모드로 그 위치 열기' : '갤모드로 열기',
+        ),
+      // 홈 화면 바로가기는 파일/폴더 자체를 가리키는 바로가기에만 넣는다.
+      if (!bookmark) (value: 'pin', label: '홈 화면에 바로가기'),
+      (value: 'remove', label: '즐겨찾기에서 제거'),
+    ];
+  }
+
+  void _onMenuAction(BuildContext context, FavoriteEntry e, String value) {
+    switch (value) {
+      case 'preview':
+        _openPreview(context, e);
+      case 'reading':
+        _openReading(context, e);
+      case 'gallery':
+        _openGallery(context, e);
+      case 'pin':
+        unawaited(_pinShortcut(context, e));
+      case 'remove':
+        FavoritesStore.instance.remove(e.id);
+        _toast(context, '즐겨찾기에서 제거했습니다');
+    }
+  }
+
+  /// 홈 화면에 바로가기를 추가한다(런처 아이콘).
+  ///
+  /// 지원하지 않는 기기면 안내만 하고 끝낸다.
+  Future<void> _pinShortcut(BuildContext context, FavoriteEntry e) async {
+    bool supported = false;
+    try {
+      supported = await ExternalOpen.canPinShortcut();
+    } catch (_) {
+      supported = false;
+    }
+    if (!context.mounted) return;
+    if (!supported) {
+      _toast(context, '이 기기에서는 홈 화면 바로가기를 지원하지 않습니다');
+      return;
+    }
+    bool ok = false;
+    try {
+      ok = await ExternalOpen.pinShortcut(
+        filePath: _pathOf(e),
+        label: e.name,
+        target: 'laf',
+        mimeType: e.isFolder ? null : mimeTypeForName(e.name),
+      );
+    } catch (_) {
+      ok = false;
+    }
+    if (!context.mounted) return;
+    _toast(context, ok ? '홈 화면에 바로가기를 추가했습니다' : '바로가기를 추가하지 못했습니다');
+  }
+
+  /// 전체 비우기(확인 대화상자).
+  Future<void> _clearAll(BuildContext context) async {
+    final int count = FavoritesStore.instance.entries.length;
+    if (count == 0) return;
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('즐겨찾기 비우기'),
+        content: Text(
+          '즐겨찾기 $count개를 모두 지울까요?\n'
+          '폴더·파일 자체는 지워지지 않습니다.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('비우기'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    for (final FavoriteEntry e in FavoritesStore.instance.entries) {
+      FavoritesStore.instance.remove(e.id);
+    }
+    if (!context.mounted) return;
+    _toast(context, '즐겨찾기를 비웠습니다');
+  }
+
+  void _toast(BuildContext context, String message) {
+    ScaffoldMessenger.maybeOf(context)
+      ?..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
 }
 
-/// 북마크 대상의 큰 썸네일.
+/// 즐겨찾기 항목의 타일 썸네일.
 ///
-/// 책 페이지면 그 페이지를, 폴더 안 미디어(이미지)면 그 파일을 보여 준다.
-/// 못 그리면 아이콘으로 대체한다.
-class _BookmarkThumb extends StatefulWidget {
+/// 바로가기(폴더)는 폴더 안 첫 이미지(없으면 첫 책 파일의 표지), 책은 표지
+/// ([CoverCache]), 그 밖의 파일은 그 파일 자체를 그린다. 그릴 수 없으면
+/// 조용히 아이콘으로 대체한다.
+class _FavoriteThumb extends StatefulWidget {
   final FavoriteEntry entry;
-  final double size;
 
-  const _BookmarkThumb({required this.entry, required this.size});
+  /// 타일 한 변(논리 px). 썸네일 디코드 크기 힌트로도 쓴다.
+  final double extent;
+
+  const _FavoriteThumb({required this.entry, required this.extent});
 
   @override
-  State<_BookmarkThumb> createState() => _BookmarkThumbState();
+  State<_FavoriteThumb> createState() => _FavoriteThumbState();
 }
 
-class _BookmarkThumbState extends State<_BookmarkThumb> {
-  Uint8List? _bytes;
-  bool _failed = false;
-  BookDocument? _doc;
-
-  bool get _isBook => isBookPath(_path);
-  String get _path => widget.entry.path.isEmpty ? widget.entry.id : widget.entry.path;
+class _FavoriteThumbState extends State<_FavoriteThumb> {
+  Future<String?>? _path;
 
   @override
   void initState() {
     super.initState();
-    if (_isBook) unawaited(_loadPage());
-  }
-
-  Future<void> _loadPage() async {
-    try {
-      final BookDocument doc = await openBookDocument(_path);
-      if (!mounted) {
-        unawaited(doc.dispose());
-        return;
-      }
-      _doc = doc;
-      final int count = doc.pageCount;
-      final int index =
-          widget.entry.index < 0 ? 0 : (widget.entry.index >= count ? count - 1 : widget.entry.index);
-      final Uint8List bytes = await doc.pageBytes(index);
-      if (!mounted) return;
-      setState(() => _bytes = bytes);
-    } catch (_) {
-      if (mounted) setState(() => _failed = true);
-    }
+    _path = _resolve();
   }
 
   @override
-  void dispose() {
-    final BookDocument? doc = _doc;
-    _doc = null;
-    if (doc != null) unawaited(doc.dispose());
-    super.dispose();
+  void didUpdateWidget(covariant _FavoriteThumb oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.entry.id != widget.entry.id) _path = _resolve();
+  }
+
+  /// 그릴 이미지의 로컬 경로(표지는 캐시 경로). 없으면 null.
+  Future<String?> _resolve() {
+    final FavoriteEntry e = widget.entry;
+    if (_isBook(e)) return _coverOf(e.path, e.name);
+    if (e.kind == FavoriteKind.shortcut && e.isFolder) {
+      return _folderCoverOf(e.path);
+    }
+    return _localPathOf(e.path, e.name);
   }
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    final Widget child;
-    if (!_isBook) {
-      child = FileThumb(
-        path: widget.entry.path,
-        extent: widget.size,
-        fit: BoxFit.cover,
-        fallback: Icon(
-          Icons.image_outlined,
-          size: 48,
-          color: scheme.onSurfaceVariant,
-        ),
-      );
-    } else if (_bytes != null) {
-      child = Image.memory(_bytes!, fit: BoxFit.contain, gaplessPlayback: true);
-    } else if (_failed) {
-      child = Icon(
-        Icons.menu_book_outlined,
-        size: 48,
-        color: scheme.onSurfaceVariant,
-      );
-    } else {
-      child = const SizedBox(
-        width: 32,
-        height: 32,
-        child: CircularProgressIndicator(strokeWidth: 3),
-      );
-    }
-    return Container(
-      width: widget.size,
-      height: widget.size,
-      clipBehavior: Clip.antiAlias,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: child,
+    final Widget fallback = _fallback(context);
+    return FutureBuilder<String?>(
+      future: _path,
+      builder: (BuildContext context, AsyncSnapshot<String?> snap) {
+        final String? path = snap.data;
+        if (path == null || path.isEmpty) return fallback;
+        return FileThumb(
+          path: path,
+          extent: widget.extent,
+          fit: BoxFit.cover,
+          fallback: fallback,
+          overlay: isVideoName(path)
+              ? const Center(
+                  child: Icon(
+                    Icons.play_circle_outline,
+                    size: 32,
+                    color: Colors.white,
+                  ),
+                )
+              : null,
+        );
+      },
     );
   }
+
+  /// 썸네일을 못 그릴 때의 아이콘.
+  Widget _fallback(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final FavoriteEntry e = widget.entry;
+    final IconData icon;
+    Color color = scheme.onSurfaceVariant;
+    if (_isBook(e)) {
+      icon = Icons.menu_book_outlined;
+    } else if (e.kind == FavoriteKind.shortcut && e.isFolder) {
+      icon = Icons.folder;
+      color = const Color(0xFFFFB300);
+    } else {
+      icon = switch (fileKindOf(e.name)) {
+        FileKind.video => Icons.movie_outlined,
+        FileKind.text => Icons.description_outlined,
+        FileKind.image => Icons.image_outlined,
+        _ => Icons.insert_drive_file_outlined,
+      };
+    }
+    return Container(
+      color: scheme.surfaceContainerHighest,
+      alignment: Alignment.center,
+      // 간결 목록처럼 아주 작은 썸네일 자리에서는 아이콘도 줄인다.
+      child: Icon(
+        icon,
+        size: widget.extent < 40 ? 16 : 32,
+        color: color,
+      ),
+    );
+  }
+}
+
+/// 항목이 가리키는 경로(예전 저장값은 id에 들어 있다).
+String _pathOf(FavoriteEntry e) => e.path.isEmpty ? e.id : e.path;
+
+/// 책 파일을 가리키는 항목인가.
+bool _isBook(FavoriteEntry e) => isBookPath(_pathOf(e));
+
+/// 즐겨찾기 항목의 로컬 경로(SAF면 캐시로 내려받는다). 실패하면 null.
+Future<String?> _localPathOf(String path, String name) async {
+  if (path.isEmpty) return null;
+  final LocalFsSource? src = localSourceFromSettings();
+  if (src == null || src.kind == 'direct') return path;
+  try {
+    return await src.readToCache(path, name);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 책 파일의 표지 캐시 경로. 실패하면 null.
+Future<String?> _coverOf(String path, String name) async {
+  final String? local = await _localPathOf(path, name);
+  if (local == null) return null;
+  try {
+    final FileStat st = await File(local).stat();
+    return await CoverCache.instance.coverFor(
+      local,
+      mtimeMs: st.modified.millisecondsSinceEpoch,
+      sizeBytes: st.size,
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 폴더 타일용 이미지 경로: 안의 첫 이미지, 없으면 첫 책 파일의 표지.
+Future<String?> _folderCoverOf(String folder) async {
+  final LocalFsSource? src = localSourceFromSettings();
+  if (src == null || folder.isEmpty) return null;
+  try {
+    final List<LocalEntry> children = await src.list(folder);
+    children.sort(
+      (LocalEntry a, LocalEntry b) => naturalCompare(a.name, b.name),
+    );
+    for (final LocalEntry f in children) {
+      if (f.isDir) continue;
+      if (fileKindOf(f.name) == FileKind.image) {
+        final String? local = await _localPathOf(f.id, f.name);
+        if (local != null) return local;
+        continue;
+      }
+      if (isBookName(f.name)) {
+        final String? cover = await _coverOf(f.id, f.name);
+        if (cover != null) return cover;
+      }
+    }
+  } catch (_) {}
+  return null;
 }

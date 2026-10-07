@@ -31,6 +31,7 @@ Future<void> showBookPreview(
   BuildContext context, {
   required String path,
   required String name,
+  int? startPage,
 }) async {
   // opaque:false라야 뒤 화면이 남아 있어 BackdropFilter가 그 화면을 문질러
   // 흐리게 만들 수 있다.
@@ -47,7 +48,7 @@ Future<void> showBookPreview(
         reverseTransitionDuration: const Duration(milliseconds: 140),
         pageBuilder: (BuildContext context, Animation<double> a,
                 Animation<double> b) =>
-            BookPreviewScreen(path: path, name: name),
+            BookPreviewScreen(path: path, name: name, startPage: startPage),
         transitionsBuilder: (BuildContext context, Animation<double> a,
                 Animation<double> b, Widget child) =>
             FadeTransition(opacity: a, child: child),
@@ -64,10 +65,14 @@ class BookPreviewScreen extends StatefulWidget {
   /// 표시 이름.
   final String name;
 
+  /// 스트립 가운데에 놓을 페이지(0부터). null이면 기록(보던 페이지)을 쓴다.
+  final int? startPage;
+
   const BookPreviewScreen({
     super.key,
     required this.path,
     required this.name,
+    this.startPage,
   });
 
   @override
@@ -164,8 +169,11 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
       _pageCount = doc.pageCount;
       _loading = false;
       // 보던 페이지(기록)를 가운데에 놓는다.
-      final int last = HistoryStore.instance.byId(widget.path)?.lastPage ?? 0;
-      _index = (last > 0 && last <= doc.pageCount) ? last - 1 : 0;
+      final int want = widget.startPage ??
+          ((HistoryStore.instance.byId(widget.path)?.lastPage ?? 0) > 0
+              ? HistoryStore.instance.byId(widget.path)!.lastPage - 1
+              : 0);
+      _index = want.clamp(0, doc.pageCount - 1);
       final int side = SettingsStore.instance.bookPreviewCount.clamp(1, 8);
       _pager?.dispose();
       _pager = PageController(
