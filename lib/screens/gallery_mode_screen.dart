@@ -20,6 +20,7 @@ import '../widgets.dart' show ScrollChromeController;
 import '../widgets/entry_chrome.dart';
 import '../widgets/entry_view.dart';
 import '../widgets/shell_insets.dart';
+import '../widgets/gallery_scrubber.dart';
 import '../widgets/tab_stack.dart';
 import 'book_preview_screen.dart';
 import 'reading_mode_screen.dart';
@@ -152,12 +153,116 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 직전에 지나간 위치(빠른 드래그에서 건너뛴 타일을 메우는 데 쓴다).
   Offset? _dragLast;
 
+  // --- 스크러버 -----------------------------------------------------------
+
+  double get _scrollMax {
+    if (!_scroll.hasClients) return 0;
+    final double m = _scroll.position.maxScrollExtent;
+    return (m.isFinite && m > 0) ? m : 0;
+  }
+
+  double get _scrollFraction {
+    final double max = _scrollMax;
+    if (max <= 0) return 0;
+    return (_scroll.offset / max).clamp(0.0, 1.0);
+  }
+
+  /// 스크러버 단위(현재 정렬 기준에 맞춘다).
+  List<String> get _scrubUnits => switch (_sortBy) {
+        LocalSortBy.date => const <String>['연', '월', '일'],
+        LocalSortBy.size => const <String>['크기'],
+        LocalSortBy.type => const <String>['형식'],
+        LocalSortBy.name => const <String>['이름'],
+      };
+
+  int _unitForSpan(double span, double center) {
+    final int last = _scrubUnits.length - 1;
+    if (last <= 0) return 0;
+    return (span * (last + 1) * 0.9).floor().clamp(0, last);
+  }
+
+  double _spanForUnit(int unit, double center) =>
+      _scrubUnits.length <= 1 ? 1 : 1 / (unit + 1.6);
+
+  GalleryEntry? _entryAtFraction(double f) {
+    final List<GalleryEntry> list = _visibleEntries;
+    if (list.isEmpty) return null;
+    final int i = (f * (list.length - 1)).round().clamp(0, list.length - 1);
+    return list[i];
+  }
+
+  String _scrubLabel(double fraction, int unit) {
+    final GalleryEntry? e = _entryAtFraction(fraction);
+    if (e == null) return '';
+    final DateTime d = DateTime.fromMillisecondsSinceEpoch(e.mtimeMs);
+    final IndexUnit u =
+        IndexUnit.values[unit.clamp(0, IndexUnit.values.length - 1)];
+    return switch (_sortBy) {
+      LocalSortBy.date => switch (u) {
+          IndexUnit.year => '${d.year}년',
+          IndexUnit.month => '${d.year}.${d.month}',
+          IndexUnit.day => '${d.month}/${d.day} · ${e.name}',
+        },
+      LocalSortBy.size => _fmtSize(e.size),
+      LocalSortBy.type => '${fileExtLabel(e.name)} · ${e.name}',
+      LocalSortBy.name => e.name,
+    };
+  }
+
+  /// 이름 첫 글자/날짜 등이 바뀌는 자리에 눈금을 찍는다.
+  List<ScrubberMark> _scrubTicks(int unit, double from, double to) {
+    final List<GalleryEntry> list = _visibleEntries;
+    if (list.length < 2) return const <ScrubberMark>[];
+    final List<ScrubberMark> out = <ScrubberMark>[];
+    String last = '';
+    for (int i = 0; i < list.length; i++) {
+      final GalleryEntry e = list[i];
+      final DateTime d = DateTime.fromMillisecondsSinceEpoch(e.mtimeMs);
+      final IndexUnit u =
+          IndexUnit.values[unit.clamp(0, IndexUnit.values.length - 1)];
+      final String key = switch (_sortBy) {
+        LocalSortBy.date => switch (u) {
+            IndexUnit.year => '${d.year}',
+            IndexUnit.month => '${d.year}.${d.month}',
+            IndexUnit.day => '${d.month}/${d.day}',
+          },
+        LocalSortBy.size => _fmtSize(e.size),
+        LocalSortBy.type => fileExtLabel(e.name),
+        LocalSortBy.name => e.name.isEmpty
+            ? ''
+            : e.name.substring(0, 1).toUpperCase(),
+      };
+      if (key != last) {
+        last = key;
+        out.add(ScrubberMark(i / (list.length - 1), key));
+      }
+    }
+    return out;
+  }
+
+  void _jumpToFraction(double f) {
+    final double max = _scrollMax;
+    if (max <= 0) return;
+    _scroll.jumpTo((f * max).clamp(0.0, max));
+  }
+
+  void _stepScreen(int direction) {
+    if (!_scroll.hasClients) return;
+    final double max = _scrollMax;
+    if (max <= 0) return;
+    final double step = _scroll.position.viewportDimension * 0.9;
+    _scroll.jumpTo((_scroll.offset + direction * step).clamp(0.0, max));
+  }
+
   /// [GalleryModeScreen.highlightPath] 스크롤 시도(프레임/점프) 상한.
   int _highlightFrames = 0;
   int _highlightJumps = 0;
 
   /// 목록 스크롤(특정 항목으로 이동할 때 쓴다).
   final ScrollController _scroll = ScrollController();
+
+  /// 스크롤할 내용이 있는가(스크러버 표시 여부).
+  bool _canScrub = false;
 
   final Map<String, Future<String?>> _localPaths = <String, Future<String?>>{};
   final Map<String, Future<String?>> _covers = <String, Future<String?>>{};
@@ -1094,6 +1199,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
               // 스크롤할 것이 없으면 바를 다시 보여준다(숨으면 되돌릴 수 없으므로).
               // 레이아웃 도중 상태를 바꾸면 바가 겹쳐 보이므로 프레임 뒤로 미룬다.
               onNotification: (ScrollMetricsNotification n) {
+                final bool can = n.metrics.maxScrollExtent > 0;
+                if (can != _canScrub) {
+                  // 레이아웃 도중 상태를 바꾸면 겹쳐 보이므로 프레임 뒤로 미룬다.
+                  WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+                    if (mounted) setState(() => _canScrub = can);
+                  });
+                }
                 if (n.metrics.maxScrollExtent <= 0) {
                   WidgetsBinding.instance.addPostFrameCallback((Duration _) {
                     if (mounted) widget.chrome.show();
@@ -1123,7 +1235,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                         // 빈 곳 탭으로 선택모드를 끝내는 일은 [Listener]가 직접
                         // 판정한다(겉도는 TapGestureRecognizer는 핀치 인식기에
                         // 아레나를 뺏겨 아예 불리지 않는다).
-                        child: RawGestureDetector(
+                        child: Stack(
+                          children: <Widget>[
+                            Positioned.fill(
+                              child: RawGestureDetector(
                           behavior: HitTestBehavior.opaque,
                           gestures: _holdGestures(),
                           child: Listener(
@@ -1171,6 +1286,44 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                               items: _entryItems(visible),
                             ),
                           ),
+                        ),
+                              ),
+                            // 빠른 이동용 스크러버(스크롤할 것이 있을 때만).
+                            if (_canScrub && !_selecting)
+                              Builder(builder: (BuildContext context) {
+                                final bool horizontal =
+                                    SettingsStore.instance.galleryAxis ==
+                                        GalleryAxis.horizontal;
+                                return scrubberHost(
+                                  axis: horizontal
+                                      ? Axis.horizontal
+                                      : Axis.vertical,
+                                  context: context,
+                                  chromeVisible: widget.chrome.visible,
+                                  child: AnimatedBuilder(
+                                    animation: _scroll,
+                                    builder: (BuildContext context, Widget? _) =>
+                                        GalleryScrubber(
+                                      axis: horizontal
+                                          ? Axis.horizontal
+                                          : Axis.vertical,
+                                      position: _scrollFraction,
+                                      minSpan: _scrollMax > 0
+                                          ? (1 / _scrollMax)
+                                              .clamp(0.000001, 1.0)
+                                          : 1.0,
+                                      unitLabels: _scrubUnits,
+                                      unitForSpan: _unitForSpan,
+                                      spanForUnit: _spanForUnit,
+                                      labelFor: _scrubLabel,
+                                      ticksFor: _scrubTicks,
+                                      onJump: _jumpToFraction,
+                                      onStep: _stepScreen,
+                                    ),
+                                  ),
+                                );
+                              }),
+                          ],
                         ),
                       ),
                     ],

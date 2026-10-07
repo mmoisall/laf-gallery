@@ -11,6 +11,7 @@ import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/book_gallery_screen.dart';
 import 'package:laf_gallery/screens/book_preview_screen.dart';
 import 'package:laf_gallery/screens/gallery_mode_screen.dart';
+import 'package:laf_gallery/widgets/gallery_scrubber.dart';
 import 'package:laf_gallery/widgets.dart' show ScrollChromeController;
 import 'package:laf_gallery/widgets/entry_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -362,6 +363,31 @@ void main() {
 
     expect(find.text('a.png'), findsOneWidget);
     expect(find.textContaining('개 선택'), findsNothing); // 선택 표시는 없다
+  });
+
+  testWidgets('스크롤할 것이 있으면 스크러버가 뜨고 드래그로 이동한다',
+      (WidgetTester tester) async {
+    // 항목이 많아 스크롤이 생기는 폴더.
+    final Directory many = Directory('${root.path}${_sep}many2')..createSync();
+    for (int i = 0; i < 60; i++) {
+      File('${many.path}${_sep}f${i.toString().padLeft(3, '0')}.png')
+          .writeAsBytesSync(_png);
+    }
+
+    await _boot(tester, _screen(startPath: many.path));
+    for (int i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+
+    expect(find.byType(GalleryScrubber), findsOneWidget);
+
+    // 먼저 목록을 조금 스크롤해 스크러버 손잡이를 띄운다.
+    await _act(
+      tester,
+      () => tester.drag(find.byType(EntryView), const Offset(0, -200)),
+    );
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byType(EntryView), findsOneWidget);
   });
 
   testWidgets('highlightPath가 화면 밖 멀리 있으면 스크롤해 보여준다',
