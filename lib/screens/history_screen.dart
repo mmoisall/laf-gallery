@@ -3,11 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../data/history_store.dart';
-import '../widgets.dart' show ScrollChromeController;
 import '../widgets/shell_insets.dart';
-import '../widgets/tab_stack.dart';
 import 'book_preview_screen.dart';
-import 'gallery_mode_screen.dart';
+import 'folder_preview_screen.dart';
 import 'open_file.dart';
 
 /// 최근 열람 기록과 보던 위치를 보여주고 이어보기를 제공한다.
@@ -94,14 +92,12 @@ class HistoryScreen extends StatelessWidget {
           _toast(context, '폴더 위치를 알 수 없습니다');
           return;
         }
-        _push(
+        // 갤모드·책 클릭과 같은 흐름: 보던 항목을 가운데에 두고 미리보기를 띄운다.
+        showFolderPreview(
           context,
-          GalleryModeScreen(
-            chrome: ScrollChromeController(),
-            startPath: path,
-            // 보던 항목(기록의 썸네일 = 그 파일 경로)이 보이게 연다.
-            highlightPath: _mediaPathOf(e, path),
-          ),
+          path: path,
+          name: e.name,
+          focusPath: _mediaPathOf(e, path),
         );
       case HistoryKind.image:
       case HistoryKind.video:
@@ -109,17 +105,6 @@ class HistoryScreen extends StatelessWidget {
       case HistoryKind.other:
         openLocalFile(context, e.id);
     }
-  }
-
-  static void _push(BuildContext context, Widget screen) {
-    final TabStack? stack = TabStackScope.maybeOf(context);
-    if (stack != null) {
-      stack.push(screen);
-      return;
-    }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => screen),
-    );
   }
 
   static void _toast(BuildContext context, String message) {

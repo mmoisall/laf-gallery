@@ -1835,34 +1835,17 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   Future<Uint8List> _pageFuture(int index) {
     return _bookPageCache.putIfAbsent(
       index,
-      () async {
+      () {
         // 디스크 캐시(설정한 기간)에 있으면 그걸 먼저 쓴다.
         final String? bookPath = _bookPath;
-        if (bookPath != null && bookPath.isNotEmpty) {
-          final FileStat stat;
-          try {
-            stat = await File(bookPath).stat();
-          } catch (_) {
-            return _book!.pageBytes(index);
-          }
-          final Uint8List? cached = await ArchiveCache.instance.readPage(
-            bookPath,
-            index,
-            mtimeMs: stat.modified.millisecondsSinceEpoch,
-            sizeBytes: stat.size,
-          );
-          if (cached != null) return cached;
-          final Uint8List bytes = await _book!.pageBytes(index);
-          await ArchiveCache.instance.writePage(
-            bookPath,
-            index,
-            bytes,
-            mtimeMs: stat.modified.millisecondsSinceEpoch,
-            sizeBytes: stat.size,
-          );
-          return bytes;
+        if (bookPath == null || bookPath.isEmpty) {
+          return _book!.pageBytes(index);
         }
-        return _book!.pageBytes(index);
+        return ArchiveCache.instance.pageBytesCached(
+          bookPath,
+          index,
+          () => _book!.pageBytes(index),
+        );
       },
     );
   }

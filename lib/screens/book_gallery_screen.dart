@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../data/archive_cache.dart';
 import '../data/book_document.dart';
 import '../data/favorites_store.dart';
 import '../data/settings_store.dart';
@@ -249,7 +250,12 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
 
   Future<void> _loadThumb(BookDocument doc, int index, int gen) async {
     try {
-      final Uint8List bytes = await doc.pageBytes(index);
+      // 디스크 캐시를 거친다(pdf는 페이지마다 렌더가 비싸다).
+      final Uint8List bytes = await ArchiveCache.instance.pageBytesCached(
+        widget.path,
+        index,
+        () => doc.pageBytes(index),
+      );
       if (gen != _generation || !mounted) return;
       _putCache(index, bytes);
     } catch (_) {

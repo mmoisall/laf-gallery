@@ -151,6 +151,39 @@ class ArchiveCache {
     await future;
   }
 
+  /// 책 페이지 바이트를 디스크 캐시를 거쳐 가져온다.
+  ///
+  /// 캐시에 있으면 그대로, 없으면 [loader]로 만들고(렌더/압축 해제) 저장한다.
+  /// pdf는 이 경로가 특히 중요하다(페이지마다 렌더+PNG 인코딩이 비싸다).
+  Future<Uint8List> pageBytesCached(
+    String bookPath,
+    int page,
+    Future<Uint8List> Function() loader,
+  ) async {
+    FileStat stat;
+    try {
+      stat = await File(bookPath).stat();
+    } catch (_) {
+      return loader();
+    }
+    final Uint8List? cached = await readPage(
+      bookPath,
+      page,
+      mtimeMs: stat.modified.millisecondsSinceEpoch,
+      sizeBytes: stat.size,
+    );
+    if (cached != null) return cached;
+    final Uint8List bytes = await loader();
+    await writePage(
+      bookPath,
+      page,
+      bytes,
+      mtimeMs: stat.modified.millisecondsSinceEpoch,
+      sizeBytes: stat.size,
+    );
+    return bytes;
+  }
+
   /// 만료된 항목(마지막 사용이 [ttlDays]보다 오래된 파일)을 지운다.
   ///
   /// [init]에서도 호출된다. 중단된 tmp 파일은 [kArchiveCacheTmpMaxAge]보다

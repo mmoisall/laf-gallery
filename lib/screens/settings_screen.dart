@@ -493,7 +493,8 @@ class SettingsScreen extends StatelessWidget {
             ),
             _SliderRow(
               icon: Icons.preview_outlined,
-              title: '책 미리보기 장수',
+              // 책은 '다음 장', 폴더는 '양옆 장수'로 쓰인다.
+              title: '미리보기 장수',
               valueText: '${s.bookPreviewCount}장',
               value: s.bookPreviewCount.toDouble(),
               min: 1,

@@ -232,6 +232,46 @@ void main() {
     expect(gallery.startPage, 24);
   });
 
+  testWidgets('빈 화면을 누르면 닫힌다(뒤로가기)', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 2);
+    // 실제 흐름처럼 push해서 띄운다(닫기 = pop).
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (BuildContext context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => showBookPreview(
+                  context,
+                  path: book.path,
+                  name: 'book.cbz',
+                ),
+                child: const Text('열기'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      await tester.tap(find.text('열기'));
+      await tester.pump();
+      for (int i = 0; i < 12; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        await tester.pump();
+      }
+    });
+    await tester.pump();
+    expect(find.byType(BookPreviewScreen), findsOneWidget);
+
+    // 닫기(X)를 누르면 화면이 닫힌다.
+    await tester.tap(find.byIcon(Icons.close));
+    for (int i = 0; i < 12; i++) {
+      await tester.pump(const Duration(milliseconds: 40));
+    }
+    expect(find.byType(BookPreviewScreen), findsNothing);
+  });
+
   testWidgets('다른앱에서 열기: 채널이 없어도 무예외 + 안내', (WidgetTester tester) async {
     final File book = writeZip('book.cbz', 1);
 

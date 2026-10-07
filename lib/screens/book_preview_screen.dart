@@ -6,6 +6,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../data/archive_cache.dart';
 import '../data/book_document.dart';
 import '../data/external_open.dart';
 import '../data/file_kinds.dart';
@@ -188,7 +189,12 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
 
   Future<void> _loadThumb(BookDocument doc, int index, int gen) async {
     try {
-      final Uint8List bytes = await doc.pageBytes(index);
+      // 디스크 캐시를 거친다(pdf는 페이지마다 렌더가 비싸다).
+      final Uint8List bytes = await ArchiveCache.instance.pageBytesCached(
+        widget.path,
+        index,
+        () => doc.pageBytes(index),
+      );
       if (gen != _generation || !mounted) return;
       _putCache(index, bytes);
     } catch (_) {
@@ -317,17 +323,25 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
         backgroundColor: Colors.transparent,
         body: Stack(
           children: <Widget>[
-            // 뒤 화면을 흐리게 + 어둡게 가린다.
+            // 뒤 화면을 흐리게 + 어둡게 가린다. 빈 곳을 누르면 닫는다(뒤로가기).
             Positioned.fill(
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                child: ColoredBox(
-                  color: Colors.black.withValues(alpha: 0.72),
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _close,
+                child: BackdropFilter(
+                  filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                  child: ColoredBox(
+                    color: Colors.black.withValues(alpha: 0.72),
+                  ),
                 ),
               ),
             ),
             SafeArea(
-              child: Column(
+              // 스크롤 위젯이 탭을 삼키므로 내용을 감싸 여기서 닫기를 받는다.
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _close,
+                child: Column(
                 children: <Widget>[
                   _topBar(),
                   Expanded(
@@ -343,7 +357,8 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
                     ),
                   ),
                   _actions(),
-                ],
+                  ],
+                ),
               ),
             ),
           ],

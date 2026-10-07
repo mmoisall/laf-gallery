@@ -96,11 +96,17 @@ class PdfBookDocument extends BookDocument {
 
   static Future<PdfBookDocument> open(String path, {String? password}) async {
     await pdfrxFlutterInitialize();
-    final PdfDocument document = await PdfDocument.openFile(
-      path,
-      passwordProvider: password == null ? null : () async => password,
-      useProgressiveLoading: true,
-    );
+    final PdfDocument document;
+    try {
+      document = await PdfDocument.openFile(
+        path,
+        passwordProvider: password == null ? null : () async => password,
+        useProgressiveLoading: true,
+      );
+    } on PdfPasswordException catch (e) {
+      // 화면이 '비밀번호 입력'을 띄울 수 있게 공통 예외로 바꿔 던진다.
+      throw PasswordRequiredException(e.message);
+    }
     return PdfBookDocument._(document, baseName(path));
   }
 
