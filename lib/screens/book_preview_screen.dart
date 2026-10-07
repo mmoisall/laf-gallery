@@ -247,17 +247,25 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
     );
   }
 
-  /// 갤러리모드(책 페이지 그리드)로 연다.
+  /// 갤러리모드(책 페이지 그리드)로 연다. 보던 페이지가 있으면 그 위치로.
   void _openGallery() {
+    final int start = _lastPage > 0 ? _lastPage - 1 : 0;
     unawaited(
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (BuildContext _) =>
-              BookGalleryScreen(path: widget.path, name: widget.name),
+          builder: (BuildContext _) => BookGalleryScreen(
+            path: widget.path,
+            name: widget.name,
+            startPage: start,
+          ),
         ),
       ),
     );
   }
+
+  /// 기록에 남은 마지막 페이지(1부터, 0 = 모름).
+  int get _lastPage =>
+      HistoryStore.instance.byId(widget.path)?.lastPage ?? 0;
 
   /// 즐겨찾기(바로가기) 등록을 켜고 끈다.
   void _toggleFavorite() {

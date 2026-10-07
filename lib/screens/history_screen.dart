@@ -6,6 +6,7 @@ import '../data/history_store.dart';
 import '../widgets.dart' show ScrollChromeController;
 import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
+import 'book_preview_screen.dart';
 import 'gallery_mode_screen.dart';
 import 'open_file.dart';
 
@@ -65,17 +66,23 @@ class HistoryScreen extends StatelessWidget {
   }
 
   /// 기록을 눌렀을 때 그 위치로 이어서 연다.
+  /// 폴더 기록이 가리키는 마지막 항목의 파일 경로(없으면 null).
+  ///
+  /// 폴더 기록의 썸네일 자리에는 '보던 파일의 경로'가 들어 있다.
+  static String? _mediaPathOf(HistoryEntry e, String folder) {
+    final String? thumb = e.thumb;
+    if (thumb == null || thumb.isEmpty) return null;
+    if (thumb == folder) return null;
+    // 그 폴더 안의 파일일 때만 쓴다(표지 캐시 경로 등은 제외).
+    if (!thumb.startsWith(folder)) return null;
+    return thumb;
+  }
+
   static void _resume(BuildContext context, HistoryEntry e) {
     switch (e.kind) {
       case HistoryKind.book:
-        // 기록에서 누른 것이므로 묻지 않고 바로 이어본다.
-        openBookReading(
-          context,
-          path: e.id,
-          name: e.name,
-          ask: false,
-          startPage: e.lastPage > 0 ? e.lastPage - 1 : 0,
-        );
+        // 갤모드·책 클릭과 같은 화면(처음부터 / 이어보기 / 갤러리모드로 열기).
+        showBookPreview(context, path: e.id, name: e.name);
       case HistoryKind.folder:
         const String prefix = 'folder:';
         if (!e.id.startsWith(prefix)) {
@@ -92,6 +99,8 @@ class HistoryScreen extends StatelessWidget {
           GalleryModeScreen(
             chrome: ScrollChromeController(),
             startPath: path,
+            // 보던 항목(기록의 썸네일 = 그 파일 경로)이 보이게 연다.
+            highlightPath: _mediaPathOf(e, path),
           ),
         );
       case HistoryKind.image:

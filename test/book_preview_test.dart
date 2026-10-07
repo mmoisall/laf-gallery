@@ -204,7 +204,32 @@ void main() {
     await _settleIO(tester);
 
     expect(find.byType(BookGalleryScreen), findsOneWidget);
+    // 기록이 없으면 0페이지부터.
+    final BookGalleryScreen gallery =
+        tester.widget<BookGalleryScreen>(find.byType(BookGalleryScreen));
+    expect(gallery.startPage, 0);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('갤러리모드로 열기는 보던 페이지 위치로 연다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 40);
+    HistoryStore.instance.record(
+      id: book.path,
+      name: 'book.cbz',
+      kind: HistoryKind.book,
+      pageCount: 40,
+      lastPage: 25,
+    );
+
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await _tap(tester, '갤러리모드로 열기');
+    await _settleIO(tester);
+
+    final BookGalleryScreen gallery =
+        tester.widget<BookGalleryScreen>(find.byType(BookGalleryScreen));
+    expect(gallery.startPage, 24);
   });
 
   testWidgets('다른앱에서 열기: 채널이 없어도 무예외 + 안내', (WidgetTester tester) async {

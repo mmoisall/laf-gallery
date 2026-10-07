@@ -104,6 +104,9 @@ class EntryView extends StatelessWidget {
   /// 내용 위치가 밀리지 않는다(스크롤과 함께 사라진다).
   final EdgeInsets scrollPadding;
 
+  /// 스크롤 컨트롤러(특정 항목으로 이동할 때 쓴다). 없으면 스스로 만든다.
+  final ScrollController? controller;
+
   /// 목록 스크롤 방향(사진 갤러리와 같은 설정을 쓴다).
   final Axis axis;
 
@@ -130,6 +133,7 @@ class EntryView extends StatelessWidget {
     this.tileRadius = 6,
     this.invertLabelOnBright = false,
     this.scrollPadding = EdgeInsets.zero,
+    this.controller,
     this.axis = Axis.vertical,
     this.staggerKind = StaggerKind.vertical,
   });
@@ -168,6 +172,7 @@ class EntryView extends StatelessWidget {
     final bool grouped = runs.any((_GroupRun r) => r.label != null);
     if (!grouped) {
       return CustomScrollView(
+        controller: controller,
         scrollDirection: axis,
         shrinkWrap: shrinkWrap,
         physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
@@ -185,6 +190,7 @@ class EntryView extends StatelessWidget {
       );
     }
     return CustomScrollView(
+      controller: controller,
       scrollDirection: axis,
       shrinkWrap: shrinkWrap,
       physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
@@ -239,6 +245,7 @@ class EntryView extends StatelessWidget {
     final double flowWidth = _flowWidth(context);
     if (!grouped) {
       return CustomScrollView(
+        controller: controller,
         scrollDirection: axis,
         shrinkWrap: shrinkWrap,
         physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
@@ -258,6 +265,7 @@ class EntryView extends StatelessWidget {
       );
     }
     return CustomScrollView(
+      controller: controller,
       scrollDirection: axis,
       shrinkWrap: shrinkWrap,
       physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
@@ -308,6 +316,7 @@ class EntryView extends StatelessWidget {
     final bool horizontal = axis == Axis.horizontal;
     final double rowWidth = MediaQuery.sizeOf(context).width;
     return ListView.builder(
+      controller: controller,
       scrollDirection: axis,
       shrinkWrap: shrinkWrap,
       padding: scrollPadding,
@@ -368,6 +377,7 @@ class EntryView extends StatelessWidget {
     final bool horizontal = axis == Axis.horizontal;
     final double rowWidth = MediaQuery.sizeOf(context).width;
     return ListView.builder(
+      controller: controller,
       scrollDirection: axis,
       shrinkWrap: shrinkWrap,
       padding: scrollPadding,
@@ -454,11 +464,24 @@ class EntryView extends StatelessWidget {
   ///
   /// 키가 없으면 그대로 둔다(기본 키는 각 모드에서 이미 붙인다).
   Widget _keyed(EntryItem item, Widget tile) {
+    // 항목 id 키는 항상 유지한다(테스트·기존 호출부가 이 키로 타일을 찾는다).
+    final Widget inner = KeyedSubtree(key: ValueKey<String>(item.id), child: tile);
     final Key? key = tileKey?.call(item);
-    return key == null ? tile : KeyedSubtree(key: key, child: tile);
+    return key == null ? inner : KeyedSubtree(key: key, child: inner);
   }
 
-  Widget _tile(BuildContext context, EntryItem item, double extent) {
+  /// 타일 본체에 부모가 준 키(있으면)를 바깥에 씌운다.
+  ///
+  /// 항목 id 키는 타일 자체에 남으므로 둘 다로 찾을 수 있다.
+  Widget _withTileKey(EntryItem item, Widget tile) {
+    final Key? tk = tileKey?.call(item);
+    return tk == null ? tile : KeyedSubtree(key: tk, child: tile);
+  }
+
+  Widget _tile(BuildContext context, EntryItem item, double extent) =>
+      _withTileKey(item, _tileInner(context, item, extent));
+
+  Widget _tileInner(BuildContext context, EntryItem item, double extent) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final Widget? thumb = thumbBuilder?.call(item, extent) ?? item.thumb;
     final bool showLabel = item.showLabel;
@@ -555,7 +578,7 @@ class EntryView extends StatelessWidget {
     }
     if (tileRadius <= 0) {
       return GestureDetector(
-        key: tileKey?.call(item) ?? ValueKey<String>(item.id),
+        key: ValueKey<String>(item.id),
         behavior: HitTestBehavior.opaque,
         onTap: item.onTap,
         onLongPress: item.onLongPress,
@@ -563,7 +586,7 @@ class EntryView extends StatelessWidget {
       );
     }
     return ClipRRect(
-      key: tileKey?.call(item) ?? ValueKey<String>(item.id),
+      key: ValueKey<String>(item.id),
       borderRadius: BorderRadius.circular(tileRadius),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,

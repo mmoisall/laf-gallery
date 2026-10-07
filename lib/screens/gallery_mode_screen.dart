@@ -152,8 +152,12 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 직전에 지나간 위치(빠른 드래그에서 건너뛴 타일을 메우는 데 쓴다).
   Offset? _dragLast;
 
-  /// [GalleryModeScreen.highlightPath] 스크롤 시도 횟수(무한 재시도 방지).
-  int _highlightTries = 0;
+  /// [GalleryModeScreen.highlightPath] 스크롤 시도(프레임/점프) 상한.
+  int _highlightFrames = 0;
+  int _highlightJumps = 0;
+
+  /// 목록 스크롤(특정 항목으로 이동할 때 쓴다).
+  final ScrollController _scroll = ScrollController();
 
   final Map<String, Future<String?>> _localPaths = <String, Future<String?>>{};
   final Map<String, Future<String?>> _covers = <String, Future<String?>>{};
@@ -210,6 +214,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     if (src is NetFsSource) src.dispose();
     _holdTimer?.cancel();
     _searchCtrl.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -314,7 +319,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     if (src == null) return;
     final int token = ++_loadToken;
     _rememberLocation();
-    _highlightTries = 0;
+    _highlightFrames = 0;
+    _highlightJumps = 0;
     setState(() {
       _loading = true;
       _error = null;
@@ -997,14 +1003,16 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// [GalleryModeScreen.highlightPath] 항목이 보이도록 스크롤한다.
   ///
   /// 타일은 지연 생성이라, 아직 지어지지 않은(화면 밖 멀리 있는) 항목이면
-  /// 스크롤하지 못한다. 그때는 몇 프레임만 더 기다렸다가 포기한다.
+  /// [GalleryModeScreen.highlightPath] 항목이 보이도록 스크롤한다.
   void _scrollToHighlight() {
     final String? target = widget.highlightPath;
     if (target == null || target.isEmpty) return;
-    if (_highlightTries > 3) return;
+    if (_highlightFrames++ > 40) return;
     final BuildContext? ctx = _tileKeys[target]?.currentContext;
     if (ctx == null) {
-      _highlightTries++;
+      // 지연 생성 격자라 대상 타일이 아직 없다 -> 대략의 위치로 먼저 이동해
+      // 타일이 만들어지게 한 뒤 다음 프레임에 정확히 맞춘다.
+      if (_highlightJumps < 8 && _jumpNearHighlight(target)) _highlightJumps++;
       WidgetsBinding.instance.addPostFrameCallback((Duration _) {
         if (mounted) _scrollToHighlight();
       });
@@ -1016,6 +1024,46 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final double alignment =
         height > 0 ? (inset / height).clamp(0.0, 0.4) : 0.2;
     Scrollable.ensureVisible(ctx, alignment: alignment);
+  }
+
+  /// 대상 항목이 만들어지도록 대략의 스크롤 위치로 점프한다.
+  ///
+  /// 만들어져 있는 타일 하나의 크기로 한 줄 높이를 재고, 항목 순번으로 위치를
+  /// 어림한다. 몇 줄 안쪽으로만 들어가면 다음 단계(ensureVisible)가 정확히 맞춘다.
+  /// 실제로 이동했으면 true(아직 목록이 비었으면 false).
+  bool _jumpNearHighlight(String target) {
+    final int index =
+        _visibleEntries.indexWhere((GalleryEntry e) => e.path == target);
+    if (index < 0) return false;
+    final ScrollController c = _scroll;
+    if (!c.hasClients) return false;
+    final bool horizontal =
+        SettingsStore.instance.galleryAxis == GalleryAxis.horizontal;
+    final EntryViewMode mode = SettingsStore.instance.entryViewMode;
+    final bool listMode =
+        mode == EntryViewMode.detail || mode == EntryViewMode.compact;
+    final int perRow = listMode ? 1 : SettingsStore.instance.entryColumns;
+    final double rowExtent = _rowExtent(horizontal);
+    final double offset = (index ~/ perRow) * rowExtent;
+    final double max = c.position.maxScrollExtent;
+    if (offset <= 0 || max <= 0) return false;
+    c.jumpTo(offset.clamp(0.0, max));
+    return true;
+  }
+
+  /// 만들어져 있는 타일 하나로 한 줄 크기(px)를 어림한다.
+  double _rowExtent(bool horizontal) {
+    for (final GlobalKey key in _tileKeys.values) {
+      final BuildContext? c = key.currentContext;
+      if (c == null) continue;
+      final RenderObject? ro = c.findRenderObject();
+      if (ro is RenderBox && ro.hasSize) {
+        final double extent = horizontal ? ro.size.width : ro.size.height;
+        if (extent > 1) return extent + 8; // 타일 사이 여백 포함
+      }
+    }
+    final Size vp = MediaQuery.sizeOf(context);
+    return (horizontal ? vp.width : vp.height) * 0.5;
   }
 
   // --- 빌드 ---------------------------------------------------------------
@@ -1085,6 +1133,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                             onPointerUp: _onPointerUp,
                             onPointerCancel: _onPointerUp,
                             child: EntryView(
+                              controller: _scroll,
                               // 바가 덮는 만큼 스크롤 내용에 여백을 준다(스크롤과 함께 사라짐).
                               scrollPadding: _barInsets(context),
                               mode: SettingsStore.instance.entryViewMode,

@@ -420,18 +420,20 @@ class _TabButton extends StatefulWidget {
 class _TabButtonState extends State<_TabButton> {
   /// 두 번 누름으로 볼 시간(ms). GestureDetector의 더블탭을 쓰면 탭이 그만큼
   /// 늦게 처리되므로(탭 인식 경합), 포인터 입력만 보고 직접 판단한다.
-  static const int _doubleTapMs = 320;
+  ///
+  /// 시각은 이벤트의 timeStamp를 쓴다(테스트에서도 결정적으로 동작).
+  static const Duration _doubleTapWindow = Duration(milliseconds: 400);
 
-  int _lastTapMs = 0;
+  Duration? _lastTap;
 
   void _onPointerDown(PointerDownEvent e) {
-    final int now = DateTime.now().millisecondsSinceEpoch;
-    if (now - _lastTapMs <= _doubleTapMs) {
-      _lastTapMs = 0; // 세 번째 누름은 새 것으로 본다.
-      widget.onDoubleTap();
-      return;
-    }
-    _lastTapMs = now;
+    final Duration? last = _lastTap;
+    final Duration t = e.timeStamp;
+    final Duration gap = last == null ? Duration.zero : t - last;
+    final bool isDouble =
+        last != null && gap >= Duration.zero && gap <= _doubleTapWindow;
+    _lastTap = isDouble ? null : t;
+    if (isDouble) widget.onDoubleTap();
   }
 
   @override

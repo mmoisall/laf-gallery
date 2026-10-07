@@ -3008,12 +3008,14 @@ class _ZoomablePageState extends State<_ZoomablePage> {
   static const double _doubleTapScale = 2.5;
 
   /// 두 번 누름으로 볼 시간/거리(Flutter 기본 더블탭 기준과 비슷하게).
-  static const int _doubleTapMs = 320;
+  ///
+  /// 시각은 이벤트의 timeStamp를 쓴다(테스트에서도 결정적으로 동작).
+  static const Duration _doubleTapWindow = Duration(milliseconds: 400);
   static const double _doubleTapSlop = 48;
 
   final TransformationController _tc = TransformationController();
   Offset _tapPoint = Offset.zero;
-  int _lastDownMs = 0;
+  Duration? _lastDown;
   Offset _lastDownPoint = Offset.zero;
   bool _zoomed = false;
 
@@ -3041,16 +3043,20 @@ class _ZoomablePageState extends State<_ZoomablePage> {
   /// GestureDetector를 쓰면 상위(본문 탭=상단 바 토글)의 탭 인식과 경합해
   /// 탭이 늦거나 먹히지 않으므로, 제스처 경기장에 참여하지 않는 Listener를 쓴다.
   void _onPointerDown(PointerDownEvent e) {
-    final int now = DateTime.now().millisecondsSinceEpoch;
-    final bool isDouble = now - _lastDownMs <= _doubleTapMs &&
+    final Duration? last = _lastDown;
+    final Duration t = e.timeStamp;
+    final Duration gap = last == null ? Duration.zero : t - last;
+    final bool isDouble = last != null &&
+        gap >= Duration.zero &&
+        gap <= _doubleTapWindow &&
         (e.localPosition - _lastDownPoint).distance <= _doubleTapSlop;
     if (isDouble) {
-      _lastDownMs = 0; // 세 번째 누름은 새 것으로 본다.
+      _lastDown = null; // 세 번째 누름은 새 것으로 본다.
       _tapPoint = e.localPosition;
       _toggleZoom();
       return;
     }
-    _lastDownMs = now;
+    _lastDown = t;
     _lastDownPoint = e.localPosition;
   }
 

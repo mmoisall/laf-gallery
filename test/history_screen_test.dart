@@ -4,15 +4,23 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/favorites_store.dart';
 import 'package:laf_gallery/data/history_store.dart';
+import 'package:laf_gallery/data/reading_settings.dart';
+import 'package:laf_gallery/data/settings_store.dart';
+import 'package:laf_gallery/screens/book_preview_screen.dart';
 import 'package:laf_gallery/screens/history_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    await SettingsStore.init();
+    await ReadingSettingsStore.init();
+    await HistoryStore.init();
+    await FavoritesStore.init();
   });
 
   /// 실제로 디코드 가능한 1x1 PNG 바이트.
@@ -102,6 +110,22 @@ void main() {
 
     expect(HistoryStore.instance.entries, isEmpty);
     expect(find.text('아직 열람 기록이 없습니다'), findsOneWidget);
+  });
+
+  testWidgets('책 기록을 누르면 미리보기 화면이 뜬다(처음부터/이어보기/갤모드)',
+      (WidgetTester tester) async {
+    HistoryStore.resetForTest(<HistoryEntry>[bookEntry()]);
+    await tester.pumpWidget(const MaterialApp(home: HistoryScreen()));
+    await tester.pump();
+
+    await tester.tap(find.text('comic.cbz'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(BookPreviewScreen), findsOneWidget);
+    expect(find.text('처음부터'), findsOneWidget);
+    expect(find.text('이어보기'), findsOneWidget);
+    expect(find.text('갤러리모드로 열기'), findsOneWidget);
   });
 
   testWidgets('기록이 없으면 안내 문구', (WidgetTester tester) async {

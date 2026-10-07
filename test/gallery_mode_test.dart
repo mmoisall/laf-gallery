@@ -364,6 +364,36 @@ void main() {
     expect(find.textContaining('개 선택'), findsNothing); // 선택 표시는 없다
   });
 
+  testWidgets('highlightPath가 화면 밖 멀리 있으면 스크롤해 보여준다',
+      (WidgetTester tester) async {
+    // 항목이 많아 지연 생성되는 폴더(맨 위에는 대상이 없다).
+    final Directory many = Directory('${root.path}${_sep}many')..createSync();
+    for (int i = 0; i < 80; i++) {
+      File('${many.path}${_sep}img${i.toString().padLeft(3, '0')}.png')
+          .writeAsBytesSync(_png);
+    }
+    final String target = '${many.path}${_sep}img070.png';
+
+    await _boot(tester, _screen(startPath: many.path, highlightPath: target));
+    // 목록 로딩(실제 IO)이 끝나 첫 타일이 보일 때까지 기다린다.
+    for (int i = 0; i < 40 && find.text('img000.png').evaluate().isEmpty; i++) {
+      await _act(tester, () => Future<void>.value());
+    }
+    // 스크롤 시도는 프레임마다 이어진다.
+    for (int i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 30));
+    }
+
+    final Finder tile = find.text('img070.png');
+    expect(tile, findsOneWidget);
+    final Rect r = tester.getRect(tile);
+    final double h =
+        tester.view.physicalSize.height / tester.view.devicePixelRatio;
+    // 화면 안(위아래 밖으로 나가지 않음)에 들어와 있어야 한다.
+    expect(r.top, greaterThanOrEqualTo(0));
+    expect(r.bottom, lessThanOrEqualTo(h));
+  });
+
   testWidgets('onOpenItem receives scope and index', (WidgetTester tester) async {
     List<GalleryEntry>? scope;
     int? index;

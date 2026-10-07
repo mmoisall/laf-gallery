@@ -39,12 +39,16 @@ class BookGalleryScreen extends StatefulWidget {
   /// 상위 화면이 넘겨주는 스크롤 크롬 컨트롤러(없으면 자체 생성).
   final ScrollChromeController? chrome;
 
+  /// 열자마자 보이게 할 페이지(0부터). 0보다 크면 그 페이지 타일로 스크롤한다.
+  final int startPage;
+
   const BookGalleryScreen({
     super.key,
     required this.path,
     required this.name,
     this.breadcrumb,
     this.chrome,
+    this.startPage = 0,
   });
 
   @override
@@ -81,6 +85,11 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
 
   /// 스크롤에 따라 상단 바를 숨기고 보여준다.
   late final ScrollChromeController _chrome;
+
+  /// 페이지 타일로 스크롤할 때 쓰는 컨트롤러·키.
+  final ScrollController _scroll = ScrollController();
+  final Map<int, GlobalKey> _tileKeys = <int, GlobalKey>{};
+  int _startTries = 0;
   late final bool _ownsChrome;
 
   /// 현재 연 문서(테스트/연결용). dispose 후에는 null.
@@ -101,6 +110,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     _doc = null;
     if (doc != null) unawaited(doc.dispose());
     if (_ownsChrome) _chrome.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -147,6 +157,64 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
       _pageCount = doc.pageCount;
       _loading = false;
     });
+    _startTries = 0;
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (mounted) _scrollToStartPage();
+    });
+  }
+
+  /// [BookGalleryScreen.startPage] 타일이 보이도록 스크롤한다.
+  ///
+  /// 격자가 지연 생성이라 대상 타일이 없으면 대략의 위치로 먼저 점프한 뒤
+  /// 다음 프레임에 정확히 맞춘다(즉시 열 때 화면 맨 위에 머무는 것 방지).
+  void _scrollToStartPage() {
+    final int page = widget.startPage;
+    if (page <= 0 || _pageCount <= 0) return;
+    if (_startTries > 8) return;
+    final BuildContext? ctx = _tileKeys[page]?.currentContext;
+    if (ctx == null) {
+      _startTries++;
+      _jumpNearPage(page);
+      WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+        if (mounted) _scrollToStartPage();
+      });
+      return;
+    }
+    final double inset = _barInsets(context).top;
+    final double height = MediaQuery.sizeOf(context).height;
+    final double alignment = height > 0 ? (inset / height).clamp(0.0, 0.4) : 0.2;
+    Scrollable.ensureVisible(ctx, alignment: alignment);
+  }
+
+  /// 대상 페이지 타일이 만들어지도록 대략의 스크롤 위치로 점프한다.
+  void _jumpNearPage(int page) {
+    if (!_scroll.hasClients) return;
+    final bool horizontal =
+        SettingsStore.instance.galleryAxis == GalleryAxis.horizontal;
+    final EntryViewMode mode = SettingsStore.instance.entryViewMode;
+    final bool listMode =
+        mode == EntryViewMode.detail || mode == EntryViewMode.compact;
+    final int perRow = listMode ? 1 : SettingsStore.instance.entryColumns;
+    final double rowExtent = _rowExtent(horizontal);
+    final double offset = (page ~/ perRow) * rowExtent;
+    final double max = _scroll.position.maxScrollExtent;
+    if (offset <= 0 || max <= 0) return;
+    _scroll.jumpTo(offset.clamp(0.0, max));
+  }
+
+  /// 만들어져 있는 타일 하나로 한 줄 크기(px)를 어림한다.
+  double _rowExtent(bool horizontal) {
+    for (final GlobalKey key in _tileKeys.values) {
+      final BuildContext? c = key.currentContext;
+      if (c == null) continue;
+      final RenderObject? ro = c.findRenderObject();
+      if (ro is RenderBox && ro.hasSize) {
+        final double extent = horizontal ? ro.size.width : ro.size.height;
+        if (extent > 1) return extent + 8;
+      }
+    }
+    final Size vp = MediaQuery.sizeOf(context);
+    return (horizontal ? vp.width : vp.height) * 0.5;
   }
 
   void _retry() => _openDocument();
@@ -577,6 +645,9 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
           return false;
         },
         child: EntryView(
+          controller: _scroll,
+          tileKey: (EntryItem item) =>
+              _tileKeys.putIfAbsent(_indexOf(item.id), () => GlobalKey()),
           // 바가 덮는 만큼 스크롤 내용에 여백을 준다(스크롤과 함께 사라짐).
           scrollPadding: _barInsets(context),
           mode: SettingsStore.instance.entryViewMode,
