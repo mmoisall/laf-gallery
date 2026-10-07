@@ -365,29 +365,138 @@ void main() {
     expect(find.textContaining('개 선택'), findsNothing); // 선택 표시는 없다
   });
 
-  testWidgets('스크롤할 것이 있으면 스크러버가 뜨고 드래그로 이동한다',
+  testWidgets('레일 탭은 점프하지 않고 정렬 기준 눈금을 보여준다',
       (WidgetTester tester) async {
-    // 항목이 많아 스크롤이 생기는 폴더.
     final Directory many = Directory('${root.path}${_sep}many2')..createSync();
     for (int i = 0; i < 60; i++) {
       File('${many.path}${_sep}f${i.toString().padLeft(3, '0')}.png')
           .writeAsBytesSync(_png);
     }
-
-    await _boot(tester, _screen(startPath: many.path));
-    for (int i = 0; i < 8; i++) {
-      await tester.pump(const Duration(milliseconds: 30));
-    }
-
-    expect(find.byType(GalleryScrubber), findsOneWidget);
-
-    // 먼저 목록을 조금 스크롤해 스크러버 손잡이를 띄운다.
-    await _act(
+    SettingsStore.instance.setScrubberHandleSeconds(0);
+    bool opened = false;
+    await _boot(
       tester,
-      () => tester.drag(find.byType(EntryView), const Offset(0, -200)),
+      _screen(
+        startPath: many.path,
+        onOpenItem: (BuildContext _, List<GalleryEntry> _, int _) {
+          opened = true;
+        },
+      ),
     );
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(find.byType(EntryView), findsOneWidget);
+    final ScrollPosition position = tester
+        .state<ScrollableState>(find.descendant(
+          of: find.byType(EntryView),
+          matching: find.byType(Scrollable),
+        ).first)
+        .position;
+    expect(position.maxScrollExtent, greaterThan(0));
+    final GalleryScrubber scrubber =
+        tester.widget<GalleryScrubber>(find.byType(GalleryScrubber));
+    expect(scrubber.minSpan,
+        closeTo(position.viewportDimension / (position.viewportDimension + position.maxScrollExtent), 0.000001));
+
+    final double before = position.pixels;
+    await tester.tap(find.byKey(const Key('gallery_scrubber_track')));
+    await tester.pump();
+    expect(position.pixels, before);
+    expect(opened, isFalse);
+    expect(find.byKey(const Key('gallery_scrubber_handle')), findsOneWidget);
+    expect(find.byKey(const Key('scrubber_step_forward')), findsOneWidget);
+
+    await tester.tap(find.byTooltip('정렬'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('날짜').last, warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<GalleryScrubber>(find.byType(GalleryScrubber)).unitLabels,
+      <String>['연', '월', '일'],
+    );
+  });
+
+  testWidgets('레일 스와이프는 목록을 스크롤하고 핸들만 빠른 위치 이동한다',
+      (WidgetTester tester) async {
+    final Directory many = Directory('${root.path}${_sep}many3')..createSync();
+    for (int i = 0; i < 60; i++) {
+      File('${many.path}${_sep}f${i.toString().padLeft(3, '0')}.png')
+          .writeAsBytesSync(_png);
+    }
+    SettingsStore.instance.setScrubberHandleSeconds(0);
+    await _boot(tester, _screen(startPath: many.path));
+    final ScrollPosition position = tester
+        .state<ScrollableState>(find.descendant(
+          of: find.byType(EntryView),
+          matching: find.byType(Scrollable),
+        ).first)
+        .position;
+    expect(position.maxScrollExtent, greaterThan(0));
+
+    await tester.drag(
+      find.byKey(const Key('gallery_scrubber_track')),
+      const Offset(0, -120),
+    );
+    await tester.pump();
+    expect(position.pixels, greaterThan(0));
+
+    await tester.tap(find.byKey(const Key('gallery_scrubber_track')));
+    await tester.pump();
+    final double beforeHandleDrag = position.pixels;
+    final TestGesture gesture = await tester.startGesture(
+      tester.getCenter(find.byKey(const Key('gallery_scrubber_handle'))),
+    );
+    await gesture.moveBy(const Offset(0, 30));
+    await tester.pump();
+    await gesture.moveBy(const Offset(0, 100));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(position.pixels, greaterThan(beforeHandleDrag));
+  });
+
+  testWidgets('화살표 버튼은 한 화면씩 이동한다', (WidgetTester tester) async {
+    final Directory many = Directory('${root.path}${_sep}many4')..createSync();
+    for (int i = 0; i < 60; i++) {
+      File('${many.path}${_sep}f${i.toString().padLeft(3, '0')}.png')
+          .writeAsBytesSync(_png);
+    }
+    await _boot(tester, _screen(startPath: many.path));
+    final ScrollPosition position = tester
+        .state<ScrollableState>(find.descendant(
+          of: find.byType(EntryView),
+          matching: find.byType(Scrollable),
+        ).first)
+        .position;
+    await tester.tap(find.byKey(const Key('gallery_scrubber_track')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('scrubber_step_forward')));
+    await tester.pump();
+    expect(position.pixels, greaterThan(0));
+  });
+
+  testWidgets('가로 스크롤에서도 레일은 목록을 스크롤한다',
+      (WidgetTester tester) async {
+    final Directory many = Directory('${root.path}${_sep}many_horizontal')
+      ..createSync();
+    for (int i = 0; i < 60; i++) {
+      File('${many.path}${_sep}f${i.toString().padLeft(3, '0')}.png')
+          .writeAsBytesSync(_png);
+    }
+    SettingsStore.instance.setGalleryAxis(GalleryAxis.horizontal);
+    SettingsStore.instance.setScrubberHandleSeconds(0);
+    await _boot(tester, _screen(startPath: many.path));
+    final ScrollPosition position = tester
+        .state<ScrollableState>(find.descendant(
+          of: find.byType(EntryView),
+          matching: find.byType(Scrollable),
+        ).first)
+        .position;
+    expect(position.axisDirection, AxisDirection.right);
+    await tester.drag(
+      find.byKey(const Key('gallery_scrubber_track')),
+      const Offset(-140, 0),
+    );
+    await tester.pump();
+    expect(position.pixels, greaterThan(0));
   });
 
   testWidgets('highlightPath가 화면 밖 멀리 있으면 스크롤해 보여준다',

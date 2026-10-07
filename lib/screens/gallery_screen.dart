@@ -1658,7 +1658,7 @@ class _TimelineState extends State<_Timeline> {
             scrubberHost(
               axis: Axis.vertical,
               context: context,
-              chromeVisible: widget.chrome.visible,
+
               child: AnimatedBuilder(
                 animation: widget.controller,
                 builder: (BuildContext context, _) {
@@ -1669,7 +1669,11 @@ class _TimelineState extends State<_Timeline> {
                   return GalleryScrubber(
                     axis: Axis.vertical,
                     position: _scrollFraction,
-                    minSpan: max > 0 ? (1 / max).clamp(0.000001, 1.0) : 1.0,
+                    minSpan: widget.controller.hasClients && max > 0
+                        ? (widget.controller.position.viewportDimension /
+                                (widget.controller.position.viewportDimension + max))
+                            .clamp(0.000001, 1.0)
+                        : 1.0,
                     unitLabels: _unitLabels,
                     unitForSpan: _unitForScrollSpan,
                     spanForUnit: _scrollSpanForUnit,
@@ -1681,6 +1685,13 @@ class _TimelineState extends State<_Timeline> {
                     ticksFor: _scrubberTicks,
                     onJump: _jumpToScrollFraction,
                     onStep: (int direction) => _stepMonth(-direction),
+                    onRailScrollDelta: (double delta) {
+                      if (!widget.controller.hasClients) return;
+                      final double end = safeMaxScrollExtent(widget.controller);
+                      widget.controller.jumpTo(
+                        (widget.controller.offset + delta).clamp(0.0, end),
+                      );
+                    },
                   );
                 },
               ),
@@ -1967,7 +1978,7 @@ class _NameTimelineState extends State<_NameTimeline> {
             scrubberHost(
               axis: Axis.vertical,
               context: context,
-              chromeVisible: widget.chrome.visible,
+
               child: AnimatedBuilder(
                 animation: widget.controller,
                 builder: (BuildContext context, _) {
@@ -1978,7 +1989,11 @@ class _NameTimelineState extends State<_NameTimeline> {
                   return GalleryScrubber(
                     axis: Axis.vertical,
                     position: _scrollFraction,
-                    minSpan: max > 0 ? (1 / max).clamp(0.000001, 1.0) : 1.0,
+                    minSpan: widget.controller.hasClients && max > 0
+                        ? (widget.controller.position.viewportDimension /
+                                (widget.controller.position.viewportDimension + max))
+                            .clamp(0.000001, 1.0)
+                        : 1.0,
                     unitLabels: const <String>['초성', '첫글자', '이름'],
                     unitForSpan: _unitForScrollSpan,
                     spanForUnit: _scrollSpanForUnit,
@@ -1991,6 +2006,13 @@ class _NameTimelineState extends State<_NameTimeline> {
                     onStep: (int direction) => _jumpToIndex(
                       (index + direction * _columns).clamp(0, _count - 1),
                     ),
+                    onRailScrollDelta: (double delta) {
+                      if (!widget.controller.hasClients) return;
+                      final double end = safeMaxScrollExtent(widget.controller);
+                      widget.controller.jumpTo(
+                        (widget.controller.offset + delta).clamp(0.0, end),
+                      );
+                    },
                   );
                 },
               ),
@@ -2394,7 +2416,9 @@ class _GalleryFlow extends StatelessWidget {
         final double totalMain = geometry.contentExtent;
         final double viewportMain = geometry.viewportExtent;
         final double maxScroll = geometry.maxScrollExtent;
-        final double minSpan = maxScroll >= 1 ? 1 / maxScroll : 1.0;
+        final double minSpan = maxScroll >= 1
+            ? (viewportMain / (viewportMain + maxScroll)).clamp(0.000001, 1.0)
+            : 1.0;
         final List<AssetEntity> allAssets =
             groups.expand((_FlowGroup g) => g.assets).toList();
         _focusOnAsset(geometry, viewportMain);
@@ -2518,6 +2542,12 @@ class _GalleryFlow extends StatelessWidget {
                   (controller.offset + direction * step).clamp(0.0, maxScroll),
                 );
               },
+              onRailScrollDelta: (double delta) {
+                if (!controller.hasClients) return;
+                controller.jumpTo(
+                  (controller.offset + delta).clamp(0.0, maxScroll),
+                );
+              },
             );
           },
         );
@@ -2636,7 +2666,7 @@ class _GalleryFlow extends StatelessWidget {
             scrubberHost(
                 axis: scrollAxis,
                 context: context,
-                chromeVisible: chrome.visible,
+
                 child: scrubber),
           ],
         );

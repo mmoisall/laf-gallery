@@ -156,7 +156,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   // --- 스크러버 -----------------------------------------------------------
 
   double get _scrollMax {
-    if (!_scroll.hasClients) return 0;
+    if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) return 0;
     final double m = _scroll.position.maxScrollExtent;
     return (m.isFinite && m > 0) ? m : 0;
   }
@@ -165,6 +165,20 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final double max = _scrollMax;
     if (max <= 0) return 0;
     return (_scroll.offset / max).clamp(0.0, 1.0);
+  }
+  double get _scrollViewSpan {
+    if (!_scroll.hasClients) return 1;
+    final ScrollPosition p = _scroll.position;
+    if (!p.hasContentDimensions || p.maxScrollExtent <= 0) return 1;
+    return (p.viewportDimension / (p.viewportDimension + p.maxScrollExtent))
+        .clamp(0.000001, 1.0);
+  }
+
+  void _scrollByRailDelta(double delta) {
+    if (!_scroll.hasClients) return;
+    final ScrollPosition p = _scroll.position;
+    if (!p.hasContentDimensions) return;
+    _scroll.jumpTo((p.pixels + delta).clamp(0.0, p.maxScrollExtent));
   }
 
   /// 스크러버 단위(현재 정렬 기준에 맞춘다).
@@ -247,7 +261,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   }
 
   void _stepScreen(int direction) {
-    if (!_scroll.hasClients) return;
+    if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) return;
     final double max = _scrollMax;
     if (max <= 0) return;
     final double step = _scroll.position.viewportDimension * 0.9;
@@ -263,6 +277,20 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   /// 스크롤할 내용이 있는가(스크러버 표시 여부).
   bool _canScrub = false;
+  bool _scrubberSyncQueued = false;
+
+  void _queueScrubberSync() {
+    if (_scrubberSyncQueued) return;
+    _scrubberSyncQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      _scrubberSyncQueued = false;
+      if (!mounted) return;
+      final bool can = _scroll.hasClients &&
+          _scroll.position.hasContentDimensions &&
+          _scroll.position.maxScrollExtent > 1;
+      if (can != _canScrub) setState(() => _canScrub = can);
+    });
+  }
 
   final Map<String, Future<String?>> _localPaths = <String, Future<String?>>{};
   final Map<String, Future<String?>> _covers = <String, Future<String?>>{};
@@ -275,6 +303,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_queueScrubberSync);
     _restoreSource();
   }
 
@@ -315,6 +344,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     if (_tabStack?.rootBack == _interceptBack) {
       _tabStack!.rootBack = null;
     }
+    _scroll.removeListener(_queueScrubberSync);
     final LocalFsSource? src = _source;
     if (src is NetFsSource) src.dispose();
     _holdTimer?.cancel();
@@ -441,6 +471,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         ];
         _loading = false;
       });
+      _queueScrubberSync();
       // 자세히 보기에서 생성 시각을 보여주기 위해 미리 받아 둔다(실패는 무시).
       _loadCreatedTimes();
       // 스태거드 배치용 사진 비율도 백그라운드로 채운다.
@@ -1199,13 +1230,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
               // 스크롤할 것이 없으면 바를 다시 보여준다(숨으면 되돌릴 수 없으므로).
               // 레이아웃 도중 상태를 바꾸면 바가 겹쳐 보이므로 프레임 뒤로 미룬다.
               onNotification: (ScrollMetricsNotification n) {
-                final bool can = n.metrics.maxScrollExtent > 0;
-                if (can != _canScrub) {
-                  // 레이아웃 도중 상태를 바꾸면 겹쳐 보이므로 프레임 뒤로 미룬다.
-                  WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-                    if (mounted) setState(() => _canScrub = can);
-                  });
-                }
+                _queueScrubberSync();
                 if (n.metrics.maxScrollExtent <= 0) {
                   WidgetsBinding.instance.addPostFrameCallback((Duration _) {
                     if (mounted) widget.chrome.show();
@@ -1295,23 +1320,15 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                     SettingsStore.instance.galleryAxis ==
                                         GalleryAxis.horizontal;
                                 return scrubberHost(
-                                  axis: horizontal
-                                      ? Axis.horizontal
-                                      : Axis.vertical,
+                                  axis: horizontal ? Axis.horizontal : Axis.vertical,
                                   context: context,
-                                  chromeVisible: widget.chrome.visible,
                                   child: AnimatedBuilder(
                                     animation: _scroll,
                                     builder: (BuildContext context, Widget? _) =>
                                         GalleryScrubber(
-                                      axis: horizontal
-                                          ? Axis.horizontal
-                                          : Axis.vertical,
+                                      axis: horizontal ? Axis.horizontal : Axis.vertical,
                                       position: _scrollFraction,
-                                      minSpan: _scrollMax > 0
-                                          ? (1 / _scrollMax)
-                                              .clamp(0.000001, 1.0)
-                                          : 1.0,
+                                      minSpan: _scrollViewSpan,
                                       unitLabels: _scrubUnits,
                                       unitForSpan: _unitForSpan,
                                       spanForUnit: _spanForUnit,
@@ -1319,6 +1336,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                       ticksFor: _scrubTicks,
                                       onJump: _jumpToFraction,
                                       onStep: _stepScreen,
+                                      onRailScrollDelta: _scrollByRailDelta,
                                     ),
                                   ),
                                 );

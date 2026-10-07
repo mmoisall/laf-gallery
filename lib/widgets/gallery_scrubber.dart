@@ -3,10 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../data/settings_store.dart';
-import 'hold_drag_handle.dart';
 
-/// 스크러버 손잡이를 잡으려면 이만큼 눌러야 한다(스치는 터치로 점프 방지).
-const Duration kScrubberHold = Duration(milliseconds: 300);
 
 /// 스크러버 영역(손잡이·라벨)의 부드러운 그림자.
 const List<BoxShadow> kScrubberShadow = <BoxShadow>[
@@ -34,37 +31,33 @@ const List<BoxShadow> kScrubberChipShadow = <BoxShadow>[
   ),
 ];
 
-/// 스크러버 레일 위치(세로 스크롤=오른쪽, 가로 스크롤=아래).
-///
-/// 상·하단 영역이 스크롤로 접혀도 화면에서의 위치와 길이가 변하지 않도록
-/// 앱바·탭바·하단바가 보이는 상태의 좌표를 기준으로 고정한다.
+/// 화면 가장자리의 고정 스크러버 레일(세로=오른쪽, 가로=아래).
+/// 크롬이 나타나거나 사라져도 크기와 절대 좌표는 바뀌지 않는다.
 Widget scrubberHost({
   required Axis axis,
   required BuildContext context,
-  required bool chromeVisible,
   required Widget child,
 }) {
-  if (axis != Axis.vertical) {
-    return Positioned(
-      left: 0,
-      right: 0,
-      height: 200,
-      bottom: 0,
-      child: child,
-    );
-  }
   final MediaQueryData mq = MediaQuery.of(context);
   const double reservedBottom = 80;
   final double reservedTop =
       mq.padding.top + kToolbarHeight + kTextTabBarHeight;
+  if (axis == Axis.horizontal) {
+    return Positioned(
+      left: 0,
+      right: 0,
+      height: 200,
+      bottom: reservedBottom,
+      child: child,
+    );
+  }
   final double extent = (mq.size.height - reservedTop - reservedBottom)
       .clamp(120.0, mq.size.height)
       .toDouble();
   return Positioned(
-    // 크롬이 접히면 body가 위로 올라가므로 그만큼 내려 화면 위치를 유지한다.
-    top: chromeVisible ? 0 : reservedTop,
+    top: reservedTop,
     right: 0,
-    width: 200,
+    width: 56,
     height: extent,
     child: child,
   );
@@ -84,7 +77,10 @@ typedef ScrubberSpanForUnit = double Function(int unit, double center);
 
 /// [from]~[to] 구간에 그릴 눈금 목록을 만든다.
 typedef ScrubberTicksBuilder = List<ScrubberMark> Function(
-    int unit, double from, double to);
+  int unit,
+  double from,
+  double to,
+);
 
 /// 스크러버 레일에 찍는 눈금 하나(위치 + 이름).
 class ScrubberMark {
@@ -94,12 +90,10 @@ class ScrubberMark {
   const ScrubberMark(this.fraction, this.label);
 }
 
-/// 스크롤 위치를 손잡이로 훑어 빠르게 이동하는 공용 스크러버.
+/// 스크롤 위치를 핸들 드래그로 훑는 공용 스크러버.
 ///
-/// 사진 갤러리(기기 사진)와 탐색기 갤러리모드가 같은 위젯을 쓴다.
-/// 핸들을 [kScrubberHold]만큼 눌러 잡은 뒤에만 드래그가 시작되고, 드래그 중에는
-/// [onJump]로 대상 위치를 알려 준다(부모가 그 비율로 스크롤을 옮긴다).
-/// 손잡이 표시 시간은 `SettingsStore.scrubberHandleSeconds`를 따른다.
+/// 레일은 드래그를 목록 스크롤로 흘려보내고 탭은 핸들만 표시한다. 희미한 핸들은
+/// 항상 남겨 조작 시작점을 제공하며, 설정 시간 동안 눈금과 버튼을 강조한다.
 class GalleryScrubber extends StatefulWidget {
   final Axis axis;
 
@@ -120,10 +114,12 @@ class GalleryScrubber extends StatefulWidget {
   /// 드래그로 고른 새 위치(0~1).
   final ValueChanged<double> onJump;
 
-  /// 손잡이 위·아래 화살표를 눌렀을 때(-1=위/왼쪽, 1=아래/오른쪽).
+  /// 화살표를 누르면 한 화면씩 이동한다(-1=위/왼쪽, 1=아래/오른쪽).
   final ValueChanged<int> onStep;
 
-  /// 드래그를 잡은 순간/놓은 순간(미리보기 카드 표시 등에 쓴다).
+  /// 레일 위 스와이프가 목록을 상대 이동시킬 양(px).
+  final ValueChanged<double>? onRailScrollDelta;
+
   final VoidCallback? onDragStart;
   final VoidCallback? onDragEnd;
 
@@ -139,6 +135,7 @@ class GalleryScrubber extends StatefulWidget {
     required this.ticksFor,
     required this.onJump,
     required this.onStep,
+    this.onRailScrollDelta,
     this.onDragStart,
     this.onDragEnd,
   });
@@ -150,6 +147,7 @@ class GalleryScrubber extends StatefulWidget {
 class _GalleryScrubberState extends State<GalleryScrubber> {
   final GlobalKey _stackKey = GlobalKey();
   bool _dragging = false;
+
   /// 드래그 이동량 스케일(단위 순환으로 바뀜). 화면에 보이는 창과는 별개다.
   double _dragSpan = 1;
   double _anchorValue = 0;
@@ -189,16 +187,17 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
     super.dispose();
   }
 
-  /// 스크롤/드래그 후 설정된 초 동안만 핸들을 보여준다(0초면 즉시 숨김).
-  void _showRailSoon() {
+  /// 스크롤/레일 탭 후 설정 시간 동안 핸들과 조작 버튼을 강조한다.
+  void _showRailSoon({bool force = false}) {
     _hideRailTimer?.cancel();
     final int seconds = SettingsStore.instance.scrubberHandleSeconds;
-    if (seconds <= 0) {
+    if (seconds <= 0 && !force) {
       if (_railVisible && mounted) setState(() => _railVisible = false);
       return;
     }
     if (!_railVisible && mounted) setState(() => _railVisible = true);
-    _hideRailTimer = Timer(Duration(seconds: seconds), () {
+    final int durationMs = force && seconds <= 0 ? 1500 : seconds * 1000;
+    _hideRailTimer = Timer(Duration(milliseconds: durationMs), () {
       if (mounted) setState(() => _railVisible = false);
     });
   }
@@ -213,25 +212,25 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
     final Offset local = _toLocal(global);
     final double length =
         (widget.axis == Axis.vertical ? size.height : size.width) - 12;
-    final double coordinate =
-        widget.axis == Axis.vertical ? local.dy : local.dx;
-    return ((coordinate - 6) / length.clamp(1.0, double.infinity))
-        .clamp(0.0, 1.0);
+    final double coordinate = widget.axis == Axis.vertical
+        ? local.dy
+        : local.dx;
+    return ((coordinate - 6) / length.clamp(1.0, double.infinity)).clamp(
+      0.0,
+      1.0,
+    );
   }
 
-  /// 핸들을 잡았을 때만 호출된다(레일 터치로는 이동하지 않는다).
+  /// 핸들 드래그의 기준 위치를 잡는다(아직 레일/목록은 움직이지 않는다).
   void _startPanAt(Offset global, Size size) {
     final Offset local = _toLocal(global);
-    final double fraction = _fractionAt(global, size);
+    _anchorFraction = _fractionAt(global, size);
     _anchorValue = widget.position;
-    _anchorFraction = fraction;
-    setState(() {
-      _dragging = true;
-      _railVisible = true;
-      _unitOverride = -1;
-      _target = _anchorValue;
-      _dragY = widget.axis == Axis.vertical ? local.dy : local.dx;
-    });
+    _dragY = widget.axis == Axis.vertical ? local.dy : local.dx;
+    _target = _anchorValue;
+    _dragging = true;
+    _railVisible = true;
+    _unitOverride = -1;
     _hideRailTimer?.cancel();
     widget.onDragStart?.call();
   }
@@ -285,15 +284,46 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
     _showRailSoon();
   }
 
+  Widget _dragHandle({required Size size, required Widget child}) =>
+      GestureDetector(
+        key: const Key('gallery_scrubber_handle'),
+        behavior: HitTestBehavior.opaque,
+        onPanStart: (DragStartDetails d) => _startPanAt(d.globalPosition, size),
+        onPanUpdate: (DragUpdateDetails d) =>
+            _updatePanAt(d.globalPosition, size),
+        onPanEnd: (DragEndDetails _) => _endPan(),
+        onPanCancel: _endPan,
+        child: child,
+      );
+
+  Widget _railGesture({required Widget child}) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    key: const Key('gallery_scrubber_track'),
+    onTap: () => _showRailSoon(force: true),
+    onVerticalDragUpdate:
+        widget.axis == Axis.vertical && widget.onRailScrollDelta != null
+        ? (DragUpdateDetails d) => widget.onRailScrollDelta!.call(-d.delta.dy)
+        : null,
+    onHorizontalDragUpdate:
+        widget.axis == Axis.horizontal && widget.onRailScrollDelta != null
+        ? (DragUpdateDetails d) => widget.onRailScrollDelta!.call(-d.delta.dx)
+        : null,
+    child: child,
+  );
+
   Widget _buildHorizontal(BuildContext context) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         const double trackStart = 6;
         _screenWidth = MediaQuery.sizeOf(context).width;
-        final double trackLength =
-            (constraints.maxWidth - 12).clamp(1.0, double.infinity);
-        final double position =
-            (_dragging ? _target : widget.position).clamp(0.0, 1.0);
+        final double trackLength = (constraints.maxWidth - 12).clamp(
+          1.0,
+          double.infinity,
+        );
+        final double position = (_dragging ? _target : widget.position).clamp(
+          0.0,
+          1.0,
+        );
         final double handleX = _dragging
             ? _dragY
             : trackStart + widget.position.clamp(0.0, 1.0) * trackLength;
@@ -302,8 +332,9 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
         final double to = (center + _viewSpan / 2).clamp(0.0, 1.0);
         final int unit = _unitAt(center);
         final List<ScrubberMark> marks = widget.ticksFor(unit, from, to);
-        final double handleLength =
-            (constraints.maxHeight * 0.72).clamp(120.0, 180.0).toDouble();
+        final double handleLength = (constraints.maxHeight * 0.72)
+            .clamp(120.0, 180.0)
+            .toDouble();
         final Size size = constraints.biggest;
 
         return Stack(
@@ -323,13 +354,9 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
                       end: Alignment.bottomCenter,
                       colors: <Color>[
                         Colors.transparent,
-                        Theme.of(context)
-                            .colorScheme
-                            .surface
+                        Theme.of(context).colorScheme.surface
                             .withValues(alpha: 0.10),
-                        Theme.of(context)
-                            .colorScheme
-                            .surface
+                        Theme.of(context).colorScheme.surface
                             .withValues(alpha: 0.34),
                       ],
                       stops: const <double>[0.0, 0.55, 1.0],
@@ -340,99 +367,95 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
             ),
             Positioned.fill(
               child: IgnorePointer(
-                child: Stack(children: <Widget>[
-                  if (_dragging) ...<Widget>[
-                    Positioned(
-                      left: trackStart,
-                      right: trackStart,
-                      bottom: 5,
-                      height: 4,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white24,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: trackStart + from * trackLength,
-                      bottom: 5,
-                      width: ((to - from).clamp(0.02, 1.0)) * trackLength,
-                      height: 4,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.primary,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      left: trackStart + position * trackLength - 4,
-                      bottom: 3,
-                      child: Container(
-                        width: 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          shape: BoxShape.circle,
-                          border: Border.all(
-                            color: Theme.of(context).colorScheme.primary,
-                            width: 2,
+                child: Stack(
+                  children: <Widget>[
+                    if (_dragging) ...<Widget>[
+                      Positioned(
+                        left: trackStart,
+                        right: trackStart,
+                        bottom: 5,
+                        height: 4,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white24,
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
                       ),
-                    ),
+                      Positioned(
+                        left: trackStart + from * trackLength,
+                        bottom: 5,
+                        width: ((to - from).clamp(0.02, 1.0)) * trackLength,
+                        height: 4,
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Theme.of(context).colorScheme.primary,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        left: trackStart + position * trackLength - 4,
+                        bottom: 3,
+                        child: Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: Theme.of(context).colorScheme.primary,
+                              width: 2,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
-                ]),
+                ),
               ),
             ),
             if (_dragging)
               Positioned.fill(
                 child: IgnorePointer(
-                  child: Stack(children: <Widget>[
-                    for (int i = 0; i < marks.length && i < 72; i++)
-                      Positioned(
-                        left: trackStart +
-                            (0.5 + (marks[i].fraction - center) / _viewSpan) *
-                                trackLength,
-                        bottom: 8,
-                        child: Container(
-                          width: 1.5,
-                          height: i % 4 == 0 ? 22 : 12,
-                          color: Colors.white60,
+                  child: Stack(
+                    children: <Widget>[
+                      for (int i = 0; i < marks.length && i < 72; i++)
+                        Positioned(
+                          left:
+                              trackStart +
+                              (0.5 + (marks[i].fraction - center) / _viewSpan) *
+                                  trackLength,
+                          bottom: 8,
+                          child: Container(
+                            width: 1.5,
+                            height: i % 4 == 0 ? 22 : 12,
+                            color: Colors.white60,
+                          ),
                         ),
-                      ),
-                  ]),
+                    ],
+                  ),
                 ),
               ),
             Positioned(
               left: trackStart,
               right: trackStart,
-              bottom: 8,
-              height: 40,
-              child: GestureDetector(
-                // 레일 터치는 스크롤을 막지 않으면서 핸들만 보여준다.
-                behavior: HitTestBehavior.translucent,
-                onTapDown: (TapDownDetails _) => _showRailSoon(),
-                child: const SizedBox.expand(),
-              ),
+              bottom: 0,
+              height: 48,
+              child: _railGesture(child: const SizedBox.expand()),
             ),
-            if (_dragging || _railVisible)
-              Positioned(
-                left: (handleX - 28).clamp(0.0, constraints.maxWidth - 56),
-                bottom: 8,
-                child: HoldDragHandle(
-                  holdDelay: kScrubberHold,
-                  onDoubleTap: _cycleUnit,
-                  onStart: (Offset p) => _startPanAt(p, size),
-                  onUpdate: (Offset p) => _updatePanAt(p, size),
-                  onEnd: _endPan,
-                  child: SizedBox(
-                    width: 56,
-                    height: handleLength,
-                    child: Stack(
-                      alignment: Alignment.bottomCenter,
-                      children: <Widget>[
+            Positioned(
+              left: (handleX - 28).clamp(0.0, constraints.maxWidth - 56),
+              bottom: 8,
+              child: _dragHandle(
+                size: size,
+                child: SizedBox(
+                  width: 56,
+                  height: handleLength,
+                  child: Stack(
+                    alignment: Alignment.bottomCenter,
+                    children: <Widget>[
+                      if (_railVisible || _dragging)
                         Container(
                           width: 54,
                           height: 34,
@@ -446,28 +469,46 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
                             children: <Widget>[
                               Expanded(
                                 child: GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
+                                  key: const Key('scrubber_step_backward'),
+                                  behavior: HitTestBehavior.opaque,
                                   onTap: () => widget.onStep(-1),
-                                  child: const Icon(Icons.keyboard_arrow_left,
-                                      size: 17, color: Colors.white70),
+                                  child: const Icon(
+                                    Icons.keyboard_arrow_left,
+                                    size: 17,
+                                    color: Colors.white70,
+                                  ),
                                 ),
                               ),
                               Expanded(
                                 child: GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
+                                  key: const Key('scrubber_step_forward'),
+                                  behavior: HitTestBehavior.opaque,
                                   onTap: () => widget.onStep(1),
-                                  child: const Icon(Icons.keyboard_arrow_right,
-                                      size: 17, color: Colors.white70),
+                                  child: const Icon(
+                                    Icons.keyboard_arrow_right,
+                                    size: 17,
+                                    color: Colors.white70,
+                                  ),
                                 ),
                               ),
                             ],
                           ),
+                        )
+                      else
+                        Container(
+                          width: 32,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: Colors.white70,
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: kScrubberShadow,
+                          ),
                         ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
               ),
+            ),
             if (_dragging)
               Positioned(
                 left: (_dragY - 60).clamp(4.0, constraints.maxWidth - 124),
@@ -476,7 +517,9 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
                   child: Container(
                     constraints: const BoxConstraints(maxWidth: 120),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 4),
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.62),
                       borderRadius: BorderRadius.circular(10),
@@ -495,23 +538,26 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
                   ),
                 ),
               ),
-            if (_dragging)
+            if (_dragging || _railVisible)
               Positioned(
                 left: 12,
                 bottom: 8,
-                child: IgnorePointer(
-                  child: Center(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: Colors.black54,
-                        borderRadius: BorderRadius.circular(10),
-                        boxShadow: kScrubberChipShadow,
-                      ),
-                      child: Text('단위 · ${widget.unitLabels[unit]}',
-                          style: const TextStyle(
-                              color: Colors.white, fontSize: 11)),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _cycleUnit,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black54,
+                      borderRadius: BorderRadius.circular(10),
+                      boxShadow: kScrubberChipShadow,
+                    ),
+                    child: Text(
+                      '단위 · ${widget.unitLabels[unit]}',
+                      style: const TextStyle(color: Colors.white, fontSize: 11),
                     ),
                   ),
                 ),
@@ -529,10 +575,14 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
       builder: (BuildContext context, BoxConstraints constraints) {
         const double trackTop = 6;
         _screenWidth = MediaQuery.sizeOf(context).width;
-        final double trackHeight =
-            (constraints.maxHeight - 12).clamp(1.0, double.infinity);
-        final double position =
-            (_dragging ? _target : widget.position).clamp(0.0, 1.0);
+        final double trackHeight = (constraints.maxHeight - 12).clamp(
+          1.0,
+          double.infinity,
+        );
+        final double position = (_dragging ? _target : widget.position).clamp(
+          0.0,
+          1.0,
+        );
         final double handleY = _dragging
             ? _dragY
             : trackTop + widget.position.clamp(0.0, 1.0) * trackHeight;
@@ -540,10 +590,8 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
         final double from = (center - _viewSpan / 2).clamp(0.0, 1.0);
         final double to = (center + _viewSpan / 2).clamp(0.0, 1.0);
         final int unit = _unitAt(center);
-        final List<ScrubberMark> dynamicTicks =
-            widget.ticksFor(unit, from, to);
-        final double handleWidth =
-            (MediaQuery.sizeOf(context).width * 0.34).clamp(140.0, 190.0);
+        final List<ScrubberMark> dynamicTicks = widget.ticksFor(unit, from, to);
+        const double handleWidth = 56;
 
         return Stack(
           key: _stackKey,
@@ -562,13 +610,9 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
                       end: Alignment.centerRight,
                       colors: <Color>[
                         Colors.transparent,
-                        Theme.of(context)
-                            .colorScheme
-                            .surface
+                        Theme.of(context).colorScheme.surface
                             .withValues(alpha: 0.10),
-                        Theme.of(context)
-                            .colorScheme
-                            .surface
+                        Theme.of(context).colorScheme.surface
                             .withValues(alpha: 0.34),
                       ],
                       stops: const <double>[0.0, 0.55, 1.0],
@@ -635,7 +679,8 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
                       for (int i = 0; i < dynamicTicks.length && i < 72; i++)
                         Positioned(
                           right: 8,
-                          top: trackTop +
+                          top:
+                              trackTop +
                               (0.5 +
                                       (dynamicTicks[i].fraction - center) /
                                           _viewSpan) *
@@ -651,34 +696,24 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
                 ),
               ),
             Positioned(
-              right: 10,
+              right: 0,
               top: trackTop,
               bottom: trackTop,
-              width: 40,
-              child: GestureDetector(
-                // 레일 터치는 스크롤을 막지 않으면서 핸들만 보여준다.
-                behavior: HitTestBehavior.translucent,
-                onTapDown: (TapDownDetails _) => _showRailSoon(),
-                child: const SizedBox.expand(),
-              ),
+              width: 48,
+              child: _railGesture(child: const SizedBox.expand()),
             ),
-            if (_dragging || _railVisible)
-              Positioned(
-                right: 8,
-                top: (handleY - 28).clamp(0.0, constraints.maxHeight - 56),
-                child: HoldDragHandle(
-                  holdDelay: kScrubberHold,
-                  onDoubleTap: _cycleUnit,
-                  onStart: (Offset p) => _startPanAt(p, constraints.biggest),
-                  onUpdate: (Offset p) =>
-                      _updatePanAt(p, constraints.biggest),
-                  onEnd: _endPan,
-                  child: SizedBox(
-                    width: handleWidth,
-                    height: 56,
-                    child: Stack(
-                      alignment: Alignment.centerRight,
-                      children: <Widget>[
+            Positioned(
+              right: 8,
+              top: (handleY - 28).clamp(0.0, constraints.maxHeight - 56),
+              child: _dragHandle(
+                size: constraints.biggest,
+                child: SizedBox(
+                  width: handleWidth,
+                  height: 56,
+                  child: Stack(
+                    alignment: Alignment.centerRight,
+                    children: <Widget>[
+                      if (_railVisible || _dragging)
                         Container(
                           width: 34,
                           height: 54,
@@ -692,32 +727,50 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
                             children: <Widget>[
                               Expanded(
                                 child: GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
+                                  key: const Key('scrubber_step_backward'),
+                                  behavior: HitTestBehavior.opaque,
                                   onTap: () => widget.onStep(-1),
                                   child: const Center(
-                                    child: Icon(Icons.keyboard_arrow_up,
-                                        size: 17, color: Colors.white70),
+                                    child: Icon(
+                                      Icons.keyboard_arrow_up,
+                                      size: 17,
+                                      color: Colors.white70,
+                                    ),
                                   ),
                                 ),
                               ),
                               Expanded(
                                 child: GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
+                                  key: const Key('scrubber_step_forward'),
+                                  behavior: HitTestBehavior.opaque,
                                   onTap: () => widget.onStep(1),
                                   child: const Center(
-                                    child: Icon(Icons.keyboard_arrow_down,
-                                        size: 17, color: Colors.white70),
+                                    child: Icon(
+                                      Icons.keyboard_arrow_down,
+                                      size: 17,
+                                      color: Colors.white70,
+                                    ),
                                   ),
                                 ),
                               ),
                             ],
                           ),
+                        )
+                      else
+                        Container(
+                          width: 8,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: Colors.white70,
+                            borderRadius: BorderRadius.circular(8),
+                            boxShadow: kScrubberShadow,
+                          ),
                         ),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
               ),
+            ),
             if (_dragging)
               Positioned(
                 right: 16,
@@ -726,7 +779,9 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
                   child: Container(
                     constraints: const BoxConstraints(maxWidth: 120),
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 4),
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.62),
                       borderRadius: BorderRadius.circular(10),
@@ -745,14 +800,18 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
                   ),
                 ),
               ),
-            if (_dragging)
+            if (_dragging || _railVisible)
               Positioned(
                 right: 50,
                 bottom: 12,
-                child: IgnorePointer(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _cycleUnit,
                   child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.black54,
                       borderRadius: BorderRadius.circular(10),
