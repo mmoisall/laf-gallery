@@ -101,6 +101,18 @@ class HistoryScreen extends StatelessWidget {
         );
       case HistoryKind.image:
       case HistoryKind.video:
+        // 사진·동영상도 폴더 미리보기로(그 항목을 가운데에).
+        final String parent = parentOf(e.id);
+        if (parent.isEmpty) {
+          openLocalFile(context, e.id);
+          return;
+        }
+        showFolderPreview(
+          context,
+          path: parent,
+          name: e.location.isEmpty ? parent : e.location,
+          focusPath: e.id,
+        );
       case HistoryKind.text:
       case HistoryKind.other:
         openLocalFile(context, e.id);

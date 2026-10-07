@@ -30,8 +30,21 @@ Future<void> showFolderPreview(
   if (stack != null) {
     stack.push(screen);
   } else {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (BuildContext _) => screen),
+    // opaque:false라야 뒤 화면이 남아 BackdropFilter가 그 화면을 흐리게 만든다.
+    Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        opaque: false,
+        barrierColor: Colors.transparent,
+        barrierDismissible: false,
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 140),
+        pageBuilder: (BuildContext context, Animation<double> a,
+                Animation<double> b) =>
+            screen,
+        transitionsBuilder: (BuildContext context, Animation<double> a,
+                Animation<double> b, Widget child) =>
+            FadeTransition(opacity: a, child: child),
+      ),
     );
   }
   return Future<void>.value();
@@ -61,8 +74,6 @@ class FolderPreviewScreen extends StatefulWidget {
 }
 
 class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
-  static const int _maxSide = 4;
-
   bool _loading = true;
   List<ReadingItem> _items = <ReadingItem>[];
   int _index = 0;
@@ -93,14 +104,15 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
           (ReadingItem it) => it.path == focus || it.id == focus);
       if (at >= 0) index = at;
     }
-    final int side = SettingsStore.instance.bookPreviewCount.clamp(1, _maxSide);
     setState(() {
       _items = items;
       _index = index;
       _loading = false;
+      final int side = SettingsStore.instance.bookPreviewCount.clamp(1, 8);
       _controller = PageController(
         initialPage: index,
-        viewportFraction: (1 / (2 * side + 1)).clamp(0.16, 0.5),
+        // 가운데가 크게 보이되, 설정한 장수만큼 양옆이 보이도록 배율을 정한다.
+        viewportFraction: (1 / (2 * side + 1) + 0.2).clamp(0.34, 0.6),
       );
     });
   }
@@ -334,9 +346,10 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
           page = controller.page ?? page;
         }
         final double distance = (i - page).abs();
-        final double shrink = math.min(distance, _maxSide.toDouble());
-        final double scale = 1 - shrink * 0.16;
-        final double opacity = (1 - shrink * 0.28).clamp(0.15, 1.0);
+        final double shrink = math.min(distance, 4);
+        // 가운데는 그대로, 멀수록 작아지고 옅어진다.
+        final double scale = 1 - shrink * 0.2;
+        final double opacity = (1 - shrink * 0.3).clamp(0.12, 1.0);
         return Opacity(
           opacity: opacity,
           child: Transform.scale(scale: scale, child: child),

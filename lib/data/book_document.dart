@@ -101,7 +101,9 @@ class PdfBookDocument extends BookDocument {
       document = await PdfDocument.openFile(
         path,
         passwordProvider: password == null ? null : () async => password,
-        useProgressiveLoading: true,
+        // 점진 로딩을 쓰면 아직 로드되지 않은 페이지를 '빈 페이지'로 렌더해서
+        // 첫 장 말고는 검은/빈 화면이 나온다 -> 처음부터 전부 로드한다.
+        useProgressiveLoading: false,
       );
     } on PdfPasswordException catch (e) {
       // 화면이 '비밀번호 입력'을 띄울 수 있게 공통 예외로 바꿔 던진다.

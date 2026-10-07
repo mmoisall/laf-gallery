@@ -96,6 +96,12 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
   final Queue<int> _queue = Queue<int>();
   int _active = 0;
 
+  /// 페이지 스트립(가운데 크게, 양옆은 작아지고 옅어짐).
+  PageController? _pager;
+
+  /// 스트립 가운데에 놓인 페이지(0부터).
+  int _index = 0;
+
   /// 현재 연 문서(테스트/연결용). dispose 후에는 null.
   @visibleForTesting
   BookDocument? get document => _doc;
@@ -111,6 +117,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
     final BookDocument? doc = _doc;
     _doc = null;
     if (doc != null) unawaited(doc.dispose());
+    _pager?.dispose();
     super.dispose();
   }
 
@@ -156,6 +163,16 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
       _doc = doc;
       _pageCount = doc.pageCount;
       _loading = false;
+      // 보던 페이지(기록)를 가운데에 놓는다.
+      final int last = HistoryStore.instance.byId(widget.path)?.lastPage ?? 0;
+      _index = (last > 0 && last <= doc.pageCount) ? last - 1 : 0;
+      final int side = SettingsStore.instance.bookPreviewCount.clamp(1, 8);
+      _pager?.dispose();
+      _pager = PageController(
+        initialPage: _index,
+        // 가운데가 크게 보이되, 설정한 장수만큼 양옆이 보이도록 배율을 정한다.
+        viewportFraction: (1 / (2 * side + 1) + 0.2).clamp(0.34, 0.6),
+      );
     });
   }
 
@@ -344,18 +361,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
                 child: Column(
                 children: <Widget>[
                   _topBar(),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(0, 4, 0, 12),
-                      child: Column(
-                        children: <Widget>[
-                          _cover(),
-                          const SizedBox(height: 14),
-                          _nextStrip(),
-                        ],
-                      ),
-                    ),
-                  ),
+                  Expanded(child: _strip()),
                   _actions(),
                   ],
                 ),
@@ -377,15 +383,25 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
           onPressed: _close,
         ),
         Expanded(
-          child: Text(
-            widget.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                widget.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              if (_pageCount > 0)
+                Text(
+                  '${_index + 1} / $_pageCount',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
+            ],
           ),
         ),
         const SizedBox(width: 12),
@@ -393,179 +409,115 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
     );
   }
 
-  /// 가운데 큰 표지(1페이지).
-  Widget _cover() {
-    final Size screen = MediaQuery.sizeOf(context);
-    final double width = math.min(
-      screen.width * 0.72,
-      screen.height * 0.46 * (2 / 3),
-    );
-    final Widget inner = _coverContent();
-    return SizedBox(
-      width: width,
-      child: AspectRatio(
-        aspectRatio: 2 / 3,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.35),
-                blurRadius: 30,
-                spreadRadius: -6,
-                offset: const Offset(0, 12),
-              ),
-            ],
-          ),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(14),
-            child: inner,
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _coverContent() {
+  /// 페이지 스트립: 가운데 페이지가 크게, 양옆은 작아지고 옅어지며 늘어선다.
+  Widget _strip() {
     if (_loading) {
-      return _box(child: const CircularProgressIndicator());
-    }
-    if (_error != null) {
-      return _box(
-        child: const Icon(
-          Icons.menu_book_rounded,
-          size: 64,
-          color: Colors.white54,
-        ),
-        message: '책을 열 수 없습니다.',
+      return const Center(
+        child: CircularProgressIndicator(color: Colors.white),
       );
     }
-    final Uint8List? bytes = _getCache(0);
-    if (bytes == null) {
-      _requestThumb(0);
-      if (_failed.contains(0)) {
-        return _box(
-          child: const Icon(
-            Icons.broken_image_outlined,
-            size: 64,
-            color: Colors.white54,
-          ),
-          message: '표지를 표시할 수 없습니다.',
-        );
-      }
-      return _box(child: const CircularProgressIndicator());
-    }
-    return Image.memory(
-      bytes,
-      fit: BoxFit.contain,
-      gaplessPlayback: true,
-      errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
-          _box(
-        child: const Icon(
-          Icons.broken_image_outlined,
-          size: 64,
-          color: Colors.white54,
+    if (_error != null) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(Icons.menu_book_rounded, size: 64, color: Colors.white54),
+            SizedBox(height: 10),
+            Text('책을 열 수 없습니다.', style: TextStyle(color: Colors.white70)),
+          ],
         ),
-        message: '표지를 표시할 수 없습니다.',
+      );
+    }
+    if (_pageCount <= 0) {
+      return const Center(
+        child: Text('페이지가 없습니다', style: TextStyle(color: Colors.white70)),
+      );
+    }
+    final PageController? pager = _pager;
+    if (pager == null) return const SizedBox.shrink();
+    return PageView.builder(
+      controller: pager,
+      itemCount: _pageCount,
+      onPageChanged: (int i) => setState(() => _index = i),
+      itemBuilder: (BuildContext context, int i) => _stripItem(pager, i),
+    );
+  }
+
+  Widget _stripItem(PageController pager, int i) {
+    return AnimatedBuilder(
+      animation: pager,
+      builder: (BuildContext context, Widget? child) {
+        double page = pager.initialPage.toDouble();
+        if (pager.hasClients && pager.position.haveDimensions) {
+          page = pager.page ?? page;
+        }
+        final double shrink = math.min((i - page).abs(), 4);
+        return Opacity(
+          opacity: (1 - shrink * 0.3).clamp(0.12, 1.0),
+          child: Transform.scale(scale: 1 - shrink * 0.2, child: child),
+        );
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        child: GestureDetector(
+          onTap: () => _openReading(i),
+          child: _pageBox(i),
+        ),
       ),
     );
   }
 
-  Widget _box({required Widget child, String? message}) {
-    return Container(
-      color: Colors.black.withValues(alpha: 0.35),
-      alignment: Alignment.center,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          child,
-          if (message != null) ...<Widget>[
-            const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Text(
-                message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-            ),
-          ],
+  /// 페이지 한 장(둥근 모서리 + 그림자).
+  Widget _pageBox(int index) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(12),
+        color: Colors.white.withValues(alpha: 0.06),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.30),
+            blurRadius: 24,
+            spreadRadius: -8,
+            offset: const Offset(0, 10),
+          ),
         ],
       ),
-    );
-  }
-
-  /// 다음 페이지 N장(N = 설정값) 미리보기.
-  Widget _nextStrip() {
-    if (_loading || _error != null || _pageCount <= 1) {
-      return const SizedBox.shrink();
-    }
-    final int count = SettingsStore.instance.bookPreviewCount.clamp(1, 8);
-    final List<int> indices = <int>[
-      for (int i = 1; i <= count && i < _pageCount; i++) i,
-    ];
-    if (indices.isEmpty) return const SizedBox.shrink();
-    return SizedBox(
-      height: 108,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 16),
-        itemCount: indices.length,
-        separatorBuilder: (BuildContext context, int _) =>
-            const SizedBox(width: 8),
-        itemBuilder: (BuildContext context, int i) {
-          final int index = indices[i];
-          return Tooltip(
-            message: '${index + 1}페이지',
-            child: GestureDetector(
-              onTap: () => _openReading(index),
-              child: SizedBox(
-                width: 72,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(8),
-                    color: Colors.white.withValues(alpha: 0.08),
-                  ),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: _nextThumb(index),
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: _pageThumb(index),
       ),
     );
   }
 
-  Widget _nextThumb(int index) {
+  Widget _pageThumb(int index) {
     final Uint8List? bytes = _getCache(index);
     if (bytes == null) {
       _requestThumb(index);
       return Center(
         child: _failed.contains(index)
             ? const Icon(Icons.broken_image_outlined,
-                size: 20, color: Colors.white54)
-            : Text(
-                '${index + 1}',
-                style: const TextStyle(color: Colors.white54, fontSize: 13),
+                size: 28, color: Colors.white54)
+            : const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: Colors.white54,
+                ),
               ),
       );
     }
     return Image.memory(
       bytes,
-      fit: BoxFit.cover,
+      fit: BoxFit.contain,
       gaplessPlayback: true,
       errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
           const Center(
         child: Icon(Icons.broken_image_outlined,
-            size: 20, color: Colors.white54),
+            size: 28, color: Colors.white54),
       ),
     );
   }
-
-  // --- 버튼 ---------------------------------------------------------------
 
   Widget _actions() {
     final HistoryEntry? entry = HistoryStore.instance.byId(widget.path);
@@ -588,8 +540,9 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
           if (hasHistory) ...<Widget>[
             Text(
               total > 0
-                  ? '$last / $total · ${(last / total * 100).round()}%'
-                  : '$last페이지',
+                  ? '${_index + 1} / $total · '
+                      '${((_index + 1) / total * 100).round()}%'
+                  : '${_index + 1}페이지',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: Colors.white70,
@@ -613,7 +566,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
                   child: _button(
                     '이어보기',
                     Icons.play_arrow_rounded,
-                    onPressed: () => _openReading(last - 1),
+                    onPressed: () => _openReading(_index),
                   ),
                 ),
               ],

@@ -27,7 +27,8 @@ Future<Uint8List?> renderPdfFirstPagePng(String path, {int targetWidth = 480}) a
   PdfImage? rendered;
   ui.Image? decoded;
   try {
-    document = await PdfDocument.openFile(path, useProgressiveLoading: true);
+    // 점진 로딩이면 아직 로드 안 된 페이지가 빈 페이지로 렌더된다.
+    document = await PdfDocument.openFile(path, useProgressiveLoading: false);
     final List<PdfPage> pages = document.pages;
     if (pages.isEmpty) return null;
     final PdfPage page = await pages.first.ensureLoaded();

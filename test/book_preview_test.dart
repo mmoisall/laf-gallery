@@ -109,13 +109,10 @@ void main() {
     await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
     await _settleIO(tester);
 
-    // 표지 + 다음 페이지 썸네일들이 이미지로 그려진다.
+    // 페이지 스트립(가운데 = 보던/첫 페이지)이 그려진다.
+    expect(find.byType(PageView), findsOneWidget);
     expect(find.byType(Image), findsWidgets);
-    // 기본 3장 미리보기(2·3·4페이지).
-    expect(find.byTooltip('2페이지'), findsOneWidget);
-    expect(find.byTooltip('3페이지'), findsOneWidget);
-    expect(find.byTooltip('4페이지'), findsOneWidget);
-    expect(find.byTooltip('5페이지'), findsNothing);
+    expect(find.textContaining('/ 5'), findsOneWidget);
 
     expect(find.text('처음부터'), findsOneWidget);
     expect(find.text('이어보기'), findsNothing);
@@ -133,8 +130,9 @@ void main() {
     await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
     await _settleIO(tester);
 
-    expect(find.byTooltip('6페이지'), findsOneWidget);
-    expect(find.byTooltip('7페이지'), findsNothing);
+    // 설정한 장수(5)에 맞춰 배율이 정해진다(가운데가 크게).
+    final PageView pager = tester.widget<PageView>(find.byType(PageView));
+    expect(pager.controller!.viewportFraction, 0.34);
     expect(tester.takeException(), isNull);
   });
 
@@ -144,14 +142,16 @@ void main() {
       id: book.path,
       name: 'book.cbz',
       kind: HistoryKind.book,
-      pageCount: 200,
-      lastPage: 30,
+      pageCount: 5,
+      lastPage: 3,
     );
 
     await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
     await _settleIO(tester);
 
-    expect(find.text('30 / 200 · 15%'), findsOneWidget);
+    // 보던 페이지(3)가 스트립 가운데 -> 진행도도 그 위치.
+    expect(find.text('3 / 5 · 60%'), findsOneWidget);
+    expect(find.text('3 / 5'), findsOneWidget);
     expect(find.text('처음부터'), findsOneWidget);
     expect(find.text('이어보기'), findsOneWidget);
     expect(tester.takeException(), isNull);

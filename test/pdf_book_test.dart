@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,6 +61,25 @@ void main() {
     expect(_isPng(bytes), isTrue);
   }, timeout: const Timeout(Duration(minutes: 5)));
 
+  test('모든 페이지가 실제 내용으로 렌더된다(빈/검은 화면 아님)', () async {
+    final String path = writePdf(dir, 'multi.pdf', 3);
+    final BookDocument doc = await openBookDocument(path);
+    addTearDown(doc.dispose);
+
+    final List<Uint8List> pixels = <Uint8List>[];
+    for (int i = 0; i < 3; i++) {
+      pixels.add(await _rawPixels(await doc.pageBytes(i)));
+    }
+    // 각 페이지에 글자가 그려져 있어야 한다(빈 페이지면 검은 픽셀이 거의 없다).
+    for (int i = 0; i < 3; i++) {
+      expect(_darkCount(pixels[i]), greaterThan(30),
+          reason: '$i 페이지가 비어 있음(빈 페이지 렌더)');
+    }
+    // 페이지마다 내용이 달라야 한다(전부 첫 장이면 실패).
+    expect(pixels[0], isNot(equals(pixels[1])));
+    expect(pixels[1], isNot(equals(pixels[2])));
+  }, timeout: const Timeout(Duration(minutes: 5)));
+
   test('표지 캐시가 PDF 첫 페이지를 렌더한다', () async {
     final String path = writePdf(dir, 'cover.pdf', 2);
     final Directory cacheDir =
@@ -83,4 +103,26 @@ void main() {
       ..writeAsBytesSync(Uint8List.fromList(<int>[1, 2, 3, 4, 5]));
     await expectLater(openBookDocument(bad.path), throwsA(anything));
   }, timeout: const Timeout(Duration(minutes: 3)));
+}
+
+/// PNG 바이트를 RGBA 픽셀로 푼다.
+Future<Uint8List> _rawPixels(Uint8List png) async {
+  final ui.Codec codec = await ui.instantiateImageCodec(png);
+  final ui.FrameInfo frame = await codec.getNextFrame();
+  final ByteData? data =
+      await frame.image.toByteData(format: ui.ImageByteFormat.rawRgba);
+  frame.image.dispose();
+  codec.dispose();
+  final Uint8List out = data!.buffer
+      .asUint8List(data.offsetInBytes, data.lengthInBytes);
+  return out;
+}
+
+/// 어두운(글자) 픽셀 수.
+int _darkCount(Uint8List rgba) {
+  int n = 0;
+  for (int i = 0; i + 3 < rgba.length; i += 4) {
+    if (rgba[i] < 128 && rgba[i + 1] < 128 && rgba[i + 2] < 128) n++;
+  }
+  return n;
 }

@@ -1719,6 +1719,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       itemCount: _imageItems.length,
       itemBuilder: (BuildContext c, int i) => _scrollItem(
         vp: vp,
+        index: i,
         aspect: _aspectForImage(_imageItems[i]),
         content: _imageContent(_imageItems[i], BoxFit.contain),
       ),
@@ -1763,6 +1764,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     required Size vp,
     required double aspect,
     required Widget content,
+    required int index,
   }) {
     final Size size = readingContentSize(_settings, vp, aspect);
     final bool vertical = _settings.axis == ReadingAxis.vertical;
@@ -1782,10 +1784,14 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
           minHeight: 0,
           maxWidth: double.infinity,
           maxHeight: double.infinity,
-          child: SizedBox(
-            width: size.width,
-            height: size.height,
-            child: content,
+          // 이어지는 스크롤에서도 두 번 탭하면 그 항목만 확대된다(레이아웃 불변).
+          child: _TapZoom(
+            key: ValueKey<int>(index),
+            child: SizedBox(
+              width: size.width,
+              height: size.height,
+              child: content,
+            ),
           ),
         ),
       ),
@@ -2267,6 +2273,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         itemCount: doc.pageCount,
         itemBuilder: (BuildContext c, int i) => _scrollItem(
           vp: vp,
+          index: i,
           aspect: _aspectForBook(i),
           content: _bookPageImage(i),
         ),
@@ -2967,6 +2974,68 @@ class AspectProbe extends StatefulWidget {
   State<AspectProbe> createState() => _AspectProbeState();
 }
 
+/// 이어지는 스크롤용 더블탭 확대: 레이아웃을 바꾸지 않고 그 자리에서 확대한다.
+///
+/// 스크롤 목록에서는 InteractiveViewer를 쓰면 항목 크기/스크롤이 흔들리므로,
+/// 포인터 입력만 보고 Transform으로 확대한다(두 번 탭으로 켜고 끔).
+class _TapZoom extends StatefulWidget {
+  final Widget child;
+
+  const _TapZoom({super.key, required this.child});
+
+  @override
+  State<_TapZoom> createState() => _TapZoomState();
+}
+
+class _TapZoomState extends State<_TapZoom> {
+  static const Duration _window = Duration(milliseconds: 400);
+  static const double _slop = 80;
+  static const double _scale = 2.5;
+
+  Duration? _lastDown;
+  Offset _lastDownPoint = Offset.zero;
+  Offset _tapPoint = Offset.zero;
+  bool _zoomed = false;
+
+  void _onPointerDown(PointerDownEvent e) {
+    final Duration? last = _lastDown;
+    final Duration t = e.timeStamp;
+    final Duration gap = last == null ? Duration.zero : t - last;
+    final bool isDouble = last != null &&
+        gap >= Duration.zero &&
+        gap <= _window &&
+        (e.localPosition - _lastDownPoint).distance <= _slop;
+    if (isDouble) {
+      _lastDown = null;
+      _tapPoint = e.localPosition;
+      setState(() => _zoomed = !_zoomed);
+      return;
+    }
+    _lastDown = t;
+    _lastDownPoint = e.localPosition;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_zoomed) {
+      return Listener(onPointerDown: _onPointerDown, child: widget.child);
+    }
+    return Listener(
+      onPointerDown: _onPointerDown,
+      child: ClipRect(
+        child: Transform(
+          alignment: Alignment.topLeft,
+          transform: Matrix4.identity()
+            ..translateByDouble(
+                -_tapPoint.dx * (_scale - 1), -_tapPoint.dy * (_scale - 1), 0, 1)
+            ..scaleByDouble(_scale, _scale, _scale, 1),
+          child: widget.child,
+        ),
+      ),
+    );
+  }
+}
+
 /// 한 장짜리 페이지: 더블탭으로 1배 ↔ 확대, 확대 중에는 끌어서 이동.
 ///
 /// 1배(그리고 화면에 담기는 크기)에서는 끌기를 막아 좌우/상하 넘김이 그대로
@@ -2994,7 +3063,7 @@ class _ZoomablePageState extends State<_ZoomablePage> {
   ///
   /// 시각은 이벤트의 timeStamp를 쓴다(테스트에서도 결정적으로 동작).
   static const Duration _doubleTapWindow = Duration(milliseconds: 400);
-  static const double _doubleTapSlop = 48;
+  static const double _doubleTapSlop = 80;
 
   final TransformationController _tc = TransformationController();
   Offset _tapPoint = Offset.zero;
