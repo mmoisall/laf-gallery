@@ -18,11 +18,6 @@ void main() {
     messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
       calls.add(call);
       switch (call.method) {
-        case 'resolveOpeners':
-          return <Map<String, String>>[
-            <String, String>{'package': 'com.example.b', 'label': 'B 뷰어'},
-            <String, String>{'package': 'com.example.a', 'label': 'A 뷰어'},
-          ];
         case 'openWith':
           return true;
         case 'shareUri':
@@ -45,27 +40,6 @@ void main() {
 
   MethodCall lastCall(String method) =>
       calls.lastWhere((MethodCall c) => c.method == method);
-
-  test('resolveOpeners forwards mime and maps results in order', () async {
-    final List<OpenWithTarget> apps =
-        await ExternalOpen.resolveOpeners('application/pdf');
-
-    expect(apps.length, 2);
-    expect(apps[0].package, 'com.example.b');
-    expect(apps[0].label, 'B 뷰어');
-    expect(apps[1].package, 'com.example.a');
-    expect(lastCall('resolveOpeners').arguments,
-        <String, dynamic>{'mimeType': 'application/pdf'});
-  });
-
-  test('resolveOpeners returns empty list for null payload', () async {
-    messenger.setMockMethodCallHandler(channel, (MethodCall call) async {
-      calls.add(call);
-      return null;
-    });
-    final List<OpenWithTarget> apps = await ExternalOpen.resolveOpeners('video/*');
-    expect(apps, isEmpty);
-  });
 
   test('openWith passes all optional arguments', () async {
     final bool ok = await ExternalOpen.openWith(

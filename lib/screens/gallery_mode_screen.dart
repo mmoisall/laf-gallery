@@ -767,6 +767,45 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     _exitSelect();
   }
 
+  /// 고른 항목들을 홈 화면 바로가기로 추가한다(런처 아이콘).
+  ///
+  /// 지원하지 않는 기기면 안내만 하고 끝낸다.
+  Future<void> _actPinShortcut() async {
+    final List<GalleryEntry> list = _selectedEntries();
+    if (list.isEmpty) return;
+    bool supported = false;
+    try {
+      supported = await ExternalOpen.canPinShortcut();
+    } catch (_) {
+      supported = false;
+    }
+    if (!mounted) return;
+    if (!supported) {
+      _toast('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다');
+      return;
+    }
+    int ok = 0;
+    for (final GalleryEntry e in list) {
+      bool pinned = false;
+      try {
+        pinned = await ExternalOpen.pinShortcut(
+          filePath: e.path,
+          label: e.name,
+          target: 'laf',
+          mimeType: e.isDir ? null : mimeTypeForName(e.name),
+        );
+      } catch (_) {
+        pinned = false;
+      }
+      if (pinned) ok++;
+    }
+    if (!mounted) return;
+    _toast(ok > 0
+        ? '홈 화면에 바로가기 $ok개를 추가했습니다'
+        : '바로가기를 추가하지 못했습니다');
+    _exitSelect();
+  }
+
   Future<void> _actRename() async {
     final List<GalleryEntry> list = _selectedEntries();
     final LocalFsSource? src = _source;
@@ -1178,6 +1217,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
           tooltip: '즐겨찾기',
           icon: Icon(allFavorite ? Icons.star : Icons.star_border),
           onPressed: list.isEmpty ? null : _actFavorite,
+        ),
+        IconButton(
+          tooltip: '홈 화면에 바로가기',
+          icon: const Icon(Icons.add_to_home_screen),
+          onPressed: list.isEmpty ? null : _actPinShortcut,
         ),
         // 네트워크 저장공간은 이름 변경·삭제를 지원하지 않으므로 즐겨찾기만 보여준다.
         if (touchable)

@@ -7,6 +7,8 @@ import 'dart:ui' show ImageFilter;
 import 'package:flutter/material.dart';
 
 import '../data/book_document.dart';
+import '../data/external_open.dart';
+import '../data/file_kinds.dart';
 import '../data/favorites_store.dart';
 import '../data/history_store.dart';
 import '../data/settings_store.dart';
@@ -269,20 +271,32 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
     _say(on ? '즐겨찾기에 추가했습니다.' : '즐겨찾기에서 제거했습니다.');
   }
 
-  /// 즐겨찾기(바로가기)를 켜고 즐겨찾기 탭 이동을 안내한다(중복 등록 금지).
-  void _addShortcut() {
-    if (_isShortcut) {
-      _say('이미 등록된 바로가기입니다');
+  /// 홈 화면에 바로가기를 추가한다(런처 아이콘).
+  Future<void> _pinHomeShortcut() async {
+    bool supported = false;
+    try {
+      supported = await ExternalOpen.canPinShortcut();
+    } catch (_) {
+      supported = false;
+    }
+    if (!mounted) return;
+    if (!supported) {
+      _say('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다');
       return;
     }
-    FavoritesStore.instance.toggleShortcut(
-      path: widget.path,
-      name: widget.name,
-      isFolder: false,
-      location: _folder,
-    );
-    setState(() {});
-    _say('즐겨찾기에 바로가기를 추가했습니다');
+    bool ok = false;
+    try {
+      ok = await ExternalOpen.pinShortcut(
+        filePath: widget.path,
+        label: widget.name,
+        target: 'laf',
+        mimeType: mimeTypeForName(widget.name),
+      );
+    } catch (_) {
+      ok = false;
+    }
+    if (!mounted) return;
+    _say(ok ? '홈 화면에 바로가기를 추가했습니다' : '바로가기를 추가하지 못했습니다');
   }
 
   // --- 빌드 ---------------------------------------------------------------
@@ -622,8 +636,8 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: OutlinedButton.icon(
-                  onPressed: _addShortcut,
-                  icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                  onPressed: _pinHomeShortcut,
+                  icon: const Icon(Icons.add_to_home_screen, size: 18),
                   label: const Text('바로가기'),
                 ),
               ),

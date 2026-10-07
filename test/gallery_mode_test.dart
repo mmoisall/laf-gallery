@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/external_open.dart';
 import 'package:laf_gallery/data/favorites_store.dart';
 import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/settings_store.dart';
@@ -232,6 +233,31 @@ void main() {
     );
 
     expect(find.textContaining('개 선택'), findsNothing);
+  });
+
+  testWidgets('선택한 항목을 홈 화면 바로가기로 추가한다', (WidgetTester tester) async {
+    final List<MethodCall> calls = <MethodCall>[];
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ExternalOpen.channel, (MethodCall call) async {
+      calls.add(call);
+      if (call.method == 'canPinShortcut') return true;
+      if (call.method == 'pinShortcut') return true;
+      return null;
+    });
+    addTearDown(() {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(ExternalOpen.channel, null);
+    });
+
+    await _boot(tester, _screen(startPath: root.path));
+    await _longPressTile(tester, 'a.png');
+    await _act(tester, () => tester.tap(find.byTooltip('홈 화면에 바로가기')));
+
+    final MethodCall pin =
+        calls.firstWhere((MethodCall c) => c.method == 'pinShortcut');
+    final Map<Object?, Object?> args = pin.arguments as Map<Object?, Object?>;
+    expect(args['filePath'], '${root.path}${_sep}a.png');
+    expect(args['target'], 'laf');
   });
 
   testWidgets('선택한 항목을 즐겨찾기에 넣고 다시 빼낸다', (WidgetTester tester) async {

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../data/archive_utils.dart';
@@ -5,8 +7,10 @@ import '../data/external_open.dart';
 import '../data/file_kinds.dart';
 import '../data/history_store.dart';
 import '../data/settings_store.dart';
+import '../widgets.dart';
 import '../widgets/tab_stack.dart';
 import 'book_preview_screen.dart';
+import 'gallery_mode_screen.dart';
 import 'reading_mode_screen.dart';
 
 /// 로컬 파일을 종류에 맞춰 연다.
@@ -130,32 +134,49 @@ void _openReadingMode(
   );
 }
 
-/// 연결프로그램으로 넘긴다(없으면 안내).
+/// 연결프로그램으로 넘긴다(안드로이드 기본 '연결 프로그램' 선택창).
 Future<void> openWithExternal(
   BuildContext context,
   String path,
   String name,
 ) async {
+  bool ok;
   try {
-    final List<OpenWithTarget> targets =
-        await ExternalOpen.resolveOpeners(mimeTypeForName(name));
-    if (!context.mounted) return;
-    if (targets.isEmpty) {
-      _toast(context, '이 파일을 열 수 있는 앱이 없습니다');
-      return;
-    }
-    await ExternalOpen.openWith(
-      path,
-      mimeType: mimeTypeForName(name),
-      packageName: targets.first.package,
-    );
-  } catch (e) {
-    if (!context.mounted) return;
-    _toast(context, '연결프로그램을 열지 못했습니다: $e');
+    // packageName을 주지 않으면 시스템 선택창(삼성 '연결 프로그램')이 뜬다.
+    ok = await ExternalOpen.openWith(path, mimeType: mimeTypeForName(name));
+  } catch (_) {
+    ok = false;
   }
+  if (!context.mounted) return;
+  if (!ok) _toast(context, '이 파일을 열 수 있는 앱이 없습니다');
 }
 
 void _toast(BuildContext context, String message) {
   ScaffoldMessenger.of(context)
       .showSnackBar(SnackBar(content: Text(message)));
+}
+
+/// 홈 화면 바로가기로 들어온 경로를 연다.
+///
+/// - 폴더 → 탐색기 갤러리모드
+/// - 책 파일 → 리딩모드(기록이 있으면 이어보기/처음부터를 묻는다)
+/// - 그 밖 → [openLocalFile]과 같은 규칙
+Future<void> openPinnedPath(BuildContext context, String path) async {
+  if (path.isEmpty) return;
+  if (Directory(path).existsSync()) {
+    pushIntoTab(
+      context,
+      GalleryModeScreen(
+        chrome: ScrollChromeController(),
+        startPath: path,
+      ),
+    );
+    return;
+  }
+  final String name = baseName(path);
+  if (fileKindOf(name) == FileKind.book) {
+    await openBookReading(context, path: path, name: name);
+    return;
+  }
+  await openLocalFile(context, path);
 }

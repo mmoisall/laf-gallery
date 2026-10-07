@@ -1132,48 +1132,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   Future<void> _openWithSheet() async {
     final ReadingItem item = _current;
     final String path = _path.isNotEmpty ? _path : item.path;
-    final String mime = _mimeFor(path);
-    List<OpenWithTarget> targets;
-    try {
-      targets = await ExternalOpen.resolveOpeners(mime);
-    } catch (_) {
-      targets = const <OpenWithTarget>[];
-    }
-    if (!mounted) return;
-    await showModalBottomSheet<void>(
-      context: context,
-      builder: (BuildContext ctx) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: <Widget>[
-            ListTile(
-              leading: const Icon(Icons.open_in_new),
-              title: const Text('다른앱으로 열기'),
-              onTap: () {
-                Navigator.of(ctx).pop();
-                _launchOpen(mime, null);
-              },
-            ),
-            const Divider(height: 1),
-            for (final OpenWithTarget t in targets)
-              ListTile(
-                leading: const Icon(Icons.apps),
-                title: Text(t.label),
-                subtitle: Text(t.package),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _launchOpen(mime, t.package);
-                },
-              ),
-            if (targets.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('이 종류를 열 수 있는 앱을 찾지 못했습니다'),
-              ),
-          ],
-        ),
-      ),
-    );
+    // 시스템 기본 '연결 프로그램' 선택창을 띄운다(앱 목록을 따로 그리지 않는다).
+    await _launchOpen(_mimeFor(path), null);
   }
 
   Future<void> _launchOpen(String mime, String? packageName) async {

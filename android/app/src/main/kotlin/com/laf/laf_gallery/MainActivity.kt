@@ -84,10 +84,6 @@ class MainActivity : FlutterActivity() {
                     }
                     result.success(text)
                 }
-                "resolveOpeners" -> {
-                    val mime = call.argument<String>("mimeType").orEmpty().ifEmpty { "*/*" }
-                    result.success(resolveOpeners(mime))
-                }
                 "openWith" -> {
                     val filePath = call.argument<String>("filePath")
                     if (filePath == null) {
@@ -380,38 +376,6 @@ class MainActivity : FlutterActivity() {
         } catch (_: Exception) {
             false
         }
-    }
-
-    // ---- Open with / resolve ------------------------------------------------
-
-    private fun resolveOpeners(mimeType: String): List<Map<String, String>> {
-        val pm = packageManager
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            addCategory(Intent.CATEGORY_DEFAULT)
-            // A content:// data uri matches both type-only and scheme+mime filters.
-            setDataAndType(Uri.parse("content://$authority/shared/probe"), mimeType)
-        }
-        val resolved = try {
-            pm.queryIntentActivities(intent, 0)
-        } catch (_: Exception) {
-            emptyList()
-        }
-        val out = ArrayList<Map<String, String>>()
-        val seen = HashSet<String>()
-        for (info in resolved) {
-            val pkg = info.activityInfo?.packageName ?: continue
-            if (pkg == packageName) continue
-            if (!seen.add(pkg)) continue
-            val label = try {
-                info.loadLabel(pm).toString()
-            } catch (_: Exception) {
-                pkg
-            }
-            out.add(mapOf("package" to pkg, "label" to label))
-        }
-        // Stable sort by label, then cap.
-        val sorted = out.sortedWith(compareBy({ it["label"] ?: "" }, { it["package"] ?: "" }))
-        return if (sorted.size > 30) sorted.subList(0, 30) else sorted
     }
 
     private fun launchView(filePath: String, mimeType: String?, packageName: String?): Boolean {

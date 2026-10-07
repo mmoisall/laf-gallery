@@ -4,17 +4,6 @@ import 'package:flutter/services.dart';
 
 import 'native_channel.dart';
 
-/// An installed app that can open a given mime type via `ACTION_VIEW`.
-class OpenWithTarget {
-  final String package;
-  final String label;
-
-  const OpenWithTarget(this.package, this.label);
-
-  @override
-  String toString() => 'OpenWithTarget($package, $label)';
-}
-
 /// Native bridge (`laf/io`) for opening files with other apps, sharing files
 /// through the app's FileProvider and pinning home-screen shortcuts.
 class ExternalOpen {
@@ -24,23 +13,6 @@ class ExternalOpen {
       StreamController<String>.broadcast();
 
   static bool _listenerAdded = false;
-
-  /// Apps that can view the given mime type (label localized). Empty when none.
-  static Future<List<OpenWithTarget>> resolveOpeners(String mimeType) async {
-    final List<Object?>? raw = await channel.invokeMethod<List<Object?>>(
-      'resolveOpeners',
-      <String, dynamic>{'mimeType': mimeType},
-    );
-    if (raw == null) return const <OpenWithTarget>[];
-    final List<OpenWithTarget> out = <OpenWithTarget>[];
-    for (final Object? entry in raw) {
-      if (entry is! Map) continue;
-      final String pkg = entry['package']?.toString() ?? '';
-      if (pkg.isEmpty) continue;
-      out.add(OpenWithTarget(pkg, entry['label']?.toString() ?? pkg));
-    }
-    return out;
-  }
 
   /// Launch `ACTION_VIEW` (chooser, or a specific [packageName]) for a local
   /// file path. Returns false when nothing could handle it (and shows nothing).

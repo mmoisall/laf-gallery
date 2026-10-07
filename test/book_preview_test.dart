@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/external_open.dart';
 import 'package:laf_gallery/data/favorites_store.dart';
@@ -240,21 +240,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('바로가기: 등록 안내 후 중복 등록을 막는다', (WidgetTester tester) async {
+  testWidgets('바로가기: 홈 화면에 바로가기를 추가한다', (WidgetTester tester) async {
     final File book = writeZip('book.cbz', 1);
+    final List<MethodCall> calls = <MethodCall>[];
+    _mockIo(tester, calls, canPin: true, pin: true);
 
     await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
     await _settleIO(tester);
 
     await _tap(tester, '바로가기');
-    expect(FavoritesStore.instance.hasShortcut(book.path), isTrue);
-    expect(find.text('즐겨찾기에 바로가기를 추가했습니다'), findsOneWidget);
-    await _drainSnackBars(tester);
 
-    await _tap(tester, '바로가기');
-    expect(find.text('이미 등록된 바로가기입니다'), findsOneWidget);
+    final MethodCall pin =
+        calls.firstWhere((MethodCall c) => c.method == 'pinShortcut');
+    final Map<Object?, Object?> args = pin.arguments as Map<Object?, Object?>;
+    expect(args['filePath'], book.path);
+    expect(args['label'], 'book.cbz');
+    expect(args['target'], 'laf');
+    expect(find.text('홈 화면에 바로가기를 추가했습니다'), findsOneWidget);
     await _drainSnackBars(tester);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('바로가기: 지원하지 않는 기기면 안내만 한다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 1);
+    final List<MethodCall> calls = <MethodCall>[];
+    _mockIo(tester, calls, canPin: false, pin: false);
+
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await _tap(tester, '바로가기');
+
+    expect(calls.any((MethodCall c) => c.method == 'pinShortcut'), isFalse);
+    expect(find.text('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다'), findsOneWidget);
+    await _drainSnackBars(tester);
   });
 
   testWidgets('열 수 없는 책 -> 한국어 안내, 무예외', (WidgetTester tester) async {
@@ -328,5 +347,25 @@ void main() {
     expect(find.byType(BackdropFilter), findsWidgets);
     await _settleIO(tester);
     expect(tester.takeException(), isNull);
+  });
+}
+
+/// laf/io 채널을 흉내 내 바로가기 호출을 기록한다.
+void _mockIo(
+  WidgetTester tester,
+  List<MethodCall> calls, {
+  required bool canPin,
+  required bool pin,
+}) {
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(ExternalOpen.channel, (MethodCall call) async {
+    calls.add(call);
+    if (call.method == 'canPinShortcut') return canPin;
+    if (call.method == 'pinShortcut') return pin;
+    return null;
+  });
+  addTearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ExternalOpen.channel, null);
   });
 }
