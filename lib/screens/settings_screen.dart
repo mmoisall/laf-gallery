@@ -491,6 +491,18 @@ class SettingsScreen extends StatelessWidget {
               value: s.readerCrop,
               onChanged: s.setReaderCrop,
             ),
+            _SliderRow(
+              icon: Icons.preview_outlined,
+              title: '책 미리보기 장수',
+              valueText: '${s.bookPreviewCount}장',
+              value: s.bookPreviewCount.toDouble(),
+              min: 1,
+              max: 8,
+              divisions: 7,
+              sliderLabel: '${s.bookPreviewCount}장',
+              hint: '책을 누르면 표지 아래에 함께 보여 줄 다음 페이지 수입니다.',
+              onChanged: (double v) => s.setBookPreviewCount(v.round()),
+            ),
             const Divider(),
             const _SectionHeader('히스토리'),
             SwitchListTile(

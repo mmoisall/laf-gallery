@@ -1,7 +1,11 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../data/cover_cache.dart';
 import '../data/external_open.dart';
+import '../data/favorites_store.dart';
 import '../data/file_kinds.dart';
 import '../data/file_times.dart';
 import '../data/image_size_probe.dart';
@@ -17,9 +21,7 @@ import '../widgets/entry_chrome.dart';
 import '../widgets/entry_view.dart';
 import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
-import 'book_gallery_screen.dart';
 import 'book_preview_screen.dart';
-import 'open_file.dart';
 import 'reading_mode_screen.dart';
 
 /// 갤러리모드가 그리는 항목 하나(폴더 또는 파일).
@@ -62,6 +64,19 @@ class GalleryModeScreen extends StatefulWidget {
   /// 소스 오버라이드(네트워크 등). 주면 설정 대신 이 소스를 쓴다.
   final LocalFsSource? source;
 
+  /// 미디어(사진·동영상)만 보여줄지.
+  ///
+  /// 사진 앨범/라이브러리에서 폴더를 열 때처럼, 폴더는 남기고 그 밖의 파일
+  /// (책·텍스트·기타)은 목록에서 숨긴다.
+  final bool mediaOnly;
+
+  /// 열자마자 보이게 할 항목의 경로(즐겨찾기의 '그 위치 열기'용).
+  ///
+  /// 타일이 화면에 지어진 경우에만 그 타일로 스크롤한다. 폴더가 커서 화면
+  /// 밖 멀리 있는 항목이면(지연 생성이라 아직 위젯이 없으면) 스크롤하지
+  /// 못한다 — 그때는 그냥 폴더 첫 화면을 보여준다.
+  final String? highlightPath;
+
   /// 테스트/외부 연결용 오버라이드(기본 구현을 대체).
   final void Function(BuildContext context, List<GalleryEntry> scope, int index)?
       onOpenItem;
@@ -74,6 +89,8 @@ class GalleryModeScreen extends StatefulWidget {
     required this.chrome,
     this.startPath,
     this.source,
+    this.mediaOnly = false,
+    this.highlightPath,
     this.onOpenItem,
     this.onOpenOther,
   });
@@ -110,6 +127,33 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   final Map<String, double> _aspects = <String, double>{};
 
   bool _setupBusy = false;
+
+  // --- 선택 ---------------------------------------------------------------
+
+  /// 타일을 꾹 눌러 들어간 선택모드인지.
+  bool _selecting = false;
+  final Set<String> _selected = <String>{};
+
+  /// 항목 id → 타일 키(드래그 히트테스트·특정 항목으로 스크롤에 쓴다).
+  final Map<String, GlobalKey> _tileKeys = <String, GlobalKey>{};
+
+  /// 선택모드에서 1.7초 넘게 누른 뒤 움직여 연속선택 중인지.
+  bool _dragSelecting = false;
+  Timer? _holdTimer;
+  int? _holdPointer;
+  Offset _holdStart = Offset.zero;
+
+  /// 이 포인터가 아직 '탭'으로 남아 있는가(슬롭 이상 움직이면 아니다).
+  bool _tapCandidate = false;
+
+  /// 연속선택을 시작할 때 찍어 둔 타일 사각형(화면 좌표).
+  List<_TileRect> _dragRects = <_TileRect>[];
+
+  /// 직전에 지나간 위치(빠른 드래그에서 건너뛴 타일을 메우는 데 쓴다).
+  Offset? _dragLast;
+
+  /// [GalleryModeScreen.highlightPath] 스크롤 시도 횟수(무한 재시도 방지).
+  int _highlightTries = 0;
 
   final Map<String, Future<String?>> _localPaths = <String, Future<String?>>{};
   final Map<String, Future<String?>> _covers = <String, Future<String?>>{};
@@ -164,12 +208,21 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     }
     final LocalFsSource? src = _source;
     if (src is NetFsSource) src.dispose();
+    _holdTimer?.cancel();
     _searchCtrl.dispose();
     super.dispose();
   }
 
   /// 안드로이드 뒤로가기를 먼저 가로채 내부 폴더 스택을 되돌린다.
-  bool _interceptBack() => _back();
+  ///
+  /// 선택모드일 때는 폴더를 옮기기 전에 선택을 먼저 푼다.
+  bool _interceptBack() {
+    if (_selecting) {
+      _exitSelect();
+      return true;
+    }
+    return _back();
+  }
 
   /// 하드웨어 앞으로가기를 가로채 내부 폴더 스택을 앞으로 되돌린다.
   bool _interceptForward() {
@@ -196,6 +249,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   void _restoreSource() {
     final LocalFsSource? src = _resolveSource();
     _source = src;
+    // 소스가 바뀌면 이전 목록의 선택은 의미가 없다.
+    _selecting = false;
+    _selected.clear();
+    _dragSelecting = false;
+    _dragRects = <_TileRect>[];
     if (src == null) {
       _navStack.clear();
       _entries = <GalleryEntry>[];
@@ -256,6 +314,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     if (src == null) return;
     final int token = ++_loadToken;
     _rememberLocation();
+    _highlightTries = 0;
     setState(() {
       _loading = true;
       _error = null;
@@ -275,6 +334,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       _loadCreatedTimes();
       // 스태거드 배치용 사진 비율도 백그라운드로 채운다.
       _probeAspects();
+      // 즐겨찾기에서 넘어온 항목이 보이게 스크롤한다(타일이 지어진 뒤).
+      if (widget.highlightPath != null) _scrollToHighlight();
     } catch (_) {
       if (!mounted || token != _loadToken) return;
       setState(() {
@@ -344,9 +405,19 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   List<GalleryEntry> get _visibleEntries {
     final bool split = SettingsStore.instance.gallerySplitFolders;
     final String q = _query.trim().toLowerCase();
+    // 미디어만 보기: 폴더는 (더 들어가기 위해) 남기고 사진·동영상만 남긴다.
+    final List<GalleryEntry> base = widget.mediaOnly
+        ? <GalleryEntry>[
+            for (final GalleryEntry e in _entries)
+              if (e.isDir ||
+                  e.kind == FileKind.image ||
+                  e.kind == FileKind.video)
+                e,
+          ]
+        : _entries;
     final List<GalleryEntry> filtered = q.isEmpty
-        ? <GalleryEntry>[..._entries]
-        : _entries
+        ? <GalleryEntry>[...base]
+        : base
             .where((GalleryEntry e) => e.name.toLowerCase().contains(q))
             .toList();
     final List<LocalEntry> sorted = sortEntries(
@@ -421,9 +492,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       case FileKind.video:
         _openMedia(entry, scope);
       case FileKind.book:
-        _openBookGallery(entry);
+        _openBookFile(entry);
       case FileKind.text:
-        _openBookPreview(entry);
+        _openText(entry);
       case FileKind.other:
         _openOther(entry);
     }
@@ -492,58 +563,29 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     ));
   }
 
-  Future<void> _openBookGallery(GalleryEntry entry) async {
+  /// 책 파일은 미리보기 화면으로 연다(거기서 리딩/갤러리모드로 이어진다).
+  Future<void> _openBookFile(GalleryEntry entry) async {
     final String? local = await _localPathOf(entry.path, entry.name);
     if (local == null) {
       if (mounted) _toast('파일을 읽을 수 없습니다');
       return;
     }
     if (!mounted) return;
-    // 탐색기 기본 갤러리모드와 같은 화면으로 곧바로 연다(경로 줄 = 현재 폴더).
-    _push(BookGalleryScreen(
-      path: local,
-      name: entry.name,
-      breadcrumb: _current.name,
-    ));
+    await showBookPreview(context, path: local, name: entry.name);
   }
 
-  Future<void> _openBookPreview(GalleryEntry entry) async {
+  /// 텍스트 파일은 리딩모드(한 항목)로 연다.
+  Future<void> _openText(GalleryEntry entry) async {
     final String? local = await _localPathOf(entry.path, entry.name);
     if (local == null) {
       if (mounted) _toast('파일을 읽을 수 없습니다');
       return;
     }
     if (!mounted) return;
-    final bool isBook = entry.kind == FileKind.book;
-    _push(BookPreviewScreen(
-      path: local,
-      name: entry.name,
-      sizeBytes: entry.size,
-      mtimeMs: entry.mtimeMs,
-      mimeType: mimeTypeForName(entry.name),
-      onOpenGallery: (BuildContext context) async {
-        final Widget screen = BookGalleryScreen(path: local, name: entry.name);
-        final TabStack? stack = TabStackScope.maybeOf(context);
-        if (stack != null) {
-          stack.push(screen);
-        } else {
-          await Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => screen),
-          );
-        }
-      },
-      onOpenReading: (BuildContext context) async {
-        if (isBook) {
-          // 기록이 있으면 이어보기/처음부터를 물어본다.
-          await openBookReading(context, path: local, name: entry.name);
-          return;
-        }
-        _push(ReadingModeScreen(
-          items: <ReadingItem>[ReadingItem.text(entry.name, local)],
-          start: 0,
-          title: entry.name,
-        ));
-      },
+    _push(ReadingModeScreen(
+      items: <ReadingItem>[ReadingItem.text(entry.name, local)],
+      start: 0,
+      title: entry.name,
     ));
   }
 
@@ -652,6 +694,291 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     }
   }
 
+  // --- 선택 ---------------------------------------------------------------
+
+  /// 타일을 꾹 눌러 선택모드로 들어가고 그 항목을 고른다.
+  void _enterSelect(GalleryEntry entry) {
+    widget.chrome.show();
+    setState(() {
+      _selecting = true;
+      _selected.add(entry.path);
+    });
+  }
+
+  /// 선택모드에서 탭: 그 항목만 선택/해제한다(마지막 하나까지 풀면 모드 종료).
+  void _toggleSelect(GalleryEntry entry) {
+    setState(() {
+      if (!_selected.remove(entry.path)) _selected.add(entry.path);
+      if (_selected.isEmpty) _selecting = false;
+    });
+  }
+
+  void _exitSelect() {
+    _cancelHold();
+    setState(() {
+      _selecting = false;
+      _dragSelecting = false;
+      _selected.clear();
+    });
+  }
+
+  /// 지금 폴더에서 고른 항목들(즐겨찾기·이름변경·삭제 대상).
+  List<GalleryEntry> _selectedEntries() => <GalleryEntry>[
+        for (final GalleryEntry e in _visibleEntries)
+          if (_selected.contains(e.path)) e,
+      ];
+
+  /// 이름 변경·삭제가 되는 소스인지(네트워크 저장공간은 지원하지 않는다).
+  bool get _canMutate => _source != null && _source!.kind != 'net';
+
+  void _toggleSelectAll() {
+    final List<GalleryEntry> visible = _visibleEntries;
+    final bool all = visible.isNotEmpty &&
+        visible.every((GalleryEntry e) => _selected.contains(e.path));
+    setState(() {
+      if (all) {
+        // 전부 고른 상태에서 누르면 모두 푼다(선택모드 종료).
+        _selected.clear();
+        _selecting = false;
+        return;
+      }
+      _selected.addAll(visible.map((GalleryEntry e) => e.path));
+    });
+  }
+
+  /// 고른 항목을 즐겨찾기(★)에 넣거나 뺀다.
+  ///
+  /// 하나라도 빠져 있으면 전부 추가, 전부 들어 있으면 전부 해제한다.
+  void _actFavorite() {
+    final List<GalleryEntry> list = _selectedEntries();
+    if (list.isEmpty) return;
+    final bool add = !list.every(
+        (GalleryEntry e) => FavoritesStore.instance.hasShortcut(e.path));
+    for (final GalleryEntry e in list) {
+      if (FavoritesStore.instance.hasShortcut(e.path) == add) continue;
+      FavoritesStore.instance.toggleShortcut(
+        path: e.path,
+        name: e.name,
+        isFolder: e.isDir,
+        location: _current.path,
+      );
+    }
+    _toast(add ? '즐겨찾기 추가' : '즐겨찾기 해제');
+    _exitSelect();
+  }
+
+  Future<void> _actRename() async {
+    final List<GalleryEntry> list = _selectedEntries();
+    final LocalFsSource? src = _source;
+    if (list.length != 1 || src == null) return;
+    final GalleryEntry e = list.first;
+    final String? name = await _askName('이름 변경', initial: e.name);
+    if (name == null || name.isEmpty || name == e.name) return;
+    try {
+      await src.rename(e.path, e.isDir, name);
+      if (mounted) _toast('이름을 바꿨습니다');
+    } catch (_) {
+      if (mounted) _toast('이름을 바꾸지 못했습니다');
+    }
+    if (!mounted) return;
+    _exitSelect();
+    await _load();
+  }
+
+  Future<void> _actDelete() async {
+    final List<GalleryEntry> list = _selectedEntries();
+    final LocalFsSource? src = _source;
+    if (list.isEmpty || src == null) return;
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('삭제'),
+        content: Text('선택한 ${list.length}개 항목을 삭제할까요?'),
+        actions: <Widget>[
+          TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('취소')),
+          FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('삭제')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    int failed = 0;
+    for (final GalleryEntry e in list) {
+      try {
+        await src.delete(e.path, e.isDir);
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    _exitSelect();
+    await _load();
+    if (mounted) {
+      _toast(failed == 0 ? '삭제되었습니다' : '$failed개 항목을 지우지 못했습니다');
+    }
+  }
+
+  /// 이름 입력 대화상자(앨범 관리와 같은 모양).
+  Future<String?> _askName(String title, {String initial = ''}) {
+    final TextEditingController ctrl = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(hintText: '이름'),
+          onSubmitted: (String v) => Navigator.of(ctx).pop(v.trim()),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('취소'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: const Text('확인'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  // --- 드래그 연속선택 ----------------------------------------------------
+
+  /// 꾹 누른 뒤 연속선택이 켜지기까지의 대기 시간(1.7초).
+  static const Duration _holdDelay = Duration(milliseconds: 1700);
+
+  /// 항목 타일의 키(히트테스트용). 항목마다 한 번만 만든다.
+  Key? _tileKeyOf(EntryItem item) =>
+      _tileKeys.putIfAbsent(item.id, () => GlobalKey());
+
+  void _onPointerDown(PointerDownEvent e) {
+    _cancelHold();
+    _holdPointer = e.pointer;
+    _holdStart = e.position;
+    _tapCandidate = true;
+    // 선택모드가 아니어도 타이머는 건다 — 꾹 누르는 사이(0.5초) 선택모드로
+    // 들어올 수 있고, 연속선택은 그 시점부터의 누른 시간으로 판단한다.
+    _holdTimer = Timer(_holdDelay, _activateDragSelect);
+  }
+
+  void _onPointerMove(PointerMoveEvent e) {
+    if (e.pointer != _holdPointer) return;
+    if (_dragSelecting) {
+      _selectAlongTo(e.position);
+      return;
+    }
+    // 누른 채 슬롭 이상 움직였으면 스크롤/드래그다 — 연속선택도 빈 곳 탭도 아니다.
+    if ((e.position - _holdStart).distance > kTouchSlop) {
+      _tapCandidate = false;
+      _cancelHold();
+    }
+  }
+
+  void _onPointerUp(PointerEvent e) {
+    if (e.pointer != _holdPointer) return;
+    final bool wasDrag = _dragSelecting;
+    final bool wasTap = _tapCandidate;
+    final Offset down = _holdStart;
+    _cancelHold();
+    _dragRects = <_TileRect>[];
+    _tapCandidate = false;
+    if (wasDrag) {
+      setState(() => _dragSelecting = false);
+      return;
+    }
+    // 거의 안 움직였고 빈 곳에서 시작했으면 빈 곳 탭이다 — 선택을 푼다.
+    // (타일 위에서 시작했으면 타일 쪽 탭/꾹 누르기가 알아서 처리한다.)
+    if (wasTap && _selecting && !_insideAnyTile(down)) _exitSelect();
+  }
+
+  void _cancelHold() {
+    _holdTimer?.cancel();
+    _holdTimer = null;
+    _holdPointer = null;
+    _dragLast = null;
+    _tapCandidate = false;
+  }
+
+  /// 1.7초를 넘겼다. 선택모드일 때만 연속선택을 켠다.
+  void _activateDragSelect() {
+    if (!mounted || !_selecting) return;
+    _dragRects = _collectTileRects();
+    _dragLast = null;
+    if (_dragSelecting) return;
+    setState(() => _dragSelecting = true);
+  }
+
+  /// 지금 지어진 타일들의 화면 사각형을 모은다.
+  List<_TileRect> _collectTileRects() {
+    final List<_TileRect> out = <_TileRect>[];
+    for (final MapEntry<String, GlobalKey> entry in _tileKeys.entries) {
+      final RenderObject? ro = entry.value.currentContext?.findRenderObject();
+      if (ro is! RenderBox || !ro.attached || !ro.hasSize) continue;
+      out.add(_TileRect(entry.key, ro.localToGlobal(Offset.zero) & ro.size));
+    }
+    return out;
+  }
+
+  /// 손가락이 지나간 자리의 항목을 차례로 고른다(빠른 드래그는 사이를 메운다).
+  void _selectAlongTo(Offset global) {
+    final Offset? from = _dragLast;
+    _dragLast = global;
+    if (from == null) {
+      _selectAt(global);
+      return;
+    }
+    final int steps = ((global - from).distance / 24).ceil().clamp(1, 64);
+    for (int i = 1; i <= steps; i++) {
+      _selectAt(Offset.lerp(from, global, i / steps)!);
+    }
+  }
+
+  void _selectAt(Offset global) {
+    for (final _TileRect t in _dragRects) {
+      if (!t.rect.contains(global)) continue;
+      if (_selected.add(t.id)) setState(() {});
+      return;
+    }
+  }
+
+  /// 빈 곳 탭 판정: 그 자리에 항목 타일이 있는가(선택모드 종료용).
+  bool _insideAnyTile(Offset global) {
+    for (final _TileRect t in _collectTileRects()) {
+      if (t.rect.contains(global)) return true;
+    }
+    return false;
+  }
+
+  /// [GalleryModeScreen.highlightPath] 항목이 보이도록 스크롤한다.
+  ///
+  /// 타일은 지연 생성이라, 아직 지어지지 않은(화면 밖 멀리 있는) 항목이면
+  /// 스크롤하지 못한다. 그때는 몇 프레임만 더 기다렸다가 포기한다.
+  void _scrollToHighlight() {
+    final String? target = widget.highlightPath;
+    if (target == null || target.isEmpty) return;
+    if (_highlightTries > 3) return;
+    final BuildContext? ctx = _tileKeys[target]?.currentContext;
+    if (ctx == null) {
+      _highlightTries++;
+      WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+        if (mounted) _scrollToHighlight();
+      });
+      return;
+    }
+    // 위/아래 바에 가리지 않도록 그만큼 내려 잡는다(맨 윗줄이면 안 움직인다).
+    final double inset = _barInsets(context).top;
+    final double height = MediaQuery.sizeOf(context).height;
+    final double alignment =
+        height > 0 ? (inset / height).clamp(0.0, 0.4) : 0.2;
+    Scrollable.ensureVisible(ctx, alignment: alignment);
+  }
+
   // --- 빌드 ---------------------------------------------------------------
 
   @override
@@ -670,7 +997,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
           // 위/아래 바를 화면 위에 겹쳐 그린다 — 바가 숨을 때 본문이 밀리지 않게.
           extendBodyBehindAppBar: true,
           extendBody: true,
-          appBar: _chromeAppBar(context, hasSource),
+          appBar: _chromeAppBar(context, hasSource, visible),
           body: NotificationListener<ScrollNotification>(
             onNotification: (ScrollNotification n) {
               widget.chrome.handle(n);
@@ -706,48 +1033,90 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                           ),
                         ),
                       Expanded(
-                        child: EntryView(
-                          // 바가 덮는 만큼 스크롤 내용에 여백을 준다(스크롤과 함께 사라짐).
-                          scrollPadding: _barInsets(context),
-                          mode: SettingsStore.instance.entryViewMode,
-                          columns: SettingsStore.instance.entryColumns,
-                          // 스크롤 방향과 엇갈림 방식은 각각 따로 고른다.
-                          axis: SettingsStore.instance.galleryAxis ==
-                                  GalleryAxis.horizontal
-                              ? Axis.horizontal
-                              : Axis.vertical,
-                          staggerKind:
-                              SettingsStore.instance.entryStaggerKind,
-                          onZoomIn: SettingsStore.instance.zoomInEntries,
-                          onZoomOut: SettingsStore.instance.zoomOutEntries,
-                          empty: const Center(child: Text('항목이 없습니다')),
-                          // 사진은 잘리지 않게, 모서리 라운딩 없이 보여준다.
-                          tileRadius: 0,
-                          // 배경이 밝으면 라벨 글자색을 뒤집는다(옵션).
-                          invertLabelOnBright:
-                              SettingsStore.instance.invertLabelOnBright,
-                          thumbBuilder: (EntryItem item, double extent) {
-                            final GalleryEntry e = byId[item.id] ??
-                                GalleryEntry(
-                                  name: item.title,
-                                  path: item.id,
-                                  isDir: false,
-                                );
-                            return _thumb(context, e, extent);
-                          },
-                          items: _entryItems(visible),
+                        // 빈 곳 탭으로 선택모드를 끝내는 일은 [Listener]가 직접
+                        // 판정한다(겉도는 TapGestureRecognizer는 핀치 인식기에
+                        // 아레나를 뺏겨 아예 불리지 않는다).
+                        child: RawGestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          gestures: _holdGestures(),
+                          child: Listener(
+                            behavior: HitTestBehavior.translucent,
+                            onPointerDown: _onPointerDown,
+                            onPointerMove: _onPointerMove,
+                            onPointerUp: _onPointerUp,
+                            onPointerCancel: _onPointerUp,
+                            child: EntryView(
+                              // 바가 덮는 만큼 스크롤 내용에 여백을 준다(스크롤과 함께 사라짐).
+                              scrollPadding: _barInsets(context),
+                              mode: SettingsStore.instance.entryViewMode,
+                              columns: SettingsStore.instance.entryColumns,
+                              // 스크롤 방향과 엇갈림 방식은 각각 따로 고른다.
+                              axis: SettingsStore.instance.galleryAxis ==
+                                      GalleryAxis.horizontal
+                                  ? Axis.horizontal
+                                  : Axis.vertical,
+                              staggerKind:
+                                  SettingsStore.instance.entryStaggerKind,
+                              onZoomIn: SettingsStore.instance.zoomInEntries,
+                              onZoomOut: SettingsStore.instance.zoomOutEntries,
+                              empty: Center(
+                                child: Text(widget.mediaOnly
+                                    ? '미디어가 없습니다'
+                                    : '항목이 없습니다'),
+                              ),
+                              // 사진은 잘리지 않게, 모서리 라운딩 없이 보여준다.
+                              tileRadius: 0,
+                              // 드래그 연속선택의 히트테스트·특정 항목 스크롤용 키.
+                              tileKey: _tileKeyOf,
+                              // 배경이 밝으면 라벨 글자색을 뒤집는다(옵션).
+                              invertLabelOnBright:
+                                  SettingsStore.instance.invertLabelOnBright,
+                              thumbBuilder: (EntryItem item, double extent) {
+                                final GalleryEntry e = byId[item.id] ??
+                                    GalleryEntry(
+                                      name: item.title,
+                                      path: item.id,
+                                      isDir: false,
+                                    );
+                                return _thumb(context, e, extent);
+                              },
+                              items: _entryItems(visible),
+                            ),
+                          ),
                         ),
                       ),
                     ],
                   ),
             ),
           ),
-          bottomNavigationBar:
-              hasSource ? _chromeToolbar(context, visible.length) : null,
+          bottomNavigationBar: hasSource && !_selecting
+              ? _chromeToolbar(context, visible.length)
+              : null,
         );
       },
     );
   }
+
+  /// 1.7초 꾹 누르기를 받아 두는 제스처.
+  ///
+  /// 이 인식기가 아레나를 가져가면 그 포인터로는 스크롤이 끌리지 않는다.
+  /// 타일 위에서 시작했다면 타일의 꾹 누르기(0.5초)가 먼저 이겨 이 인식기는
+  /// 밀려나지만, 그때는 이미 타일 쪽이 아레나를 가져가 스크롤이 막힌다.
+  /// 선택모드가 아니면 아예 참가하지 않아 평소 스크롤을 방해하지 않는다.
+  Map<Type, GestureRecognizerFactory> _holdGestures() =>
+      <Type, GestureRecognizerFactory>{
+        _SelectHoldRecognizer:
+            GestureRecognizerFactoryWithHandlers<_SelectHoldRecognizer>(
+          () => _SelectHoldRecognizer(
+            duration: _holdDelay,
+            canStart: () => _selecting,
+          ),
+          (_SelectHoldRecognizer r) {
+            r.onLongPressStart =
+                (LongPressStartDetails _) => _activateDragSelect();
+          },
+        ),
+      };
 
   List<EntryItem> _entryItems(List<GalleryEntry> visible) {
     final SettingsStore s = SettingsStore.instance;
@@ -767,7 +1136,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
           showLabel: _labelVisible(e.kind),
           // 라벨 배경 밝기 판단에 쓸 경로(폴더는 표지 경로가 없어 건너뛴다).
           thumbPath: e.isDir ? null : e.path,
-          onTap: () => _open(e, visible),
+          selected: _selected.contains(e.path),
+          // 선택모드에서는 탭이 '열기' 대신 '고르기'가 된다.
+          onTap: () => _selecting ? _toggleSelect(e) : _open(e, visible),
+          onLongPress: () => _enterSelect(e),
         ),
     ];
   }
@@ -782,35 +1154,90 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     return EdgeInsets.only(top: top, bottom: bottom);
   }
 
+  /// 선택모드 상단 바: 선택 수 · 즐겨찾기 · 이름 변경 · 삭제 · 전체 선택.
+  PreferredSizeWidget _selectionAppBar(
+    BuildContext context,
+    List<GalleryEntry> visible,
+  ) {
+    final List<GalleryEntry> list = _selectedEntries();
+    final bool touchable = _canMutate;
+    // 하나라도 빠져 있으면 채워진 별, 전부 들어 있으면 빈 별(누르면 해제).
+    final bool allFavorite = list.isNotEmpty &&
+        list.every((GalleryEntry e) => FavoritesStore.instance.hasShortcut(e.path));
+    final bool allSelected = visible.isNotEmpty &&
+        visible.every((GalleryEntry e) => _selected.contains(e.path));
+    return AppBar(
+      leading: IconButton(
+        icon: const Icon(Icons.close),
+        tooltip: '선택 해제',
+        onPressed: _exitSelect,
+      ),
+      title: Text('${_selected.length}개 선택'),
+      actions: <Widget>[
+        IconButton(
+          tooltip: '즐겨찾기',
+          icon: Icon(allFavorite ? Icons.star : Icons.star_border),
+          onPressed: list.isEmpty ? null : _actFavorite,
+        ),
+        // 네트워크 저장공간은 이름 변경·삭제를 지원하지 않으므로 즐겨찾기만 보여준다.
+        if (touchable)
+          IconButton(
+            tooltip: '이름 변경',
+            icon: const Icon(Icons.drive_file_rename_outline),
+            onPressed: list.length == 1 ? _actRename : null,
+          ),
+        if (touchable)
+          IconButton(
+            tooltip: '삭제',
+            icon: const Icon(Icons.delete_outline),
+            onPressed: list.isEmpty ? null : _actDelete,
+          ),
+        IconButton(
+          tooltip: allSelected ? '전체 해제' : '전체 선택',
+          icon: Icon(allSelected ? Icons.deselect : Icons.select_all),
+          onPressed: _toggleSelectAll,
+        ),
+      ],
+    );
+  }
+
   /// 스크롤로 숨겨질 때 위로 밀려 올라가는 앱바(레이아웃은 그대로).
-  PreferredSizeWidget _chromeAppBar(BuildContext context, bool hasSource) {
+  PreferredSizeWidget _chromeAppBar(
+    BuildContext context,
+    bool hasSource,
+    List<GalleryEntry> visible,
+  ) {
     final double strip = ShellInsets.stripOf(context);
     final bool showCrumb = hasSource && _navStack.isNotEmpty;
     final double height = kToolbarHeight + (showCrumb ? 36 : 0);
-    final Widget bar = AppBar(
-      title: Text(hasSource ? _current.name : '갤러리모드'),
-      leading: (hasSource && _canBack)
-          ? IconButton(
-              icon: const Icon(Icons.arrow_back),
-              tooltip: '상위 폴더',
-              onPressed: _back,
-            )
-          : null,
-      actions: <Widget>[
-        if (hasSource && !_searching)
-          IconButton(
-            icon: const Icon(Icons.arrow_forward),
-            tooltip: '앞으로',
-            onPressed: _canForward ? _forward : null,
-          ),
-        if (hasSource)
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            tooltip: '새로고침',
-            onPressed: _load,
-          ),
-      ],
-    );
+    // 선택 중에는 앱바가 선택 도구를 맡는다. 경로 줄은 그대로 두어
+    // 선택모드에 들어갈 때 격자가 위로 밀리지 않게 한다(경로 이동은 막는다).
+    final Widget bar = _selecting
+        ? _selectionAppBar(context, visible)
+        : AppBar(
+            title: Text(hasSource ? _current.name : '갤러리모드'),
+            leading: (hasSource && _canBack)
+                ? IconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    tooltip: '상위 폴더',
+                    onPressed: _back,
+                  )
+                : null,
+            actions: <Widget>[
+              if (hasSource && !_searching)
+                IconButton(
+                  icon: const Icon(Icons.arrow_forward),
+                  tooltip: '앞으로',
+                  onPressed: _canForward ? _forward : null,
+                ),
+              if (hasSource)
+                IconButton(
+                  icon: const Icon(Icons.refresh),
+                  tooltip: '새로고침',
+                  onPressed: _load,
+                ),
+            ],
+          );
     return PreferredSize(
       // 탭 바(오버레이) 아래에서 시작하도록 높이를 더한다.
       preferredSize: Size.fromHeight(height + strip),
@@ -822,8 +1249,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
           child: ListenableBuilder(
             listenable: widget.chrome,
             builder: (BuildContext context, Widget? child) => AnimatedSlide(
-              offset:
-                  widget.chrome.visible ? Offset.zero : const Offset(0, -1),
+              // 선택 중에는 접지 않는다(도구를 잃지 않게).
+              offset: (widget.chrome.visible || _selecting)
+                  ? Offset.zero
+                  : const Offset(0, -1),
               duration: const Duration(milliseconds: 160),
               curve: Curves.easeOut,
               child: child,
@@ -842,7 +1271,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                       child: _Breadcrumb(
                         stack: _navStack,
                         index: _navIndex,
-                        onGoTo: _goTo,
+                        onGoTo: _selecting ? null : _goTo,
                       ),
                     ),
                   ),
@@ -1122,6 +1551,32 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   }
 }
 
+/// 드래그 연속선택용 타일 사각형(화면 좌표).
+class _TileRect {
+  final String id;
+  final Rect rect;
+
+  const _TileRect(this.id, this.rect);
+}
+
+/// 선택모드일 때만 1.7초 꾹 누르기를 받아 두는 인식기.
+///
+/// 이 인식기가 아레나를 가져가면 그 포인터로는 스크롤(드래그)이 밀려
+/// 끌리지 않는다. 선택모드가 아니면 아예 참가하지 않는다.
+class _SelectHoldRecognizer extends LongPressGestureRecognizer {
+  _SelectHoldRecognizer({
+    required this.canStart,
+    super.duration,
+  });
+
+  /// 지금 아레나에 참가해도 되는지(선택모드인지).
+  final bool Function() canStart;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) =>
+      canStart() && super.isPointerAllowed(event);
+}
+
 String _fmtSize(int bytes) {
   if (bytes <= 0) return '';
   const List<String> units = <String>['B', 'KB', 'MB', 'GB', 'TB'];
@@ -1195,7 +1650,9 @@ class _Setup extends StatelessWidget {
 class _Breadcrumb extends StatelessWidget {
   final List<GalleryEntry> stack;
   final int index;
-  final ValueChanged<int> onGoTo;
+
+  /// 누르면 그 위치로 이동한다. null이면 이동하지 않는다(선택모드).
+  final ValueChanged<int>? onGoTo;
 
   const _Breadcrumb({
     required this.stack,
@@ -1216,9 +1673,10 @@ class _Breadcrumb extends StatelessWidget {
         ));
       }
       final bool current = i == index;
+      final ValueChanged<int>? goTo = onGoTo;
       children.add(InkWell(
         borderRadius: BorderRadius.circular(6),
-        onTap: () => onGoTo(i),
+        onTap: goTo == null ? null : () => goTo(i),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
           child: Text(

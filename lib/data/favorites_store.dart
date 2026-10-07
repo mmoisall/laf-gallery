@@ -3,36 +3,109 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// 즐겨찾기 항목의 종류.
+enum FavoriteKind {
+  /// 폴더·책 파일 자체를 등록한 '바로가기'.
+  shortcut,
+
+  /// 책 파일 안의 페이지, 폴더 안의 미디어를 가리키는 '북마크'.
+  bookmark,
+}
+
+/// 북마크의 고유 id(같은 대상의 여러 위치를 구분한다).
+String favoriteBookmarkId(String path, int index) => '$path#$index';
+
 /// 즐겨찾기한 파일/폴더 한 건.
 class FavoriteEntry {
+  /// 고유 id. 바로가기는 [path], 북마크는 [favoriteBookmarkId] 값.
   final String id;
+
+  /// 목록에 보여 줄 이름.
   final String name;
+
+  /// 바로가기가 폴더인가(북마크는 false).
   final bool isFolder;
+
+  /// 담고 있는 폴더 경로(표시와 '갤모드로 그 위치 열기'에 쓴다).
   final String location;
+
+  /// 바로가기인지 북마크인지.
+  final FavoriteKind kind;
+
+  /// 열 대상(책 파일·미디어 파일·폴더 경로).
+  final String path;
+
+  /// 북마크 위치: 책은 페이지(0부터), 폴더는 미디어 순번(0부터). 바로가기는 0.
+  final int index;
 
   const FavoriteEntry({
     required this.id,
     required this.name,
     required this.isFolder,
     this.location = '',
+    this.kind = FavoriteKind.shortcut,
+    this.path = '',
+    this.index = 0,
   });
+
+  /// 바로가기 한 건.
+  factory FavoriteEntry.shortcut({
+    required String path,
+    required String name,
+    required bool isFolder,
+    String location = '',
+  }) =>
+      FavoriteEntry(
+        id: path,
+        name: name,
+        isFolder: isFolder,
+        location: location,
+        kind: FavoriteKind.shortcut,
+        path: path,
+      );
+
+  /// 북마크 한 건(책 페이지 / 폴더 안 미디어).
+  factory FavoriteEntry.bookmark({
+    required String path,
+    required String name,
+    required int index,
+    String location = '',
+    bool isFolder = false,
+  }) =>
+      FavoriteEntry(
+        id: favoriteBookmarkId(path, index),
+        name: name,
+        isFolder: isFolder,
+        location: location,
+        kind: FavoriteKind.bookmark,
+        path: path,
+        index: index,
+      );
 
   Map<String, Object?> toJson() => <String, Object?>{
         'id': id,
         'name': name,
         'folder': isFolder,
         'loc': location,
+        'kind': kind == FavoriteKind.bookmark ? 'b' : 's',
+        'path': path,
+        'idx': index,
       };
 
   static FavoriteEntry? fromJson(Object? raw) {
     if (raw is! Map) return null;
     final Object? id = raw['id'];
     if (id is! String || id.isEmpty) return null;
+    final bool bookmark = raw['kind'] == 'b';
     return FavoriteEntry(
       id: id,
       name: raw['name'] as String? ?? id,
       isFolder: raw['folder'] as bool? ?? false,
       location: raw['loc'] as String? ?? '',
+      // 예전 저장값에는 kind/path가 없다 -> 바로가기로 본다.
+      kind: bookmark ? FavoriteKind.bookmark : FavoriteKind.shortcut,
+      path: raw['path'] as String? ?? id,
+      index: raw['idx'] as int? ?? 0,
     );
   }
 }
@@ -56,6 +129,22 @@ class FavoritesStore extends ChangeNotifier {
   List<FavoriteEntry> get entries => List<FavoriteEntry>.unmodifiable(_entries);
 
   bool contains(String id) => _entries.any((FavoriteEntry e) => e.id == id);
+
+  /// 바로가기(폴더·책 파일 자체)가 등록돼 있는가.
+  bool hasShortcut(String path) => contains(path);
+
+  /// 그 대상에 등록된 북마크들(위치 오름차순).
+  List<FavoriteEntry> bookmarksOf(String path) {
+    final List<FavoriteEntry> out = _entries
+        .where((FavoriteEntry e) =>
+            e.kind == FavoriteKind.bookmark && e.path == path)
+        .toList();
+    out.sort((FavoriteEntry a, FavoriteEntry b) => a.index.compareTo(b.index));
+    return out;
+  }
+
+  bool hasBookmark(String path, int index) =>
+      contains(favoriteBookmarkId(path, index));
 
   static Future<void> init() async {
     final SharedPreferences p = await SharedPreferences.getInstance();
@@ -99,6 +188,34 @@ class FavoritesStore extends ChangeNotifier {
     add(entry);
     return true;
   }
+
+  /// 바로가기를 켜고 끈다. 켜졌으면 true.
+  bool toggleShortcut({
+    required String path,
+    required String name,
+    required bool isFolder,
+    String location = '',
+  }) =>
+      toggle(FavoriteEntry.shortcut(
+        path: path,
+        name: name,
+        isFolder: isFolder,
+        location: location,
+      ));
+
+  /// 북마크를 켜고 끈다. 켜졌으면 true.
+  bool toggleBookmark({
+    required String path,
+    required String name,
+    required int index,
+    String location = '',
+  }) =>
+      toggle(FavoriteEntry.bookmark(
+        path: path,
+        name: name,
+        index: index,
+        location: location,
+      ));
 
   void _persist() {
     final List<String> raw =

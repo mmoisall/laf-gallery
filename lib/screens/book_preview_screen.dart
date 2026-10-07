@@ -1,21 +1,59 @@
-import 'dart:io';
+import 'dart:async';
+import 'dart:collection';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
-import '../data/archive_utils.dart';
-import '../data/cover_cache.dart';
-import '../data/external_open.dart';
-import '../data/text_preview.dart';
-import '../widgets/tab_stack.dart';
+import '../data/book_document.dart';
+import '../data/favorites_store.dart';
+import '../data/history_store.dart';
+import '../data/settings_store.dart';
+import 'book_gallery_screen.dart';
+import 'open_file.dart';
 
-/// How many preview lines are shown for a text file.
-const int kTextPreviewLines = 20;
+/// 썸네일 동시 로딩 수 상한(메모리 폭주 방지).
+const int _kMaxConcurrentLoads = 3;
 
-/// 갤러리모드에서 책파일/텍스트를 눌렀을 때 나오는 미리보기 화면.
+/// 디코드된 썸네일 캐시 상한(장).
+const int _kThumbCacheCap = 16;
+
+/// 책 파일을 눌렀을 때 띄우는 미리보기 화면.
 ///
-/// 책파일(zip/cbz/rar/cbr/7z/pdf)은 첫장 썸네일을 카드로 보여주고,
-/// 텍스트 파일은 앞부분 몇 줄을 고정폭으로 보여준다. 하단 버튼으로
-/// 갤러리모드/리딩모드로 열거나 연결프로그램·바로가기를 쓸 수 있다.
+/// 뒤 화면을 블러 + 어둡게 가리고, 가운데에 표지(1페이지)를 크게, 그 아래에
+/// 다음 페이지 몇 장을 미리 보여준다. 하단 버튼으로 리딩모드/갤러리모드로
+/// 열거나 연결프로그램·즐겨찾기·바로가기를 쓸 수 있다.
+Future<void> showBookPreview(
+  BuildContext context, {
+  required String path,
+  required String name,
+}) async {
+  // opaque:false라야 뒤 화면이 남아 있어 BackdropFilter가 그 화면을 문질러
+  // 흐리게 만들 수 있다.
+  //
+  // 라우트가 닫힐 때까지 기다리지 않는다 — 여러 파일을 연달아 여는
+  // 호출부(공유 등)가 미리보기에 막히지 않도록.
+  unawaited(
+    Navigator.of(context).push<void>(
+      PageRouteBuilder<void>(
+        opaque: false,
+        barrierColor: Colors.transparent,
+        barrierDismissible: false,
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 140),
+        pageBuilder: (BuildContext context, Animation<double> a,
+                Animation<double> b) =>
+            BookPreviewScreen(path: path, name: name),
+        transitionsBuilder: (BuildContext context, Animation<double> a,
+                Animation<double> b, Widget child) =>
+            FadeTransition(opacity: a, child: child),
+      ),
+    ),
+  );
+}
+
+/// 책 파일 미리보기 화면.
 class BookPreviewScreen extends StatefulWidget {
   /// 로컬 파일 경로(캐시 복사본 가능).
   final String path;
@@ -23,442 +61,583 @@ class BookPreviewScreen extends StatefulWidget {
   /// 표시 이름.
   final String name;
 
-  final int sizeBytes;
-  final int mtimeMs;
-
-  /// 없으면 이름(확장자)으로 추정한다.
-  final String? mimeType;
-
-  /// 갤러리모드로 열기(책 내용 페이지들을 그리드로).
-  final Future<void> Function(BuildContext context)? onOpenGallery;
-
-  /// 리딩모드로 열기.
-  final Future<void> Function(BuildContext context)? onOpenReading;
-
   const BookPreviewScreen({
     super.key,
     required this.path,
     required this.name,
-    this.sizeBytes = 0,
-    this.mtimeMs = 0,
-    this.mimeType,
-    this.onOpenGallery,
-    this.onOpenReading,
   });
 
   @override
-  State<BookPreviewScreen> createState() => _BookPreviewScreenState();
+  State<BookPreviewScreen> createState() => BookPreviewScreenState();
 }
 
-class _BookPreviewScreenState extends State<BookPreviewScreen> {
-  Future<TextPreviewData?>? _textFuture;
-  Future<String?>? _coverFuture;
+class BookPreviewScreenState extends State<BookPreviewScreen> {
+  BookDocument? _doc;
+  int _pageCount = 0;
+  bool _loading = true;
+  Object? _error;
 
-  bool get _isText => TextPreview.isTextName(widget.name);
-  bool get _isBook => CoverCache.isBookName(widget.name);
+  /// 문서 세대. 다시 시도 때마다 올려 이전 로딩 결과를 버린다.
+  int _generation = 0;
+
+  /// 삽입 순서 = 최근 사용 순(LRU).
+  final LinkedHashMap<int, Uint8List> _cache =
+      LinkedHashMap<int, Uint8List>();
+
+  /// 큐에 있거나 로딩 중인 페이지 번호.
+  final Set<int> _pending = <int>{};
+
+  /// 로딩에 실패한 페이지 번호(무한 재시도 방지).
+  final Set<int> _failed = <int>{};
+
+  final Queue<int> _queue = Queue<int>();
+  int _active = 0;
+
+  /// 현재 연 문서(테스트/연결용). dispose 후에는 null.
+  @visibleForTesting
+  BookDocument? get document => _doc;
 
   @override
   void initState() {
     super.initState();
-    _loadPreview();
+    _openDocument();
   }
 
   @override
-  void didUpdateWidget(BookPreviewScreen oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.path != widget.path ||
-        oldWidget.mtimeMs != widget.mtimeMs ||
-        oldWidget.sizeBytes != widget.sizeBytes ||
-        oldWidget.name != widget.name) {
-      _loadPreview();
+  void dispose() {
+    final BookDocument? doc = _doc;
+    _doc = null;
+    if (doc != null) unawaited(doc.dispose());
+    super.dispose();
+  }
+
+  // --- 문서 열기 ----------------------------------------------------------
+
+  Future<void> _openDocument() async {
+    _generation++;
+    final BookDocument? previous = _doc;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _pageCount = 0;
+      _doc = null;
+      _cache.clear();
+      _pending.clear();
+      _failed.clear();
+      _queue.clear();
+      _active = 0;
+    });
+    if (previous != null) {
+      try {
+        await previous.dispose();
+      } catch (_) {
+        // 이미 닫혔거나 닫기 실패: 무시.
+      }
+    }
+    final BookDocument doc;
+    try {
+      doc = await openBookDocument(widget.path);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = e;
+        _loading = false;
+      });
+      return;
+    }
+    if (!mounted) {
+      unawaited(doc.dispose());
+      return;
+    }
+    setState(() {
+      _doc = doc;
+      _pageCount = doc.pageCount;
+      _loading = false;
+    });
+  }
+
+  // --- 썸네일 -------------------------------------------------------------
+
+  void _requestThumb(int index) {
+    if (_cache.containsKey(index) ||
+        _failed.contains(index) ||
+        !_pending.add(index)) {
+      return;
+    }
+    _queue.add(index);
+    _pumpQueue();
+  }
+
+  void _pumpQueue() {
+    final BookDocument? doc = _doc;
+    if (doc == null) return;
+    final int gen = _generation;
+    while (_active < _kMaxConcurrentLoads && _queue.isNotEmpty) {
+      final int index = _queue.removeFirst();
+      _active++;
+      _loadThumb(doc, index, gen).whenComplete(() {
+        if (gen != _generation) return;
+        _active--;
+        if (mounted) setState(() {});
+        _pumpQueue();
+      });
     }
   }
 
-  void _loadPreview() {
-    if (_isText) {
-      _textFuture = TextPreview.load(widget.path);
-      _coverFuture = null;
-    } else {
-      _coverFuture = CoverCache.instance.coverFor(
-        widget.path,
-        mtimeMs: widget.mtimeMs,
-        sizeBytes: widget.sizeBytes,
-      );
-      _textFuture = null;
+  Future<void> _loadThumb(BookDocument doc, int index, int gen) async {
+    try {
+      final Uint8List bytes = await doc.pageBytes(index);
+      if (gen != _generation || !mounted) return;
+      _putCache(index, bytes);
+    } catch (_) {
+      if (gen == _generation) _failed.add(index);
+    } finally {
+      _pending.remove(index);
     }
   }
 
-  /// 뒤로가기: 탭 스택이 있으면 그 안에서, 없으면 네비게이터에서 되돌린다.
-  void _goBack() {
-    final TabStack? stack = TabStackScope.maybeOf(context);
-    if (stack != null && stack.pop()) return;
-    Navigator.maybePop(context);
+  void _putCache(int index, Uint8List bytes) {
+    _cache.remove(index);
+    _cache[index] = bytes;
+    while (_cache.length > _kThumbCacheCap) {
+      _cache.remove(_cache.keys.first);
+    }
+  }
+
+  Uint8List? _getCache(int index) {
+    final Uint8List? bytes = _cache.remove(index);
+    if (bytes != null) _cache[index] = bytes; // 최근 사용으로 이동.
+    return bytes;
+  }
+
+  // --- 동작 ---------------------------------------------------------------
+
+  /// 지금 눌러야 할 즐겨찾기(바로가기) 상태.
+  bool get _isShortcut => FavoritesStore.instance.hasShortcut(widget.path);
+
+  /// 책이 든 폴더 경로(즐겨찾기 위치 표시에 쓴다).
+  String get _folder {
+    final String path = widget.path;
+    for (int i = path.length - 1; i > 0; i--) {
+      final String ch = path[i];
+      if (ch == '/' || ch == '\\') return path.substring(0, i);
+    }
+    return '';
   }
 
   void _say(String message) {
     if (!mounted) return;
-    final ScaffoldMessengerState? messenger = ScaffoldMessenger.maybeOf(context);
-    messenger
+    ScaffoldMessenger.maybeOf(context)
       ?..clearSnackBars()
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _runOpen(
-    Future<void> Function(BuildContext context)? action,
-    String label,
-  ) async {
-    if (action == null) {
-      _say('$label 기능이 아직 연결되어 있지 않습니다.');
-      return;
-    }
-    try {
-      await action(context);
-    } catch (_) {
-      _say('$label 중 오류가 발생했습니다.');
-    }
+  void _close() => Navigator.of(context).maybePop();
+
+  /// 리딩모드로 연다([startPage]는 0부터).
+  void _openReading(int startPage) {
+    openBookReading(
+      context,
+      path: widget.path,
+      name: widget.name,
+      ask: false,
+      startPage: startPage,
+    );
   }
 
-  /// 연결프로그램: 설치된 앱 목록을 보여주고 선택한 앱으로 연다.
-  Future<void> _openWith() async {
-    final String mime = _guessMime(widget.name, widget.mimeType);
-    List<OpenWithTarget> targets;
-    try {
-      targets = await ExternalOpen.resolveOpeners(mime);
-    } catch (_) {
-      targets = const <OpenWithTarget>[];
-    }
-    if (!mounted) return;
-    if (targets.isEmpty) {
-      _say('이 파일을 열 수 있는 앱을 찾지 못했습니다.');
+  /// 갤러리모드(책 페이지 그리드)로 연다.
+  void _openGallery() {
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (BuildContext _) =>
+              BookGalleryScreen(path: widget.path, name: widget.name),
+        ),
+      ),
+    );
+  }
+
+  /// 즐겨찾기(바로가기) 등록을 켜고 끈다.
+  void _toggleFavorite() {
+    final bool on = FavoritesStore.instance.toggleShortcut(
+      path: widget.path,
+      name: widget.name,
+      isFolder: false,
+      location: _folder,
+    );
+    setState(() {});
+    _say(on ? '즐겨찾기에 추가했습니다.' : '즐겨찾기에서 제거했습니다.');
+  }
+
+  /// 즐겨찾기(바로가기)를 켜고 즐겨찾기 탭 이동을 안내한다(중복 등록 금지).
+  void _addShortcut() {
+    if (_isShortcut) {
+      _say('이미 등록된 바로가기입니다');
       return;
     }
-    final OpenWithTarget? picked = await showModalBottomSheet<OpenWithTarget>(
-      context: context,
-      showDragHandle: true,
-      builder: (BuildContext sheetContext) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
+    FavoritesStore.instance.toggleShortcut(
+      path: widget.path,
+      name: widget.name,
+      isFolder: false,
+      location: _folder,
+    );
+    setState(() {});
+    _say('즐겨찾기에 바로가기를 추가했습니다');
+  }
+
+  // --- 빌드 ---------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: SettingsStore.instance,
+      builder: (BuildContext context, Widget? _) => Scaffold(
+        backgroundColor: Colors.transparent,
+        body: Stack(
           children: <Widget>[
-            const ListTile(
-              dense: true,
-              title: Text('연결프로그램', style: TextStyle(fontWeight: FontWeight.bold)),
-            ),
-            for (final OpenWithTarget target in targets)
-              ListTile(
-                leading: const Icon(Icons.apps_rounded),
-                title: Text(target.label),
-                subtitle: Text(target.package),
-                onTap: () => Navigator.of(sheetContext).pop(target),
+            // 뒤 화면을 흐리게 + 어둡게 가린다.
+            Positioned.fill(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: 0.72),
+                ),
               ),
+            ),
+            SafeArea(
+              child: Column(
+                children: <Widget>[
+                  _topBar(),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(0, 4, 0, 12),
+                      child: Column(
+                        children: <Widget>[
+                          _cover(),
+                          const SizedBox(height: 14),
+                          _nextStrip(),
+                        ],
+                      ),
+                    ),
+                  ),
+                  _actions(),
+                ],
+              ),
+            ),
           ],
         ),
       ),
     );
-    if (picked == null || !mounted) return;
-    bool ok;
-    try {
-      ok = await ExternalOpen.openWith(
-        widget.path,
-        mimeType: mime,
-        packageName: picked.package,
-      );
-    } catch (_) {
-      ok = false;
-    }
-    if (!mounted) return;
-    if (!ok) _say('연결프로그램을 실행하지 못했습니다.');
   }
 
-  /// 바로가기: 홈 화면 바로가기를 만든다(LAF 리딩모드 / 다른앱).
-  Future<void> _pinShortcut() async {
-    bool supported;
-    try {
-      supported = await ExternalOpen.canPinShortcut();
-    } catch (_) {
-      supported = false;
-    }
-    if (!mounted) return;
-    if (!supported) {
-      _say('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다.');
-      return;
-    }
-    final String? target = await showDialog<String>(
-      context: context,
-      builder: (BuildContext dialogContext) => SimpleDialog(
-        title: const Text('바로가기 추가'),
-        children: <Widget>[
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(dialogContext).pop('laf'),
-            child: const Text('LAF 리딩모드로 열기'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(dialogContext).pop('external'),
-            child: const Text('다른앱으로 열기'),
-          ),
-        ],
-      ),
-    );
-    if (target == null || !mounted) return;
-    final String mime = _guessMime(widget.name, widget.mimeType);
-    String? packageName;
-    if (target == 'external') {
-      List<OpenWithTarget> targets;
-      try {
-        targets = await ExternalOpen.resolveOpeners(mime);
-      } catch (_) {
-        targets = const <OpenWithTarget>[];
-      }
-      if (!mounted) return;
-      if (targets.isEmpty) {
-        _say('바로가기로 연결할 앱을 찾지 못했습니다.');
-        return;
-      }
-      packageName = targets.first.package;
-    }
-    bool ok;
-    try {
-      ok = await ExternalOpen.pinShortcut(
-        filePath: widget.path,
-        label: widget.name,
-        target: target,
-        packageName: packageName,
-        mimeType: mime,
-      );
-    } catch (_) {
-      ok = false;
-    }
-    if (!mounted) return;
-    _say(ok ? '홈 화면에 바로가기를 추가했습니다.' : '바로가기를 추가하지 못했습니다.');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        leading: IconButton(
-          icon: const Icon(Icons.arrow_back),
-          tooltip: '뒤로',
-          onPressed: _goBack,
+  Widget _topBar() {
+    return Row(
+      children: <Widget>[
+        IconButton(
+          icon: const Icon(Icons.close),
+          color: Colors.white,
+          tooltip: '닫기',
+          onPressed: _close,
         ),
-        title: Text(widget.name, overflow: TextOverflow.ellipsis),
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              _isText ? _buildTextPreview() : _buildCoverPreview(),
-              const SizedBox(height: 18),
-              _buildMeta(),
-              const SizedBox(height: 22),
-              _buildActions(),
-            ],
+        Expanded(
+          child: Text(
+            widget.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
-      ),
+        const SizedBox(width: 12),
+      ],
     );
   }
 
-  // ── 미리보기 카드 ─────────────────────────────────────────────
-
-  Widget _buildTextPreview() {
-    return FutureBuilder<TextPreviewData?>(
-      future: _textFuture,
-      builder: (BuildContext context, AsyncSnapshot<TextPreviewData?> snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return _previewCard(
-            const SizedBox(height: 220, child: Center(child: CircularProgressIndicator())),
-          );
-        }
-        final TextPreviewData? data = snapshot.data;
-        if (data == null) {
-          return _previewCard(_placeholderCard(Icons.description_outlined, '미리보기를 표시할 수 없습니다.'));
-        }
-        final int total = data.text.isEmpty ? 0 : data.text.split('\n').length;
-        final int shown = total > kTextPreviewLines ? kTextPreviewLines : total;
-        final String body = data.text.isEmpty
-            ? '(빈 파일)'
-            : data.text.split('\n').take(kTextPreviewLines).join('\n');
-        return _previewCard(
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  body,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12.5,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  '${_encodingLabel(data.encoding)} · ${data.lineCount}줄'
-                  '${shown < data.lineCount ? ' 중 $shown줄 표시' : ''}'
-                  '${data.truncated ? ' · 앞부분만' : ''}',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+  /// 가운데 큰 표지(1페이지).
+  Widget _cover() {
+    final Size screen = MediaQuery.sizeOf(context);
+    final double width = math.min(
+      screen.width * 0.72,
+      screen.height * 0.46 * (2 / 3),
     );
-  }
-
-  Widget _buildCoverPreview() {
-    return FutureBuilder<String?>(
-      future: _coverFuture,
-      builder: (BuildContext context, AsyncSnapshot<String?> snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return _previewCard(
-            const AspectRatio(
-              aspectRatio: 2 / 3,
-              child: Center(child: CircularProgressIndicator()),
-            ),
-          );
-        }
-        final String? coverPath = snapshot.data;
-        if (coverPath == null) {
-          return _previewCard(
-            AspectRatio(
-              aspectRatio: 2 / 3,
-              child: _placeholderCard(Icons.menu_book_rounded, '첫장 미리보기를 만들 수 없습니다.'),
-            ),
-          );
-        }
-        return _previewCard(
-          AspectRatio(
-            aspectRatio: 2 / 3,
-            child: Image.file(
-              File(coverPath),
-              fit: BoxFit.cover,
-              errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
-                  _placeholderCard(Icons.menu_book_rounded, '첫장 미리보기를 표시할 수 없습니다.'),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  /// 중앙 카드: 좌우 여백 + 16px 라운딩 + 2겹 soft 그림자.
-  Widget _previewCard(Widget child, {double width = 260}) {
-    final ThemeData theme = Theme.of(context);
-    return Center(
-      child: SizedBox(
-        width: width,
+    final Widget inner = _coverContent();
+    return SizedBox(
+      width: width,
+      child: AspectRatio(
+        aspectRatio: 2 / 3,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             boxShadow: <BoxShadow>[
               BoxShadow(
-                color: Colors.black.withValues(alpha: 0.20),
-                blurRadius: 34,
+                color: Colors.black.withValues(alpha: 0.35),
+                blurRadius: 30,
                 spreadRadius: -6,
-                offset: const Offset(0, 14),
-              ),
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.10),
-                blurRadius: 8,
-                spreadRadius: -2,
-                offset: const Offset(0, 3),
+                offset: const Offset(0, 12),
               ),
             ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
-            child: child,
+            borderRadius: BorderRadius.circular(14),
+            child: inner,
           ),
         ),
       ),
     );
   }
 
-  Widget _placeholderCard(IconData icon, String message) {
-    final ThemeData theme = Theme.of(context);
-    return Center(
+  Widget _coverContent() {
+    if (_loading) {
+      return _box(child: const CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return _box(
+        child: const Icon(
+          Icons.menu_book_rounded,
+          size: 64,
+          color: Colors.white54,
+        ),
+        message: '책을 열 수 없습니다.',
+      );
+    }
+    final Uint8List? bytes = _getCache(0);
+    if (bytes == null) {
+      _requestThumb(0);
+      if (_failed.contains(0)) {
+        return _box(
+          child: const Icon(
+            Icons.broken_image_outlined,
+            size: 64,
+            color: Colors.white54,
+          ),
+          message: '표지를 표시할 수 없습니다.',
+        );
+      }
+      return _box(child: const CircularProgressIndicator());
+    }
+    return Image.memory(
+      bytes,
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+      errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
+          _box(
+        child: const Icon(
+          Icons.broken_image_outlined,
+          size: 64,
+          color: Colors.white54,
+        ),
+        message: '표지를 표시할 수 없습니다.',
+      ),
+    );
+  }
+
+  Widget _box({required Widget child, String? message}) {
+    return Container(
+      color: Colors.black.withValues(alpha: 0.35),
+      alignment: Alignment.center,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(icon, size: 64, color: theme.colorScheme.onSurfaceVariant),
-          const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              message,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall,
+          child,
+          if (message != null) ...<Widget>[
+            const SizedBox(height: 10),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
             ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 다음 페이지 N장(N = 설정값) 미리보기.
+  Widget _nextStrip() {
+    if (_loading || _error != null || _pageCount <= 1) {
+      return const SizedBox.shrink();
+    }
+    final int count = SettingsStore.instance.bookPreviewCount.clamp(1, 8);
+    final List<int> indices = <int>[
+      for (int i = 1; i <= count && i < _pageCount; i++) i,
+    ];
+    if (indices.isEmpty) return const SizedBox.shrink();
+    return SizedBox(
+      height: 108,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: indices.length,
+        separatorBuilder: (BuildContext context, int _) =>
+            const SizedBox(width: 8),
+        itemBuilder: (BuildContext context, int i) {
+          final int index = indices[i];
+          return Tooltip(
+            message: '${index + 1}페이지',
+            child: GestureDetector(
+              onTap: () => _openReading(index),
+              child: SizedBox(
+                width: 72,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    color: Colors.white.withValues(alpha: 0.08),
+                  ),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: _nextThumb(index),
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _nextThumb(int index) {
+    final Uint8List? bytes = _getCache(index);
+    if (bytes == null) {
+      _requestThumb(index);
+      return Center(
+        child: _failed.contains(index)
+            ? const Icon(Icons.broken_image_outlined,
+                size: 20, color: Colors.white54)
+            : Text(
+                '${index + 1}',
+                style: const TextStyle(color: Colors.white54, fontSize: 13),
+              ),
+      );
+    }
+    return Image.memory(
+      bytes,
+      fit: BoxFit.cover,
+      gaplessPlayback: true,
+      errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
+          const Center(
+        child: Icon(Icons.broken_image_outlined,
+            size: 20, color: Colors.white54),
+      ),
+    );
+  }
+
+  // --- 버튼 ---------------------------------------------------------------
+
+  Widget _actions() {
+    final HistoryEntry? entry = HistoryStore.instance.byId(widget.path);
+    final int last = entry?.lastPage ?? 0;
+    final bool hasHistory = last > 0;
+    final int total =
+        (entry?.pageCount ?? 0) > 0 ? entry!.pageCount : _pageCount;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.30),
+        border: Border(
+          top: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          if (hasHistory) ...<Widget>[
+            Text(
+              total > 0
+                  ? '$last / $total · ${(last / total * 100).round()}%'
+                  : '$last페이지',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: _button(
+                    '처음부터',
+                    Icons.replay,
+                    outlined: true,
+                    onPressed: () => _openReading(0),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _button(
+                    '이어보기',
+                    Icons.play_arrow_rounded,
+                    onPressed: () => _openReading(last - 1),
+                  ),
+                ),
+              ],
+            ),
+          ] else
+            _button(
+              '처음부터',
+              Icons.play_arrow_rounded,
+              onPressed: () => _openReading(0),
+            ),
+          const SizedBox(height: 8),
+          _button(
+            '갤러리모드로 열기',
+            Icons.grid_view_rounded,
+            outlined: true,
+            onPressed: _openGallery,
+          ),
+          const SizedBox(height: 8),
+          _button(
+            '다른앱에서 열기',
+            Icons.open_in_new_rounded,
+            outlined: true,
+            onPressed: () => openWithExternal(
+              context,
+              widget.path,
+              widget.name,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _toggleFavorite,
+                  icon: Icon(
+                    _isShortcut ? Icons.star : Icons.star_border,
+                    size: 18,
+                    color: _isShortcut ? Colors.amber : null,
+                  ),
+                  label: const Text('즐겨찾기'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _addShortcut,
+                  icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                  label: const Text('바로가기'),
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  // ── 라벨 / 버튼 ───────────────────────────────────────────────
-
-  Widget _buildMeta() {
-    final ThemeData theme = Theme.of(context);
-    final List<String> parts = <String>[
-      _kindLabel(widget.name),
-      if (widget.sizeBytes > 0) _formatBytes(widget.sizeBytes),
-      _guessMime(widget.name, widget.mimeType),
-    ];
-    return Column(
-      children: <Widget>[
-        Text(
-          widget.name,
-          textAlign: TextAlign.center,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.titleSmall,
-        ),
-        const SizedBox(height: 4),
-        Text(
-          parts.join('  ·  '),
-          textAlign: TextAlign.center,
-          style: theme.textTheme.bodySmall,
-        ),
-      ],
-    );
-  }
-
-  Widget _buildActions() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        if (_isBook)
-          _actionButton(
-            '갤러리모드로 열기',
-            Icons.grid_view_rounded,
-            () => _runOpen(widget.onOpenGallery, '갤러리모드로 열기'),
-          ),
-        _actionButton(
-          '리딩모드로 열기',
-          Icons.menu_book_rounded,
-          () => _runOpen(widget.onOpenReading, '리딩모드로 열기'),
-        ),
-        _actionButton('연결프로그램', Icons.open_in_new_rounded, _openWith),
-        if (_isBook)
-          _actionButton(
-            '바로가기',
-            Icons.add_to_home_screen_rounded,
-            _pinShortcut,
-            outlined: true,
-          ),
-      ],
-    );
-  }
-
-  Widget _actionButton(
+  Widget _button(
     String label,
-    IconData icon,
-    VoidCallback onPressed, {
+    IconData icon, {
+    required VoidCallback onPressed,
     bool outlined = false,
   }) {
     final Widget child = Row(
@@ -469,95 +648,15 @@ class _BookPreviewScreenState extends State<BookPreviewScreen> {
         Text(label),
       ],
     );
-    final EdgeInsets margin = const EdgeInsets.only(bottom: 10);
     if (outlined) {
-      return Padding(
-        padding: margin,
+      return SizedBox(
+        height: 46,
         child: OutlinedButton(onPressed: onPressed, child: child),
       );
     }
-    return Padding(
-      padding: margin,
+    return SizedBox(
+      height: 46,
       child: FilledButton(onPressed: onPressed, child: child),
     );
-  }
-}
-
-// ── 작은 헬퍼(다른 파일을 건드리지 않기 위해 이 파일 안에 둔다) ──────
-
-/// 사람이 읽기 쉬운 인코딩 이름.
-String _encodingLabel(String encoding) {
-  if (encoding.isEmpty) return '텍스트';
-  return encoding.toUpperCase();
-}
-
-/// 바이트 크기를 읽기 쉬운 문자열로.
-String _formatBytes(int bytes) {
-  if (bytes < 1024) return '$bytes B';
-  const List<String> units = <String>['KB', 'MB', 'GB', 'TB'];
-  double value = bytes / 1024;
-  int unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit += 1;
-  }
-  final String text = value >= 100 || value == value.roundToDouble()
-      ? value.toStringAsFixed(0)
-      : value.toStringAsFixed(1);
-  return '$text ${units[unit]}';
-}
-
-/// 파일 종류 라벨.
-String _kindLabel(String name) {
-  final String ext = lowerExtension(name);
-  if (CoverCache.isBookName(name)) {
-    return '${ext.substring(1).toUpperCase()} 책파일';
-  }
-  if (TextPreview.isTextName(name)) {
-    return '${ext.substring(1).toUpperCase()} 텍스트';
-  }
-  return ext.isEmpty ? '파일' : ext.substring(1).toUpperCase();
-}
-
-/// mime 추정: 주어진 값 우선, 없으면 확장자로.
-String _guessMime(String name, String? mimeType) {
-  if (mimeType != null && mimeType.isNotEmpty) return mimeType;
-  switch (lowerExtension(name)) {
-    case '.zip':
-      return 'application/zip';
-    case '.cbz':
-      return 'application/vnd.comicbook+zip';
-    case '.rar':
-      return 'application/vnd.rar';
-    case '.cbr':
-      return 'application/vnd.comicbook-rar';
-    case '.7z':
-      return 'application/x-7z-compressed';
-    case '.pdf':
-      return 'application/pdf';
-    case '.txt':
-    case '.text':
-    case '.log':
-      return 'text/plain';
-    case '.md':
-    case '.markdown':
-      return 'text/markdown';
-    case '.csv':
-      return 'text/csv';
-    case '.tsv':
-      return 'text/tab-separated-values';
-    case '.json':
-      return 'application/json';
-    case '.xml':
-      return 'application/xml';
-    case '.html':
-    case '.htm':
-      return 'text/html';
-    case '.css':
-      return 'text/css';
-    case '.js':
-      return 'text/javascript';
-    default:
-      return 'application/octet-stream';
   }
 }

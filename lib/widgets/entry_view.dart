@@ -110,6 +110,12 @@ class EntryView extends StatelessWidget {
   /// 엇갈림 배치 방식.
   final StaggerKind staggerKind;
 
+  /// 타일(목록 모드에서는 한 줄)에 붙일 키. 없으면 [EntryItem.id] 키를 쓴다.
+  ///
+  /// 부모가 항목별 [GlobalKey]를 넘기면 그 키로 타일의 화면 사각형을 얻을 수
+  /// 있다(드래그 연속선택의 히트테스트, 특정 항목으로 스크롤에 쓴다).
+  final Key? Function(EntryItem item)? tileKey;
+
   const EntryView({
     super.key,
     required this.items,
@@ -117,6 +123,7 @@ class EntryView extends StatelessWidget {
     this.columns = 4,
     this.empty,
     this.thumbBuilder,
+    this.tileKey,
     this.onZoomOut,
     this.onZoomIn,
     this.shrinkWrap = false,
@@ -315,7 +322,7 @@ class EntryView extends StatelessWidget {
               : _GroupHeader(label: label);
         }
         final EntryItem it = row.item!;
-        final Widget tile = ListTile(
+        final Widget tile = _keyed(it, ListTile(
           dense: true,
           leading: _listThumb(context, it, 48,
               const Icon(Icons.insert_drive_file_outlined)),
@@ -347,7 +354,7 @@ class EntryView extends StatelessWidget {
                   : null),
           onTap: it.onTap,
           onLongPress: it.onLongPress,
-        );
+        ));
         return horizontal ? SizedBox(width: rowWidth, child: tile) : tile;
       },
     );
@@ -375,7 +382,7 @@ class EntryView extends StatelessWidget {
               : _GroupHeader(label: label);
         }
         final EntryItem it = row.item!;
-        final Widget tile = SizedBox(
+        final Widget tile = _keyed(it, SizedBox(
           height: 40,
           child: InkWell(
             onTap: it.onTap,
@@ -419,7 +426,7 @@ class EntryView extends StatelessWidget {
               ),
             ),
           ),
-        );
+        ));
         return horizontal ? SizedBox(width: rowWidth, child: tile) : tile;
       },
     );
@@ -442,6 +449,14 @@ class EntryView extends StatelessWidget {
   }
 
   // --- 공통 ---------------------------------------------------------------
+
+  /// 항목 타일(또는 목록 한 줄)에 부모가 준 키([tileKey])를 붙인다.
+  ///
+  /// 키가 없으면 그대로 둔다(기본 키는 각 모드에서 이미 붙인다).
+  Widget _keyed(EntryItem item, Widget tile) {
+    final Key? key = tileKey?.call(item);
+    return key == null ? tile : KeyedSubtree(key: key, child: tile);
+  }
 
   Widget _tile(BuildContext context, EntryItem item, double extent) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
@@ -540,7 +555,7 @@ class EntryView extends StatelessWidget {
     }
     if (tileRadius <= 0) {
       return GestureDetector(
-        key: ValueKey<String>(item.id),
+        key: tileKey?.call(item) ?? ValueKey<String>(item.id),
         behavior: HitTestBehavior.opaque,
         onTap: item.onTap,
         onLongPress: item.onLongPress,
@@ -548,7 +563,7 @@ class EntryView extends StatelessWidget {
       );
     }
     return ClipRRect(
-      key: ValueKey<String>(item.id),
+      key: tileKey?.call(item) ?? ValueKey<String>(item.id),
       borderRadius: BorderRadius.circular(tileRadius),
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,

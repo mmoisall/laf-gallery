@@ -1,14 +1,21 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/external_open.dart';
+import 'package:laf_gallery/data/favorites_store.dart';
+import 'package:laf_gallery/data/history_store.dart';
+import 'package:laf_gallery/data/reading_settings.dart';
+import 'package:laf_gallery/data/settings_store.dart';
+import 'package:laf_gallery/screens/book_gallery_screen.dart';
 import 'package:laf_gallery/screens/book_preview_screen.dart';
+import 'package:laf_gallery/screens/reading_mode_screen.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-/// 1x1 투명 PNG (책 첫장 픽스처).
+/// 1x1 투명 PNG (책 페이지 픽스처).
 final Uint8List _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
 );
@@ -41,17 +48,15 @@ Future<void> _settleIO(WidgetTester tester) async {
   }
 }
 
-/// 버튼을 누르고 (플랫폼 채널 future 포함) 스낵바 등장까지 프레임을 돌린다.
+/// 버튼을 누르고 (플랫폼 채널 future 포함) 프레임을 돌린다.
 Future<void> _tap(WidgetTester tester, String label) async {
   await tester.tap(find.text(label));
   await tester.pump();
-  // 채널 핸들러가 없는 환경에서는 응답이 실제 이벤트 루프로 전달되므로
-  // 한 번 실시간 대기를 넣어 준다.
   await tester.runAsync(
     () => Future<void>.delayed(const Duration(milliseconds: 30)),
   );
   await tester.pump();
-  await tester.pump(const Duration(milliseconds: 800));
+  await tester.pump(const Duration(milliseconds: 400));
 }
 
 /// 스낵바 수명(4초)을 넘겨 타이머를 정리한다.
@@ -65,7 +70,13 @@ void main() {
 
   late Directory dir;
 
-  setUp(() {
+  setUp(() async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await SettingsStore.init();
+    await ReadingSettingsStore.init();
+    await HistoryStore.init();
+    await FavoritesStore.init();
+    ReadingSettingsStore.tabletProbeOverride = () => false;
     dir = Directory.systemTemp.createTempSync('laf_book_preview');
     // 채널이 없는(=핸들러 없는) 테스트 환경을 보장한다.
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -73,123 +84,249 @@ void main() {
   });
 
   tearDown(() {
+    ReadingSettingsStore.tabletProbeOverride = null;
     try {
-      dir.deleteSync(recursive: true);
+      if (dir.existsSync()) dir.deleteSync(recursive: true);
     } catch (_) {}
   });
 
   String p(String name) => '${dir.path}${Platform.pathSeparator}$name';
 
-  testWidgets('텍스트 파일: 내용 일부와 두 버튼이 보인다', (WidgetTester tester) async {
-    final File file = File(p('sample.txt'));
-    file.writeAsStringSync(
-      List<String>.generate(30, (int i) => 'line ${i.toString().padLeft(2, '0')}')
-          .join('\n'),
+  File writeZip(String name, int pages) {
+    final Map<String, List<int>> files = <String, List<int>>{};
+    for (int i = 0; i < pages; i++) {
+      files['p${i + 1}.png'] = _png;
+    }
+    final File file = File(p(name));
+    file.writeAsBytesSync(_buildZip(files));
+    return file;
+  }
+
+  testWidgets('책: 큰 표지 + 다음 N페이지 미리보기 + 버튼들이 보인다',
+      (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 5);
+
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    // 표지 + 다음 페이지 썸네일들이 이미지로 그려진다.
+    expect(find.byType(Image), findsWidgets);
+    // 기본 3장 미리보기(2·3·4페이지).
+    expect(find.byTooltip('2페이지'), findsOneWidget);
+    expect(find.byTooltip('3페이지'), findsOneWidget);
+    expect(find.byTooltip('4페이지'), findsOneWidget);
+    expect(find.byTooltip('5페이지'), findsNothing);
+
+    expect(find.text('처음부터'), findsOneWidget);
+    expect(find.text('이어보기'), findsNothing);
+    expect(find.text('갤러리모드로 열기'), findsOneWidget);
+    expect(find.text('다른앱에서 열기'), findsOneWidget);
+    expect(find.text('즐겨찾기'), findsOneWidget);
+    expect(find.text('바로가기'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('미리보기 장수 설정(1~8)을 그대로 따른다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 8);
+    SettingsStore.instance.setBookPreviewCount(5);
+
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    expect(find.byTooltip('6페이지'), findsOneWidget);
+    expect(find.byTooltip('7페이지'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('기록이 있으면 이어보기 + 진행도가 표시된다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 5);
+    HistoryStore.instance.record(
+      id: book.path,
+      name: 'book.cbz',
+      kind: HistoryKind.book,
+      pageCount: 200,
+      lastPage: 30,
     );
+
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    expect(find.text('30 / 200 · 15%'), findsOneWidget);
+    expect(find.text('처음부터'), findsOneWidget);
+    expect(find.text('이어보기'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('이어보기 -> 기록 페이지부터 리딩모드가 열린다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 5);
+    HistoryStore.instance.record(
+      id: book.path,
+      name: 'book.cbz',
+      kind: HistoryKind.book,
+      pageCount: 5,
+      lastPage: 3,
+    );
+
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await _tap(tester, '이어보기');
+    await _settleIO(tester);
+
+    final ReadingModeScreen reading =
+        tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
+    expect(reading.startPage, 2); // 3페이지 -> 0부터 세는 2
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('처음부터 -> 0페이지부터 리딩모드가 열린다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 5);
+
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await _tap(tester, '처음부터');
+    await _settleIO(tester);
+
+    final ReadingModeScreen reading =
+        tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
+    expect(reading.startPage ?? 0, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('갤러리모드로 열기 -> BookGalleryScreen이 열린다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await _tap(tester, '갤러리모드로 열기');
+    await _settleIO(tester);
+
+    expect(find.byType(BookGalleryScreen), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('다른앱에서 열기: 채널이 없어도 무예외 + 안내', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 1);
+
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await _tap(tester, '다른앱에서 열기');
+
+    expect(tester.takeException(), isNull);
+    // 채널이 없으면 '앱 없음' 안내이거나 '열지 못했습니다' 안내가 뜬다(둘 다 무예외).
+    expect(find.byType(SnackBar), findsOneWidget);
+    await _drainSnackBars(tester);
+  });
+
+  testWidgets('즐겨찾기 버튼은 바로가기를 토글한다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 1);
+
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    expect(find.byIcon(Icons.star_border), findsOneWidget);
+    await _tap(tester, '즐겨찾기');
+    expect(FavoritesStore.instance.hasShortcut(book.path), isTrue);
+    expect(find.byIcon(Icons.star), findsOneWidget);
+    await _drainSnackBars(tester);
+
+    await _tap(tester, '즐겨찾기');
+    expect(FavoritesStore.instance.hasShortcut(book.path), isFalse);
+    expect(find.byIcon(Icons.star_border), findsOneWidget);
+    await _drainSnackBars(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('바로가기: 등록 안내 후 중복 등록을 막는다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 1);
+
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await _tap(tester, '바로가기');
+    expect(FavoritesStore.instance.hasShortcut(book.path), isTrue);
+    expect(find.text('즐겨찾기에 바로가기를 추가했습니다'), findsOneWidget);
+    await _drainSnackBars(tester);
+
+    await _tap(tester, '바로가기');
+    expect(find.text('이미 등록된 바로가기입니다'), findsOneWidget);
+    await _drainSnackBars(tester);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('열 수 없는 책 -> 한국어 안내, 무예외', (WidgetTester tester) async {
     await _pump(
       tester,
-      BookPreviewScreen(
-        path: file.path,
-        name: 'sample.txt',
-        sizeBytes: file.lengthSync(),
-        mtimeMs: file.lastModifiedSync().millisecondsSinceEpoch,
-      ),
+      BookPreviewScreen(path: p('nope.cbz'), name: 'nope.cbz'),
     );
     await _settleIO(tester);
 
-    expect(find.textContaining('line 00'), findsOneWidget);
-    expect(find.textContaining('line 19'), findsOneWidget);
-    expect(find.textContaining('line 20'), findsNothing);
-    expect(find.text('리딩모드로 열기'), findsOneWidget);
-    expect(find.text('연결프로그램'), findsOneWidget);
-    expect(find.text('갤러리모드로 열기'), findsNothing);
-    expect(find.textContaining('일부만'), findsNothing);
+    expect(find.text('책을 열 수 없습니다.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('책파일: 갤러리/리딩 콜백이 탭하면 호출된다', (WidgetTester tester) async {
-    final File book = File(p('book.cbz'));
-    book.writeAsBytesSync(_buildZip(<String, List<int>>{'p1.png': _png}));
+  testWidgets('dispose하면 문서가 닫히고 중복 dispose도 무예외',
+      (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 1);
 
-    int gallery = 0;
-    int reading = 0;
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    final BookPreviewScreenState state = tester
+        .state<BookPreviewScreenState>(find.byType(BookPreviewScreen));
+    expect(state.document, isNotNull);
+
+    await tester.pumpWidget(const SizedBox());
+    expect(state.document, isNull);
+
+    // 두 번째 dispose도 예외가 나지 않아야 한다.
+    await tester.pumpWidget(const SizedBox());
+    expect(tester.takeException(), isNull);
+
+    // 실제로 닫혔는지: Windows에서는 열린 핸들이 남으면 삭제가 실패한다.
+    bool released = false;
+    await tester.runAsync(() async {
+      for (int i = 0; i < 20 && !released; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        try {
+          book.deleteSync();
+          released = true;
+        } catch (_) {}
+      }
+    });
+    expect(released, isTrue);
+  });
+
+  testWidgets('showBookPreview: 블러 배경 위에 화면을 띄운다',
+      (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 2);
+
     await _pump(
       tester,
-      BookPreviewScreen(
-        path: book.path,
-        name: 'book.cbz',
-        sizeBytes: book.lengthSync(),
-        mtimeMs: book.lastModifiedSync().millisecondsSinceEpoch,
-        onOpenGallery: (BuildContext context) async {
-          gallery++;
-        },
-        onOpenReading: (BuildContext context) async {
-          reading++;
-        },
+      Builder(
+        builder: (BuildContext context) => Center(
+          child: ElevatedButton(
+            onPressed: () => showBookPreview(
+              context,
+              path: book.path,
+              name: 'book.cbz',
+            ),
+            child: const Text('열기'),
+          ),
+        ),
       ),
     );
-    await tester.pump();
-    await tester.pump();
 
-    expect(find.text('갤러리모드로 열기'), findsOneWidget);
-    expect(find.text('리딩모드로 열기'), findsOneWidget);
-    expect(find.text('연결프로그램'), findsOneWidget);
-    expect(find.text('바로가기'), findsOneWidget);
-
-    await tester.tap(find.text('갤러리모드로 열기'));
+    await tester.tap(find.text('열기'));
     await tester.pump();
-    expect(gallery, 1);
+    await tester.pump(const Duration(milliseconds: 300));
 
-    await tester.tap(find.text('리딩모드로 열기'));
-    await tester.pump();
-    expect(reading, 1);
-  });
-
-  testWidgets('콜백이 null이면 안내만 하고 예외가 나지 않는다', (WidgetTester tester) async {
-    await _pump(
-      tester,
-      const BookPreviewScreen(path: 'C:/nope/book.cbz', name: 'book.cbz'),
-    );
-    await tester.pump();
-    await tester.pump();
-
-    await _tap(tester, '갤러리모드로 열기');
+    expect(find.byType(BookPreviewScreen), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsWidgets);
+    await _settleIO(tester);
     expect(tester.takeException(), isNull);
-    expect(find.text('갤러리모드로 열기 기능이 아직 연결되어 있지 않습니다.'), findsOneWidget);
-    await _drainSnackBars(tester);
-
-    await _tap(tester, '리딩모드로 열기');
-    expect(tester.takeException(), isNull);
-    expect(find.text('리딩모드로 열기 기능이 아직 연결되어 있지 않습니다.'), findsOneWidget);
-    await _drainSnackBars(tester);
-  });
-
-  testWidgets('채널이 없어도 연결프로그램은 크래시하지 않는다', (WidgetTester tester) async {
-    await _pump(
-      tester,
-      const BookPreviewScreen(path: 'C:/nope/book.cbz', name: 'book.cbz'),
-    );
-    await tester.pump();
-    await tester.pump();
-
-    await _tap(tester, '연결프로그램');
-
-    expect(tester.takeException(), isNull);
-    expect(find.text('이 파일을 열 수 있는 앱을 찾지 못했습니다.'), findsOneWidget);
-    await _drainSnackBars(tester);
-  });
-
-  testWidgets('채널이 없어도 바로가기는 크래시하지 않는다', (WidgetTester tester) async {
-    await _pump(
-      tester,
-      const BookPreviewScreen(path: 'C:/nope/book.cbz', name: 'book.cbz'),
-    );
-    await tester.pump();
-    await tester.pump();
-
-    await _tap(tester, '바로가기');
-
-    expect(tester.takeException(), isNull);
-    expect(find.text('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다.'), findsOneWidget);
-    await _drainSnackBars(tester);
   });
 }

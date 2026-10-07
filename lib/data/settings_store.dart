@@ -83,6 +83,9 @@ class SettingsStore extends ChangeNotifier {
   bool _readerTwoPage = false;
   bool _readerCrop = false;
 
+  /// 책 미리보기 화면에서 보여줄 다음 페이지 수(1~8).
+  int _bookPreviewCount = 3;
+
   /// 리딩모드로 연 단일 파일(그 외 파일)도 히스토리에 기록할지.
   bool _recordOtherFiles = false;
   PhotoSort _photoSort = PhotoSort.createdNewest;
@@ -144,6 +147,9 @@ class SettingsStore extends ChangeNotifier {
   GalleryAxis get galleryAxis => _galleryAxis;
   bool get readerTwoPage => _readerTwoPage;
   bool get readerCrop => _readerCrop;
+
+  /// 책 미리보기에서 함께 보여줄 다음 페이지 수(1~8).
+  int get bookPreviewCount => _bookPreviewCount;
   bool get recordOtherFiles => _recordOtherFiles;
   PhotoSort get photoSort => _photoSort;
 
@@ -241,6 +247,7 @@ class SettingsStore extends ChangeNotifier {
         (p.getInt('galleryAxis') ?? 0).clamp(0, GalleryAxis.values.length - 1)];
     s._readerTwoPage = p.getBool('readerTwoPage') ?? false;
     s._readerCrop = p.getBool('readerCrop') ?? false;
+    s._bookPreviewCount = (p.getInt('bookPreviewCount') ?? 3).clamp(1, 8);
     s._recordOtherFiles = p.getBool('recordOtherFiles') ?? false;
     s._photoSort =
         PhotoSort.values[(p.getInt('photoSort') ?? 0).clamp(0, PhotoSort.values.length - 1)];
@@ -588,6 +595,14 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setBookPreviewCount(int v) {
+    final int c = v.clamp(1, 8);
+    if (_bookPreviewCount == c) return;
+    _bookPreviewCount = c;
+    _persist();
+    notifyListeners();
+  }
+
   void setRecordOtherFiles(bool v) {
     if (_recordOtherFiles == v) return;
     _recordOtherFiles = v;
@@ -646,6 +661,7 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('galleryAxis', _galleryAxis.index);
       p.setBool('readerTwoPage', _readerTwoPage);
       p.setBool('readerCrop', _readerCrop);
+      p.setInt('bookPreviewCount', _bookPreviewCount);
       p.setBool('recordOtherFiles', _recordOtherFiles);
       p.setInt('photoSort', _photoSort.index);
       p.setStringList('galleryAlbumIds', _galleryAlbumIds.toList());

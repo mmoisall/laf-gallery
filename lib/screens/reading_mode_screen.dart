@@ -818,7 +818,19 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   PageController? _activePager() => switch (_current.kind) {
         ReadingItemKind.book => _bookController,
         ReadingItemKind.image => _imageController,
-        _ => null,
+        ReadingItemKind.video => _videoController,
+        ReadingItemKind.text => null,
+      };
+
+  /// 지금 본문을 페이지 넘김(PageView)으로 그리는가.
+  ///
+  /// 종류마다 기준이 달라(책=페이지 설정, 이미지=넘김/스크롤, 동영상=항상 넘김)
+  /// 위치 캡처·복원이 본문과 어긋나지 않게 한 곳에서 판단한다.
+  bool get _pagerActive => switch (_current.kind) {
+        ReadingItemKind.book => _settings.pages != ReadingPages.off,
+        ReadingItemKind.image => _settings.flow == ReadingFlow.paged,
+        ReadingItemKind.video => true,
+        ReadingItemKind.text => false,
       };
 
   int get _activeIndex => switch (_current.kind) {
@@ -829,14 +841,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       };
 
   _ReadingPos _capturePosition() {
-    if (_settings.flow == ReadingFlow.paged &&
-        _settings.pages != ReadingPages.off) {
-      final PageController? pager = _activePager();
-      final int page = (pager != null && pager.hasClients && pager.page != null)
-          ? pager.page!.round()
-          : _activeIndex;
-      return _ReadingPos(index: page, fraction: 0);
-    }
+    // 넘김 모드: 페이지 번호(책은 페이지, 그 외는 항목)를 그대로 기억한다.
+    if (_pagerActive) return _ReadingPos(index: _activeIndex, fraction: 0);
     final ScrollController c = _activeScroll();
     if (!c.hasClients) {
       return _ReadingPos(index: _activeIndex, fraction: 0);
@@ -849,18 +855,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   }
 
   void _restorePosition(_ReadingPos pos) {
-    if (_settings.flow == ReadingFlow.paged &&
-        _settings.pages != ReadingPages.off) {
-      final PageController? pager = _activePager();
-      if (pager == null || !pager.hasClients) return;
-      final int maxPage = ((pager.position.maxScrollExtent /
-                  (pager.position.viewportDimension <= 0
-                      ? 1
-                      : pager.position.viewportDimension))
-              .round())
-          .clamp(0, 100000);
-      final int target = pos.index.clamp(0, maxPage);
-      if ((pager.page ?? 0).round() != target) pager.jumpToPage(target);
+    if (_pagerActive) {
+      _restorePager(pos.index);
       return;
     }
     final ScrollController c = _activeScroll();
@@ -869,6 +865,48 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     final double target = (pos.fraction * max).clamp(0.0, max);
     if ((c.offset - target).abs() > 1) c.jumpTo(target);
   }
+
+  /// 넘김 모드로 바꾼 뒤 보던 자리로 되돌린다.
+  ///
+  /// PageView는 새로 붙을 때 컨트롤러의 initialPage(0)로 시작하므로,
+  /// 컨트롤러가 붙을 때까지 몇 프레임 미뤄 다시 시도한다.
+  void _restorePager(int page, {int attempt = 0}) {
+    if (!mounted) return;
+    final PageController? pager = _activePager();
+    if (pager == null) return;
+    if (!pager.hasClients) {
+      if (attempt < 8) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (Duration _) => _restorePager(page, attempt: attempt + 1),
+        );
+      }
+      return;
+    }
+    // 화면과 상태값을 맞춘다(0페이지로 시작해 배지/스크러버가 어긋나는 것 방지).
+    switch (_current.kind) {
+      case ReadingItemKind.book:
+        if (_bookPage != page) setState(() => _bookPage = page);
+      case ReadingItemKind.image:
+        if (_imageIndex != page) setState(() => _imageIndex = page);
+      case ReadingItemKind.video:
+      case ReadingItemKind.text:
+        break;
+    }
+    // 책은 페이지 번호를 뷰(스프레드) 인덱스로 바꿔야 한다.
+    final int target = _current.kind == ReadingItemKind.book
+        ? _bookViewIndexForPage(page)
+        : page;
+    final int? current = pager.page?.round();
+    if (current != target) pager.jumpToPage(target);
+    if (_pageCountOfCurrentKind() > 0) _scheduleHistory();
+  }
+
+  int _pageCountOfCurrentKind() => switch (_current.kind) {
+        ReadingItemKind.book => _book?.pageCount ?? 0,
+        ReadingItemKind.image => _imageItems.length,
+        ReadingItemKind.video => _videoItems.length,
+        ReadingItemKind.text => 0,
+      };
 
   /// 맞춤 방식을 돌아가며 바꾼다(담기 → 좌우 → 상하 → 커스텀).
   void _cycleFit() {
@@ -1702,6 +1740,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         },
         itemBuilder: (BuildContext c, int i) => _pagedItem(
           vp: vp,
+          index: i,
           aspect: _aspectForImage(_imageItems[i]),
           content: _imageContent(_imageItems[i], BoxFit.contain),
         ),
@@ -1733,23 +1772,25 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     required Size vp,
     required double aspect,
     required Widget content,
+    required int index,
   }) {
     final Size size = readingContentSize(_settings, vp, aspect);
     final bool overflows = size.width > vp.width + 0.5 ||
         size.height > vp.height + 0.5;
     final Widget sized =
         SizedBox(width: size.width, height: size.height, child: content);
+    // 더블탭 확대/축소. 항목이 바뀌면 배율이 초기화되도록 키를 준다.
+    final Widget zoomable = _ZoomablePage(
+      key: ValueKey<int>(index),
+      overflows: overflows,
+      child: sized,
+    );
     return Padding(
       padding: EdgeInsets.all(_settings.gap / 2),
       child: overflows
-          ? InteractiveViewer(
-              minScale: 1,
-              maxScale: 6,
-              // 화면보다 큰 내용을 밀어 볼 수 있게 한다(자르지 않음).
-              constrained: false,
-              child: sized,
-            )
-          : Center(child: sized),
+          // 화면보다 큰 내용은 1배에서도 밀어 볼 수 있다(자르지 않음).
+          ? zoomable
+          : Center(child: zoomable),
     );
   }
 
@@ -2041,8 +2082,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   /// 지금 보는 종류가 '이어지는 스크롤' 방식인지.
   bool get _scrollFlowActive => switch (_current.kind) {
         ReadingItemKind.book => _settings.pages == ReadingPages.off,
+        ReadingItemKind.image => _settings.flow == ReadingFlow.scroll,
+        // 동영상은 항상 한 장 넘김이라 스크롤 흐름이 아니다.
+        ReadingItemKind.video => false,
         ReadingItemKind.text => false,
-        _ => _settings.flow == ReadingFlow.scroll,
       };
 
   /// 지금 보는 종류의 [i]번째 항목 비율.
@@ -2321,6 +2364,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         padding: EdgeInsets.all(_settings.gap / 2),
         child: _pagedItem(
           vp: vp,
+          index: i,
           aspect: _aspectForBook(i),
           content: _bookPageImage(i),
         ),
@@ -2978,6 +3022,105 @@ class AspectProbe extends StatefulWidget {
 
   @override
   State<AspectProbe> createState() => _AspectProbeState();
+}
+
+/// 한 장짜리 페이지: 더블탭으로 1배 ↔ 확대, 확대 중에는 끌어서 이동.
+///
+/// 1배(그리고 화면에 담기는 크기)에서는 끌기를 막아 좌우/상하 넘김이 그대로
+/// 동작하게 하고, 확대했을 때만 이동을 허용한다.
+class _ZoomablePage extends StatefulWidget {
+  final Widget child;
+
+  /// 화면보다 큰 내용인가(1배에서도 끌어 볼 수 있어야 한다).
+  final bool overflows;
+
+  const _ZoomablePage({
+    super.key,
+    required this.child,
+    required this.overflows,
+  });
+
+  @override
+  State<_ZoomablePage> createState() => _ZoomablePageState();
+}
+
+class _ZoomablePageState extends State<_ZoomablePage> {
+  static const double _doubleTapScale = 2.5;
+
+  /// 두 번 누름으로 볼 시간/거리(Flutter 기본 더블탭 기준과 비슷하게).
+  static const int _doubleTapMs = 320;
+  static const double _doubleTapSlop = 48;
+
+  final TransformationController _tc = TransformationController();
+  Offset _tapPoint = Offset.zero;
+  int _lastDownMs = 0;
+  Offset _lastDownPoint = Offset.zero;
+  bool _zoomed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _tc.addListener(_syncZoomed);
+  }
+
+  @override
+  void dispose() {
+    _tc.removeListener(_syncZoomed);
+    _tc.dispose();
+    super.dispose();
+  }
+
+  /// 핀치로도 배율이 바뀌므로 확대 여부를 따라간다(바뀔 때만 다시 그린다).
+  void _syncZoomed() {
+    final bool zoomed = _tc.value.getMaxScaleOnAxis() > 1.01;
+    if (zoomed != _zoomed && mounted) setState(() => _zoomed = zoomed);
+  }
+
+  /// 포인터 입력만 보고 더블탭을 판단한다.
+  ///
+  /// GestureDetector를 쓰면 상위(본문 탭=상단 바 토글)의 탭 인식과 경합해
+  /// 탭이 늦거나 먹히지 않으므로, 제스처 경기장에 참여하지 않는 Listener를 쓴다.
+  void _onPointerDown(PointerDownEvent e) {
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    final bool isDouble = now - _lastDownMs <= _doubleTapMs &&
+        (e.localPosition - _lastDownPoint).distance <= _doubleTapSlop;
+    if (isDouble) {
+      _lastDownMs = 0; // 세 번째 누름은 새 것으로 본다.
+      _tapPoint = e.localPosition;
+      _toggleZoom();
+      return;
+    }
+    _lastDownMs = now;
+    _lastDownPoint = e.localPosition;
+  }
+
+  void _toggleZoom() {
+    if (_zoomed) {
+      _tc.value = Matrix4.identity();
+      return;
+    }
+    // 두 번 누른 지점이 화면에 남도록 그 자리를 중심으로 확대한다.
+    final double s = _doubleTapScale;
+    _tc.value = Matrix4.identity()
+      ..translateByDouble(-_tapPoint.dx * (s - 1), -_tapPoint.dy * (s - 1), 0, 1)
+      ..scaleByDouble(s, s, s, 1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Listener(
+      onPointerDown: _onPointerDown,
+      child: InteractiveViewer(
+        transformationController: _tc,
+        minScale: 1,
+        maxScale: 6,
+        // 화면보다 큰 내용을 자르지 않고 담는다.
+        constrained: false,
+        panEnabled: _zoomed || widget.overflows,
+        child: widget.child,
+      ),
+    );
+  }
 }
 
 class _AspectProbeState extends State<AspectProbe> {

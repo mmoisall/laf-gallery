@@ -1,12 +1,11 @@
 import 'dart:async';
 import 'dart:collection';
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
 import '../data/book_document.dart';
-import '../data/file_kinds.dart';
+import '../data/favorites_store.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart' show ScrollChromeController;
 import '../widgets/entry_chrome.dart';
@@ -73,6 +72,12 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
 
   final Queue<int> _queue = Queue<int>();
   int _active = 0;
+
+  /// 페이지 꾹누르기 선택모드 여부.
+  bool _selecting = false;
+
+  /// 선택모드에서 고른 페이지 번호(0부터).
+  final Set<int> _selected = <int>{};
 
   /// 스크롤에 따라 상단 바를 숨기고 보여준다.
   late final ScrollChromeController _chrome;
@@ -235,45 +240,84 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     );
   }
 
-  /// 스크린을 탭 스택(있으면)이나 네비게이터에 push한다.
-  void _pushScreen(Widget screen) {
-    final TabStack? stack = TabStackScope.maybeOf(context);
-    if (stack != null) {
-      stack.push(screen);
-      return;
-    }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (BuildContext _) => screen),
-    );
+  /// 정보 미리보기(블러 배경 + 표지 + 다음 페이지)를 띄운다.
+  Future<void> _openPreview() =>
+      showBookPreview(context, path: widget.path, name: widget.name);
+
+  // --- 꾹누르기 선택모드 --------------------------------------------------
+
+  /// 페이지를 꾹 누르면 선택모드로 들어가고 그 페이지만 고른다.
+  void _enterSelection(int index) {
+    setState(() {
+      _selecting = true;
+      _selected
+        ..clear()
+        ..add(index);
+    });
   }
 
-  /// 정보 미리보기(첫장 썸네일/메타)를 연다.
-  Future<void> _openPreview() async {
-    int size = 0;
-    int mtime = 0;
-    try {
-      final FileStat st = await File(widget.path).stat();
-      size = st.size;
-      mtime = st.modified.millisecondsSinceEpoch;
-    } catch (_) {
-      // 파일 정보를 못 읽어도 미리보기는 연다.
+  void _exitSelection() {
+    setState(() {
+      _selecting = false;
+      _selected.clear();
+    });
+  }
+
+  void _toggleSelected(int index) {
+    setState(() {
+      if (!_selected.add(index)) _selected.remove(index);
+      if (_selected.isEmpty) _selecting = false;
+    });
+  }
+
+  /// 전체 선택/해제.
+  void _selectAll() {
+    setState(() {
+      if (_selected.length >= _pageCount) {
+        _selected.clear();
+      } else {
+        _selected
+          ..clear()
+          ..addAll(List<int>.generate(_pageCount, (int i) => i));
+      }
+    });
+  }
+
+  /// 선택한 페이지들을 즐겨찾기(북마크)로 등록/해제한다.
+  void _bookmarkSelected() {
+    if (_selected.isEmpty) return;
+    final FavoritesStore store = FavoritesStore.instance;
+    final String location = _folderOf(widget.path);
+    int added = 0;
+    int removed = 0;
+    for (final int index in (_selected.toList()..sort())) {
+      final bool on = store.toggleBookmark(
+        path: widget.path,
+        name: '${widget.name} ${index + 1}페이지',
+        index: index,
+        location: location,
+      );
+      if (on) {
+        added++;
+      } else {
+        removed++;
+      }
     }
+    setState(() {});
+    if (removed == 0) {
+      _toast('$added개를 북마크했습니다');
+    } else if (added == 0) {
+      _toast('$removed개 북마크를 해제했습니다');
+    } else {
+      _toast('$added개 북마크 · $removed개 해제');
+    }
+  }
+
+  void _toast(String message) {
     if (!mounted) return;
-    _pushScreen(BookPreviewScreen(
-      path: widget.path,
-      name: widget.name,
-      sizeBytes: size,
-      mtimeMs: mtime,
-      mimeType: mimeTypeForName(widget.name),
-      // 이미 갤러리 안이므로 '갤러리모드로 열기'는 이 화면으로 되돌아온다.
-      onOpenGallery: (BuildContext ctx) async {
-        final TabStack? stack = TabStackScope.maybeOf(ctx);
-        if (stack == null || !stack.pop()) Navigator.maybePop(ctx);
-      },
-      onOpenReading: (BuildContext ctx) async {
-        await openBookReading(ctx, path: widget.path, name: widget.name);
-      },
-    ));
+    ScaffoldMessenger.maybeOf(context)
+      ?..clearSnackBars()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   void _onMenuAction(String value) {
@@ -316,9 +360,88 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
         // 위/아래 바를 화면 위에 겹쳐 그린다 — 바가 숨을 때 본문이 밀리지 않게.
         extendBodyBehindAppBar: true,
         extendBody: true,
-        appBar: _chromeAppBar(context),
+        appBar: _selecting
+            ? _selectionAppBar(context)
+            : _chromeAppBar(context),
         body: _body(),
-        bottomNavigationBar: _toolbar(context),
+        bottomNavigationBar:
+            _selecting ? _selectionBar(context) : _toolbar(context),
+      ),
+    );
+  }
+
+  /// 선택모드 앱바: 'N개 선택' + 전체/완료.
+  PreferredSizeWidget _selectionAppBar(BuildContext context) {
+    final double strip = ShellInsets.stripOf(context);
+    final bool allSelected = _pageCount > 0 && _selected.length >= _pageCount;
+    final Widget bar = AppBar(
+      leading: IconButton(
+        icon: const Icon(Icons.close),
+        tooltip: '선택 취소',
+        onPressed: _exitSelection,
+      ),
+      title: Text('${_selected.length}개 선택'),
+      actions: <Widget>[
+        TextButton(
+          onPressed: _selectAll,
+          child: Text(allSelected ? '전체 해제' : '전체'),
+        ),
+        TextButton(
+          onPressed: _exitSelection,
+          child: const Text('완료'),
+        ),
+        const SizedBox(width: 4),
+      ],
+    );
+    return PreferredSize(
+      preferredSize: Size.fromHeight(kToolbarHeight + strip),
+      child: Padding(
+        padding: EdgeInsets.only(top: strip),
+        child: bar,
+      ),
+    );
+  }
+
+  /// 선택모드 하단 바: 북마크 + (읽기 전용 안내) 삭제 자리.
+  Widget _selectionBar(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Material(
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 56,
+          child: Row(
+            children: <Widget>[
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                onPressed: _selected.isEmpty ? null : _bookmarkSelected,
+                icon: const Icon(Icons.bookmark_add_outlined, size: 18),
+                label: const Text('북마크'),
+              ),
+              const SizedBox(width: 6),
+              // 압축 파일은 읽기 전용이라 삭제·이동을 넣지 않는다.
+              const Tooltip(
+                message: '압축 파일은 수정할 수 없습니다',
+                child: IconButton(
+                  icon: Icon(Icons.delete_outline),
+                  onPressed: null,
+                ),
+              ),
+              const Spacer(),
+              Padding(
+                padding: const EdgeInsets.only(right: 12),
+                child: Text(
+                  '압축 파일은 수정할 수 없습니다',
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -480,7 +603,9 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
         EntryItem(
           id: '$_kPageIdPrefix$i',
           title: '${i + 1}페이지',
-          onTap: () => _openPage(i),
+          selected: _selected.contains(i),
+          onTap: () => _selecting ? _toggleSelected(i) : _openPage(i),
+          onLongPress: () => _enterSelection(i),
         ),
     ];
   }
@@ -489,6 +614,32 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
       int.tryParse(id.substring(_kPageIdPrefix.length)) ?? 0;
 
   Widget _thumb(int index, double extent) {
+    final Widget base = _thumbImage(index, extent);
+    // 이미 북마크된 페이지는 아이콘으로 구분한다.
+    if (!FavoritesStore.instance.hasBookmark(widget.path, index)) return base;
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        base,
+        Positioned(
+          top: 4,
+          left: 4,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: const Padding(
+              padding: EdgeInsets.all(2),
+              child: Icon(Icons.bookmark, size: 16, color: Colors.amber),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _thumbImage(int index, double extent) {
     final Uint8List? bytes = _getCache(index);
     if (bytes == null) _requestThumb(index);
     if (bytes != null) {
@@ -682,4 +833,13 @@ class _PageInputDialogState extends State<_PageInputDialog> {
       ],
     );
   }
+}
+
+/// 파일이 든 폴더 경로(구분자를 못 찾으면 빈 문자열).
+String _folderOf(String path) {
+  for (int i = path.length - 1; i > 0; i--) {
+    final String ch = path[i];
+    if (ch == '/' || ch == '\\') return path.substring(0, i);
+  }
+  return '';
 }

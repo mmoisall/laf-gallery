@@ -154,6 +154,20 @@ class _HomeShellState extends State<HomeShell> {
     if (mounted) setState(() {});
   }
 
+  /// 탭 버튼 더블클릭: 그 탭으로 넘어가면서 겹쳐 있는 화면을 모두 닫는다.
+  ///
+  /// 이미 그 탭이면 스택만 기본화면까지 되돌리고, 스택이 이미 비어 있으면
+  /// 아무 일도 하지 않는다.
+  void _resetTab(int i) {
+    final List<String> tabs = _tabs;
+    if (i < 0 || i >= tabs.length) return;
+    if (i != _index) _selectTab(i);
+    final TabStack stack = _stackFor(tabs[i]);
+    while (stack.pop()) {
+      // 루트까지 되돌린다.
+    }
+  }
+
   void _selectTab(int i) {
     final List<String> tabs = _tabs;
     if (i < 0 || i >= tabs.length) return;
@@ -283,6 +297,7 @@ class _HomeShellState extends State<HomeShell> {
                     tabs: tabs,
                     index: index,
                     onSelect: _selectTab,
+                    onDoubleTap: _resetTab,
                     chrome: _chrome,
                   ),
                 ),
@@ -335,12 +350,14 @@ class _TopTabBar extends StatelessWidget {
   final List<String> tabs;
   final int index;
   final ValueChanged<int> onSelect;
+  final ValueChanged<int> onDoubleTap;
   final ScrollChromeController chrome;
 
   const _TopTabBar({
     required this.tabs,
     required this.index,
     required this.onSelect,
+    required this.onDoubleTap,
     required this.chrome,
   });
 
@@ -371,6 +388,7 @@ class _TopTabBar extends StatelessWidget {
                       meta: _tabMeta(tabs[i]),
                       selected: i == index,
                       onTap: () => onSelect(i),
+                      onDoubleTap: () => onDoubleTap(i),
                     ),
                   ),
               ],
@@ -382,37 +400,65 @@ class _TopTabBar extends StatelessWidget {
   }
 }
 
-class _TabButton extends StatelessWidget {
+class _TabButton extends StatefulWidget {
   final _TabMeta meta;
   final bool selected;
   final VoidCallback onTap;
+  final VoidCallback onDoubleTap;
 
   const _TabButton({
     required this.meta,
     required this.selected,
     required this.onTap,
+    required this.onDoubleTap,
   });
 
   @override
+  State<_TabButton> createState() => _TabButtonState();
+}
+
+class _TabButtonState extends State<_TabButton> {
+  /// 두 번 누름으로 볼 시간(ms). GestureDetector의 더블탭을 쓰면 탭이 그만큼
+  /// 늦게 처리되므로(탭 인식 경합), 포인터 입력만 보고 직접 판단한다.
+  static const int _doubleTapMs = 320;
+
+  int _lastTapMs = 0;
+
+  void _onPointerDown(PointerDownEvent e) {
+    final int now = DateTime.now().millisecondsSinceEpoch;
+    if (now - _lastTapMs <= _doubleTapMs) {
+      _lastTapMs = 0; // 세 번째 누름은 새 것으로 본다.
+      widget.onDoubleTap();
+      return;
+    }
+    _lastTapMs = now;
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final _TabMeta meta = widget.meta;
+    final bool selected = widget.selected;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final Color color = selected ? scheme.primary : scheme.onSurfaceVariant;
-    return InkWell(
-      onTap: onTap,
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          Icon(selected ? meta.selected : meta.icon, size: 22, color: color),
-          const SizedBox(height: 2),
-          Text(
-            meta.label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-              color: color,
+    return Listener(
+      onPointerDown: _onPointerDown,
+      child: InkWell(
+        onTap: widget.onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            Icon(selected ? meta.selected : meta.icon, size: 22, color: color),
+            const SizedBox(height: 2),
+            Text(
+              meta.label,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: color,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

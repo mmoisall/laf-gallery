@@ -6,10 +6,12 @@ import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/book_document.dart';
+import 'package:laf_gallery/data/favorites_store.dart';
 import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/reading_settings.dart';
 import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/book_gallery_screen.dart';
+import 'package:laf_gallery/screens/book_preview_screen.dart';
 import 'package:laf_gallery/screens/reading_mode_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -56,6 +58,7 @@ void main() {
     await SettingsStore.init();
     await ReadingSettingsStore.init();
     await HistoryStore.init();
+    await FavoritesStore.init();
     ReadingSettingsStore.tabletProbeOverride = () => false;
     dir = Directory.systemTemp.createTempSync('laf_book_gallery');
   });
@@ -241,6 +244,84 @@ void main() {
     // 중복 dispose도 예외가 나지 않아야 한다.
     await tester.runAsync(() => doc.dispose());
     await tester.runAsync(() => doc.dispose());
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('페이지 꾹누르기 -> 선택모드에 전체/완료와 북마크가 있다',
+      (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+
+    await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await tester.longPress(find.byKey(const ValueKey<String>('book_page_0')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('1개 선택'), findsOneWidget);
+    expect(find.text('전체'), findsOneWidget);
+    expect(find.text('완료'), findsOneWidget);
+    expect(find.text('북마크'), findsOneWidget);
+    expect(find.text('압축 파일은 수정할 수 없습니다'), findsOneWidget);
+
+    // 탭으로 토글: 하나 더 고르면 2개.
+    await tester.tap(find.byKey(const ValueKey<String>('book_page_1')));
+    await tester.pumpAndSettle();
+    expect(find.text('2개 선택'), findsOneWidget);
+
+    // 모두 해제하면 선택모드에서 빠져나온다.
+    await tester.tap(find.byKey(const ValueKey<String>('book_page_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey<String>('book_page_1')));
+    await tester.pumpAndSettle();
+    expect(find.text('북마크'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('선택 후 북마크 -> 페이지들이 즐겨찾기에 등록된다',
+      (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+
+    await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await tester.longPress(find.byKey(const ValueKey<String>('book_page_0')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('전체'));
+    await tester.pumpAndSettle();
+    expect(find.text('3개 선택'), findsOneWidget);
+
+    await tester.tap(find.text('북마크'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(
+      FavoritesStore.instance.bookmarksOf(book.path).map((FavoriteEntry e) => e.index),
+      <int>[0, 1, 2],
+    );
+    expect(find.text('3개를 북마크했습니다'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('⋮ 정보 미리보기 -> showBookPreview 화면이 뜬다',
+      (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 2);
+
+    await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    await tester.tap(find.byIcon(Icons.more_vert));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('정보 미리보기'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(BookPreviewScreen), findsOneWidget);
+    expect(find.byType(BackdropFilter), findsWidgets);
+
+    await _settleIO(tester);
     expect(tester.takeException(), isNull);
   });
 }

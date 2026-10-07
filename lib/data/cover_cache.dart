@@ -71,6 +71,19 @@ class CoverCache {
 
   static Directory? _dir;
 
+  /// 이 경로가 표지 캐시 파일인가(확장자가 `.img`라 이미지 이름 규칙에 걸리지 않는다).
+  ///
+  /// 썸네일 위젯이 캐시 파일도 이미지로 그릴 수 있게 판별해 준다.
+  static bool isCoverCachePath(String path) {
+    final Directory? dir = _dir;
+    if (dir == null || path.isEmpty) return false;
+    if (!path.toLowerCase().endsWith('.img')) return false;
+    final String prefix = dir.path.endsWith(Platform.pathSeparator)
+        ? dir.path
+        : '${dir.path}${Platform.pathSeparator}';
+    return path.startsWith(prefix);
+  }
+
   /// In-flight extractions keyed by cache key, so concurrent lookups for the
   /// same book share one extraction instead of racing.
   final Map<String, Future<String?>> _inflight = <String, Future<String?>>{};

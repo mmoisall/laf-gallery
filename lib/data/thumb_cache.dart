@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/animated_thumb.dart';
 import 'archive_utils.dart';
+import 'cover_cache.dart';
 
 /// 썬네일 디코드 크기 버킷 단위(px).
 const int kThumbBucketStep = 64;
@@ -101,7 +102,10 @@ class FileThumb extends StatelessWidget {
 
   Widget _image(BuildContext context) {
     final Widget missing = fallback ?? const _DefaultThumbFallback();
-    if (!isImageName(path)) return missing;
+    // 표지 캐시 파일은 확장자가 `.img`라 이름 규칙으로는 이미지가 아니다.
+    if (!isImageName(path) && !CoverCache.isCoverCachePath(path)) {
+      return missing;
+    }
     final double? logicalExtent = extent;
     final int? cacheWidth = logicalExtent == null
         ? null

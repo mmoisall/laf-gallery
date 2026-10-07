@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'file_kinds.dart';
+
 /// 앨범 UI가 다루는 컬렉션 종류.
 ///
 /// - [photo]: 기기 사진 폴더(MediaStore 앨범).
@@ -139,6 +141,12 @@ class AlbumsStore extends ChangeNotifier {
 
   /// [albumId]가 트리 어디에든 등록돼 있는지.
   bool isRegistered(String albumId) => _findFolder(albumId) != null;
+
+  /// 등록된 항목 [id]가 '책 파일'인지(확장자로 판별).
+  ///
+  /// 예전에 등록한 값은 폴더 경로라 확장자가 없으므로 false가 되고, 그대로
+  /// 폴더로 동작한다(하위 호환). 파일이면 갤모드 대신 책 미리보기로 연다.
+  bool isFileEntry(String id) => isBookName(id);
 
   /// 그룹 id로 그룹을 찾는다(트리 전체 재귀).
   AlbumGroup? groupById(String id) {

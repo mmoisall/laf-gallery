@@ -42,7 +42,7 @@ void main() {
     expect(find.byIcon(Icons.add), findsOneWidget);
   });
 
-  testWidgets('+ 버튼이 폴더 등록/그룹 만들기/모든 폴더 등록을 보여준다',
+  testWidgets('+ 버튼이 책 파일 등록/그룹 만들기/모든 책 파일 등록을 보여준다',
       (WidgetTester tester) async {
     await tester.pumpWidget(
       const MaterialApp(home: AlbumsScreen(kind: CollectionKind.book)),
@@ -53,9 +53,11 @@ void main() {
 
     await tester.tap(find.byIcon(Icons.add));
     await tester.pumpAndSettle();
-    expect(find.text('폴더 등록하기'), findsOneWidget);
+    // 라이브러리의 기본 흐름은 폴더가 아니라 책 파일 등록이다.
+    expect(find.text('책 파일 등록하기'), findsOneWidget);
+    expect(find.text('폴더 단위로 등록하기'), findsOneWidget);
     expect(find.text('그룹 만들기'), findsOneWidget);
-    expect(find.text('모든 폴더 등록하기'), findsOneWidget);
+    expect(find.text('모든 책 파일 등록하기'), findsOneWidget);
   });
 
   testWidgets('그룹을 만들면 폴더처럼 목록에 나타난다', (WidgetTester tester) async {

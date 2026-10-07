@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
@@ -48,6 +50,19 @@ class _GroupChoice {
   const _GroupChoice(this.id, this.label);
 }
 
+/// 그룹 콜라주 한 칸에 쓸 표지.
+///
+/// 사진 앨범이면 [asset], 라이브러리 책(파일/폴더)이면 [path](표지 이미지
+/// 파일 경로)를 쓴다. 둘 다 null이면 표시할 표지가 없다는 뜻이다.
+class _Cover {
+  final AssetEntity? asset;
+  final String? path;
+
+  const _Cover({this.asset, this.path});
+
+  bool get isEmpty => asset == null && path == null;
+}
+
 class _AlbumsScreenState extends State<AlbumsScreen> {
   late final AlbumsStore _store = AlbumsStore.forKind(widget.kind);
   final ScrollChromeController _chrome = ScrollChromeController();
@@ -73,6 +88,10 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
   /// 앨범별 첫 사진 캐시(사진).
   final Map<String, Future<AssetEntity?>> _photoCovers =
       <String, Future<AssetEntity?>>{};
+
+  /// 그룹별 콜라주 표지 캐시(2x2). 그룹 id + 자식 구성으로 키를 잡는다.
+  final Map<String, Future<List<_Cover>>> _groupCovers =
+      <String, Future<List<_Cover>>>{};
 
   PhotosRepository? _repo;
   Future<void>? _repoLoad;
@@ -205,6 +224,17 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
         try {
           final LocalFsSource? src = localSourceFromSettings();
           if (src == null) return null;
+          // 등록된 항목이 책 파일이면 그 파일의 표지를 바로 뽑는다.
+          if (_store.isFileEntry(folderPath)) {
+            final String local = src.kind == 'direct'
+                ? folderPath
+                : await src.readToCache(folderPath, _baseName(folderPath));
+            return await CoverCache.instance.coverFor(
+              local,
+              mtimeMs: _mtimeMsOf(local),
+              sizeBytes: _sizeOf(local),
+            );
+          }
           final List<LocalEntry> children = await src.list(folderPath);
           for (final LocalEntry f in children) {
             if (f.isDir || fileKindOf(f.name) != FileKind.book) continue;
@@ -224,6 +254,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
     setState(() {
       _bookCovers.clear();
       _photoCovers.clear();
+      _groupCovers.clear();
       _repoLoad = null;
       _repo = null;
     });
@@ -240,7 +271,55 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
       radius: 6,
       photo: f == null ? null : _photoCover(f.albumId),
       book: f == null ? null : _bookCover(f.albumId),
+      collage: n is AlbumGroup ? _collageCovers(n) : null,
     );
+  }
+
+  /// 그룹 타일 콜라주에 쓸 자식 표지(최대 4장)를 모은다.
+  ///
+  /// 자식이 그룹이면 그 안의 첫 폴더들을 재귀로 채워 최대 4장까지 채운다.
+  /// 같은 그룹/같은 자식 구성이면 결과를 재사용한다([_groupCovers]).
+  Future<List<_Cover>> _collageCovers(AlbumGroup g) {
+    final String key = _collageKey(g);
+    if (_groupCovers.length > 64) _groupCovers.clear(); // 오래된 항목 정리
+    return _groupCovers.putIfAbsent(key, () async {
+      final List<AlbumFolder> folders = <AlbumFolder>[];
+      void walk(List<AlbumNode> nodes) {
+        for (final AlbumNode n in nodes) {
+          if (folders.length >= 4) return;
+          if (n is AlbumFolder) {
+            folders.add(n);
+          } else if (n is AlbumGroup) {
+            walk(n.children);
+          }
+        }
+      }
+
+      walk(g.children);
+      if (widget.kind == CollectionKind.book) {
+        final List<String?> paths = await Future.wait<String?>(
+            folders.map((AlbumFolder f) => _bookCover(f.albumId)));
+        return <_Cover>[for (final String? p in paths) _Cover(path: p)];
+      }
+      final List<AssetEntity?> assets = await Future.wait<AssetEntity?>(
+          folders.map((AlbumFolder f) => _photoCover(f.albumId)));
+      return <_Cover>[for (final AssetEntity? a in assets) _Cover(asset: a)];
+    });
+  }
+
+  /// 콜라주 캐시 키 — 그룹 id와 하위 트리 구성이 같아야 재사용한다.
+  String _collageKey(AlbumGroup g) {
+    final StringBuffer buf = StringBuffer(g.id);
+    void walk(List<AlbumNode> nodes) {
+      for (final AlbumNode n in nodes) {
+        buf.write('|');
+        buf.write(n.id);
+        if (n is AlbumGroup) walk(n.children);
+      }
+    }
+
+    walk(g.children);
+    return buf.toString();
   }
 
   // --- 항목 ---------------------------------------------------------------
@@ -255,12 +334,22 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
         EntryItem(
           id: n.id,
           title: n.name,
-          subtitle: n is AlbumGroup ? '그룹 · ${n.children.length}개' : null,
+          subtitle: _entrySubtitle(n),
           trailing: listMode ? _nodeMenu(n) : null,
           onTap: () => _openNode(n),
           onLongPress: () => _showNodeMenu(n),
         ),
     ];
+  }
+
+  /// 타일 아래 한 줄. 그룹은 자식 수, 책 파일은 형식 라벨(예: 'ZIP').
+  String? _entrySubtitle(AlbumNode n) {
+    if (n is AlbumGroup) return '그룹 · ${n.children.length}개';
+    if (_store.isFileEntry(n.id)) {
+      final String ext = fileExtLabel(n.name);
+      return ext.isEmpty ? null : ext;
+    }
+    return null;
   }
 
   void _openNode(AlbumNode n) {
@@ -313,7 +402,11 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
   List<({String value, String label})> _nodeActions(AlbumNode n) {
     return <({String value, String label})>[
       if (n is AlbumGroup) (value: 'sub', label: '하위 그룹 만들기'),
-      if (n is AlbumGroup) (value: 'add', label: '폴더 추가'),
+      if (n is AlbumGroup)
+        (
+          value: 'add',
+          label: widget.kind == CollectionKind.book ? '책 파일 추가' : '폴더 추가',
+        ),
       (value: 'rename', label: '이름 변경'),
       if (n is AlbumFolder) (value: 'move', label: '그룹에 넣기'),
       (value: 'delete', label: '삭제'),
@@ -387,6 +480,8 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
 
   void _showAddMenu() {
     final String? gid = _current.groupId;
+    // 라이브러리는 폴더가 아니라 책 파일을 등록하는 것이 기본 흐름이다.
+    final bool book = widget.kind == CollectionKind.book;
     showModalBottomSheet<void>(
       context: context,
       builder: (BuildContext ctx) => SafeArea(
@@ -394,12 +489,25 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             if (gid == null) ...<Widget>[
+              if (book)
+                ListTile(
+                  leading: const Icon(Icons.library_add_outlined),
+                  title: const Text('책 파일 등록하기'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    pushIntoTab(
+                        context, AlbumFoldersScreen(kind: widget.kind));
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.create_new_folder_outlined),
-                title: const Text('폴더 등록하기'),
+                title: Text(book ? '폴더 단위로 등록하기' : '폴더 등록하기'),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  pushIntoTab(context, AlbumFoldersScreen(kind: widget.kind));
+                  pushIntoTab(
+                    context,
+                    AlbumFoldersScreen(kind: widget.kind, foldersMode: book),
+                  );
                 },
               ),
               ListTile(
@@ -412,19 +520,28 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
               ),
               ListTile(
                 leading: const Icon(Icons.library_add_outlined),
-                title: const Text('모든 폴더 등록하기'),
+                title: Text(book ? '모든 책 파일 등록하기' : '모든 폴더 등록하기'),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  _registerAll();
+                  _registerAll(files: book);
                 },
               ),
             ] else ...<Widget>[
+              if (book)
+                ListTile(
+                  leading: const Icon(Icons.library_add_outlined),
+                  title: const Text('책 파일 추가'),
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    _pushFolderPicker(gid);
+                  },
+                ),
               ListTile(
                 leading: const Icon(Icons.create_new_folder_outlined),
-                title: const Text('폴더 추가'),
+                title: Text(book ? '폴더 단위로 추가' : '폴더 추가'),
                 onTap: () {
                   Navigator.of(ctx).pop();
-                  _pushFolderPicker(gid);
+                  _pushFolderPicker(gid, foldersMode: book);
                 },
               ),
               ListTile(
@@ -448,13 +565,14 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
     await _store.createGroup(parentId: parentId, name: name);
   }
 
-  void _pushFolderPicker(String groupId) {
+  void _pushFolderPicker(String groupId, {bool foldersMode = false}) {
     pushIntoTab(
       context,
       AlbumFoldersScreen(
         kind: widget.kind,
         selectMode: true,
         groupId: groupId,
+        foldersMode: foldersMode,
         alreadyIn: _store.childrenOfGroup(groupId)
             .whereType<AlbumFolder>()
             .map((AlbumFolder f) => f.albumId)
@@ -463,15 +581,17 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
     );
   }
 
-  Future<void> _registerAll() async {
+  /// 후보를 전부 등록한다. [files]가 true면 책 파일 단위 후보를 쓴다.
+  Future<void> _registerAll({bool files = false}) async {
     try {
-      final List<FolderCandidate> list =
-          await loadFolderCandidates(widget.kind);
+      final List<FolderCandidate> list = files
+          ? await loadBookFileCandidates()
+          : await loadFolderCandidates(widget.kind);
       await _store.addFolders(<AlbumFolder>[
         for (final FolderCandidate c in list)
           AlbumFolder(albumId: c.id, name: c.name),
       ]);
-      if (mounted) _toast('모든 폴더를 등록했습니다');
+      if (mounted) _toast(files ? '모든 책 파일을 등록했습니다' : '모든 폴더를 등록했습니다');
     } on PhotoPermissionDenied {
       if (mounted) _toast('사진 접근 권한이 필요합니다');
     } catch (e) {
@@ -631,11 +751,15 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
             ),
             PopupMenuItem<String>(
               value: 'add',
-              child: Text(_current.groupId == null ? '폴더 등록하기' : '폴더 추가'),
+              child: Text(widget.kind == CollectionKind.book
+                  ? (_current.groupId == null ? '책 파일 등록하기' : '책 파일 추가')
+                  : (_current.groupId == null ? '폴더 등록하기' : '폴더 추가')),
             ),
-            const PopupMenuItem<String>(
+            PopupMenuItem<String>(
               value: 'all',
-              child: Text('모든 폴더 등록하기'),
+              child: Text(widget.kind == CollectionKind.book
+                  ? '모든 책 파일 등록하기'
+                  : '모든 폴더 등록하기'),
             ),
           ],
         ),
@@ -693,7 +817,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
           _pushFolderPicker(gid);
         }
       case 'all':
-        _registerAll();
+        _registerAll(files: widget.kind == CollectionKind.book);
     }
   }
 
@@ -867,15 +991,19 @@ class _Breadcrumb extends StatelessWidget {
 
 /// 폴더/그룹 타일의 썸네일.
 ///
-/// - 그룹: 그룹 아이콘.
+/// - 그룹: 자식 표지 최대 4장을 2x2 콜라주로(표지가 없으면 그룹 아이콘).
 /// - 사진 앨범: 그 앨범의 첫 사진.
-/// - 라이브러리 폴더: 그 폴더의 첫 아카이브 표지.
+/// - 라이브러리 폴더/책 파일: 첫 아카이브 또는 그 파일의 표지.
 /// 표지를 못 구하면 종류별 아이콘으로 대체한다.
 class _AlbumThumb extends StatelessWidget {
   final AlbumNode node;
   final CollectionKind kind;
   final Future<AssetEntity?>? photo;
   final Future<String?>? book;
+
+  /// 그룹일 때 자식 표지들(최대 4장). null이면 표지 조회를 하지 않는다.
+  final Future<List<_Cover>>? collage;
+
   final double extent;
   final double radius;
 
@@ -886,12 +1014,25 @@ class _AlbumThumb extends StatelessWidget {
     required this.book,
     required this.extent,
     required this.radius,
+    this.collage,
   });
 
   @override
   Widget build(BuildContext context) {
+    ensureThumbImageCacheLimits();
     if (node is AlbumGroup) {
-      return _iconBox(context, Icons.folder_special);
+      if (collage == null) return _iconBox(context, Icons.folder_special);
+      return FutureBuilder<List<_Cover>>(
+        future: collage,
+        builder: (BuildContext context, AsyncSnapshot<List<_Cover>> snap) {
+          final List<_Cover> covers = <_Cover>[
+            for (final _Cover c in snap.data ?? const <_Cover>[])
+              if (!c.isEmpty) c,
+          ];
+          if (covers.isEmpty) return _iconBox(context, Icons.folder_special);
+          return _collage(context, covers);
+        },
+      );
     }
     if (kind == CollectionKind.book) {
       return FutureBuilder<String?>(
@@ -933,6 +1074,73 @@ class _AlbumThumb extends StatelessWidget {
     return (extent * dpr).round().clamp(64, 1024).toInt();
   }
 
+  /// 자식 표지들을 2x2 콜라주로 그린다(1장이면 타일 가득, 2장이면 좌우 2칸).
+  Widget _collage(BuildContext context, List<_Cover> covers) {
+    if (covers.length == 1) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(radius),
+        child: _coverCell(context, covers.first, _thumbPx(context)),
+      );
+    }
+    final List<_Cover?> cells = <_Cover?>[
+      covers[0],
+      covers[1],
+      if (covers.length > 2) covers[2],
+      if (covers.length > 3) covers[3],
+    ];
+    Widget row(List<_Cover?> pair) => Expanded(
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: _coverCell(
+                    context, pair[0], _thumbPx(context) ~/ 2),
+              ),
+              const SizedBox(width: 1),
+              Expanded(
+                child: _coverCell(
+                    context, pair[1], _thumbPx(context) ~/ 2),
+              ),
+            ],
+          ),
+        );
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: Column(
+        children: <Widget>[
+          row(<_Cover?>[cells[0], cells[1]]),
+          if (cells.length > 2) ...<Widget>[
+            const SizedBox(height: 1),
+            row(<_Cover?>[cells[2], cells.length > 3 ? cells[3] : null]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  /// 콜라주 한 칸. 표지가 없으면 빈 배경만 그린다.
+  Widget _coverCell(BuildContext context, _Cover? cover, int px) {
+    if (cover == null || cover.isEmpty) {
+      return ColoredBox(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
+      );
+    }
+    final String? path = cover.path;
+    if (path != null) {
+      return FileThumb(
+        path: path,
+        extent: extent / 2,
+        fit: BoxFit.cover,
+        fallback: _iconBox(context, Icons.menu_book),
+      );
+    }
+    return AssetEntityImage(
+      cover.asset!,
+      isOriginal: false,
+      thumbnailSize: ThumbnailSize.square(px),
+      fit: BoxFit.cover,
+    );
+  }
+
   Widget _iconBox(BuildContext context, IconData icon) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return Container(
@@ -942,5 +1150,26 @@ class _AlbumThumb extends StatelessWidget {
           size: (extent * 0.4).clamp(20.0, 56.0).toDouble(),
           color: scheme.primary),
     );
+  }
+}
+
+/// 경로의 마지막 이름(`/a/b/c.zip` → `c.zip`).
+String _baseName(String path) => path.split(RegExp(r'[\\/]')).last;
+
+/// 로컬 파일의 수정 시각(ms). 못 읽으면 0.
+int _mtimeMsOf(String path) {
+  try {
+    return File(path).statSync().modified.millisecondsSinceEpoch;
+  } catch (_) {
+    return 0;
+  }
+}
+
+/// 로컬 파일 크기(바이트). 못 읽으면 0.
+int _sizeOf(String path) {
+  try {
+    return File(path).lengthSync();
+  } catch (_) {
+    return 0;
   }
 }

@@ -7,6 +7,7 @@ import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/library_store.dart';
 import 'package:laf_gallery/data/network_store.dart';
 import 'package:laf_gallery/data/settings_store.dart';
+import 'package:laf_gallery/screens/explorer_tab_root.dart';
 import 'package:laf_gallery/screens/home_screen.dart';
 import 'package:laf_gallery/widgets/tab_stack.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -90,5 +91,55 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
     await tester.pump();
     expect(stack.index, 1);
+  });
+
+  // 탭 바 버튼(라벨 텍스트를 감싼 InkWell).
+  Finder tabButton(String label) => find.ancestor(
+        of: find.text(label),
+        matching: find.byType(InkWell),
+      );
+
+  Future<void> doubleTap(WidgetTester tester, Finder finder) async {
+    await tester.tap(finder);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.tap(finder);
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('탭 버튼 더블클릭이 겹친 화면을 닫고 기본화면으로 돌아간다',
+      (WidgetTester tester) async {
+    await boot(tester);
+
+    // 탐색기 탭을 한 번 열어 그 탭의 스택을 만들어 둔다.
+    await tester.tap(tabButton('탐색기'));
+    await tester.pumpAndSettle();
+    final TabStack explorer = TabStackScope.maybeOf(
+      tester.element(find.byType(ExplorerTabRoot)),
+    )!;
+    // 다시 홈 탭으로 돌아온다(이제 탭 바가 보인다).
+    await tester.tap(tabButton('홈'));
+    await tester.pumpAndSettle();
+
+    // 홈에 있는 동안 탐색기 탭에는 화면이 겹쳐 있다.
+    explorer.push(const SizedBox(key: Key('pushed')));
+    await tester.pump();
+    expect(explorer.index, 1);
+
+    // 탐색기 탭 버튼을 더블클릭하면 그 탭으로 넘어가며 기본화면이 된다.
+    await doubleTap(tester, tabButton('탐색기'));
+    expect(explorer.index, 0);
+    expect(explorer.canPop, isFalse);
+  });
+
+  testWidgets('스택이 비어 있을 때 탭 더블클릭은 아무 일도 하지 않는다',
+      (WidgetTester tester) async {
+    await boot(tester);
+    final TabStack stack = stackOf(tester);
+    expect(stack.isAtRoot, isTrue);
+
+    await doubleTap(tester, tabButton('홈'));
+
+    expect(stack.index, 0);
+    expect(stack.canPop, isFalse);
   });
 }

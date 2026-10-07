@@ -1,12 +1,18 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:photo_manager/photo_manager.dart';
 import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
 
 import '../data/albums_store.dart';
+import '../data/archive_scanner.dart';
+import '../data/file_kinds.dart';
 import '../data/folder_lists.dart';
+import '../data/local_fs.dart';
 import '../data/photos_repository.dart';
 import '../widgets.dart' show ScrollChromeController;
 import '../widgets/tab_stack.dart';
+import 'book_preview_screen.dart';
 import 'gallery_mode_screen.dart';
 import 'gallery_screen.dart';
 
@@ -17,10 +23,16 @@ class PhotoPermissionDenied implements Exception {
 
 /// 등록 화면에 나열할 폴더 후보 한 건.
 class FolderCandidate {
-  /// 사진이면 앨범 id, 라이브러리면 폴더의 절대 경로.
+  /// 사진이면 앨범 id, 라이브러리면 폴더/파일의 절대 경로.
   final String id;
   final String name;
   final int count;
+
+  /// 라이브러리 후보가 폴더가 아니라 책 파일인가.
+  final bool isFile;
+
+  /// 파일 크기(바이트). 폴더 후보는 0.
+  final int sizeBytes;
 
   /// 사진 폴더의 첫 사진(썸네일용). 라이브러리는 null.
   final Future<AssetEntity?>? cover;
@@ -29,6 +41,8 @@ class FolderCandidate {
     required this.id,
     required this.name,
     required this.count,
+    this.isFile = false,
+    this.sizeBytes = 0,
     this.cover,
   });
 }
@@ -66,20 +80,93 @@ Future<List<FolderCandidate>> loadFolderCandidates(CollectionKind kind) async {
   return out;
 }
 
-/// 등록된 폴더를 종류에 맞는 갤러리로 연다.
-void openAlbumFolder(
+/// 라이브러리에 등록할 '책 파일' 후보를 읽는다.
+///
+/// 로컬 저장소를 재귀 스캔해 아카이브 파일(zip · cbz · rar · cbr · 7z · cb7 ·
+/// pdf) 하나하나를 후보로 돌려준다. 폴더가 아니라 파일 자체를 등록하는 것이
+/// 라이브러리의 기본 흐름이다.
+///
+/// - 로컬 소스가 연결돼 있지 않으면 [StateError]를 던진다.
+Future<List<FolderCandidate>> loadBookFileCandidates({
+  void Function(int scanned, int found)? onProgress,
+}) async {
+  final LocalFsSource? src = localSourceFromSettings();
+  final String? rootId = localRootIdFromSettings();
+  if (src == null || rootId == null) {
+    throw StateError('로컬 저장소를 먼저 연결하세요');
+  }
+  final List<ArchiveFile> files = await scanArchives(
+    src,
+    rootId: rootId,
+    onProgress: (int scanned, int found) => onProgress?.call(scanned, found),
+  );
+  return <FolderCandidate>[
+    for (final ArchiveFile f in files)
+      FolderCandidate(
+        id: f.id,
+        name: f.name,
+        count: 1,
+        isFile: true,
+        sizeBytes: f.size,
+      ),
+  ];
+}
+
+/// 그 폴더를 갤모드로 열 수 있는가.
+///
+/// 갤모드는 로컬 저장소를 직접 경로(direct)로 볼 때만 폴더를 읽을 수 있다.
+/// 경로를 못 찾았거나(권한 없음 등) SAF/미연결이면 기기 사진 화면으로 대체한다.
+@visibleForTesting
+bool canOpenFolderInGalleryMode(String? path, LocalFsSource? src) =>
+    path != null && src != null && src.kind == 'direct';
+
+/// 등록된 폴더/파일을 종류에 맞는 화면으로 연다.
+///
+/// - 라이브러리의 **책 파일**은 새 미리보기 화면([showBookPreview])으로.
+/// - 라이브러리의 **폴더**는 탐색기 갤모드(미디어 파일만)로.
+/// - 사진 앨범은 앨범의 실제 폴더 경로를 찾아 갤모드(미디어만)로 연다.
+///   경로를 못 찾거나(권한 없음 등) 로컬 저장소가 직접 경로로 연결돼 있지
+///   않으면 그 폴더를 읽을 수 없으므로 기기 사진 화면으로 대체한다.
+Future<void> openAlbumFolder(
   BuildContext context,
   CollectionKind kind, {
   required String id,
   required String name,
-}) {
+}) async {
   if (kind == CollectionKind.book) {
+    if (AlbumsStore.forKind(kind).isFileEntry(id)) {
+      await showBookPreview(context, path: id, name: name);
+      return;
+    }
     pushIntoTab(
       context,
-      GalleryModeScreen(chrome: ScrollChromeController(), startPath: id),
+      GalleryModeScreen(
+        chrome: ScrollChromeController(),
+        startPath: id,
+        mediaOnly: true,
+      ),
     );
     return;
   }
+  // 사진 앨범 id는 MediaStore 앨범 id라 경로가 아니다 — 첫 사진의 파일
+  // 경로에서 부모 폴더를 뽑아야 갤모드로 열 수 있다.
+  final String? path = await _photoAlbumPath(id);
+  if (!context.mounted) return;
+  // 갤모드는 로컬 저장소를 직접 경로(direct)로 볼 때만 그 폴더를 열 수 있다.
+  // SAF/미연결이면 MediaStore 경로를 읽지 못하므로 기기 사진 화면으로 대체한다.
+  final LocalFsSource? src = localSourceFromSettings();
+  if (canOpenFolderInGalleryMode(path, src)) {
+    pushIntoTab(
+      context,
+      GalleryModeScreen(
+        chrome: ScrollChromeController(),
+        startPath: path,
+        mediaOnly: true,
+      ),
+    );
+    return;
+  }
+  // 경로를 못 찾았을 때만 기존 기기 사진 화면으로 연다.
   pushIntoTab(
     context,
     GalleryScreen(
@@ -90,12 +177,36 @@ void openAlbumFolder(
   );
 }
 
-/// 폴더 등록/숨김/그룹 추가 화면.
+/// 사진 앨범의 실제 폴더 경로(첫 사진의 부모 디렉터리). 못 찾으면 null.
+Future<String?> _photoAlbumPath(String albumId) async {
+  try {
+    final PhotosRepository repo = PhotosRepository();
+    final PermissionState ps = await repo.requestPermission();
+    if (!ps.isAuth) return null;
+    await repo.loadPaths();
+    final List<AssetPathEntity> paths = repo.pathsFor(<String>[albumId]);
+    if (paths.isEmpty) return null;
+    // 앨범 전체를 읽지 않고 첫 사진 한 장만 본다.
+    final AssetEntity? first = await repo.coverOf(paths.first);
+    if (first == null) return null;
+    final File? file = await first.file;
+    if (file == null || file.path.isEmpty) return null;
+    final String parent = parentPath(file.path);
+    return parent.isEmpty ? null : parent;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// 폴더/책 파일 등록/숨김/그룹 추가 화면.
 ///
-/// - [selectMode]가 false(등록 화면): 행 탭 = 그 폴더 사진 열기,
+/// - 라이브러리(kind=book)는 기본이 **책 파일** 목록이고, [foldersMode]로
+///   아카이브가 든 폴더 목록으로도 열 수 있다(⋮ 메뉴에서 전환).
+/// - 사진(kind=photo)은 기기 사진 앨범 목록만 보여준다.
+/// - [selectMode]가 false(등록 화면): 행 탭 = 그 폴더/파일 열기,
 ///   트레일링 = 등록 토글 + 숨기기.
 /// - [selectMode]가 true(그룹에 추가): 행 탭 = 그룹에 추가,
-///   트레일링 아이콘 = 사진 열기.
+///   트레일링 아이콘 = 열기.
 class AlbumFoldersScreen extends StatefulWidget {
   final CollectionKind kind;
   final bool selectMode;
@@ -106,12 +217,18 @@ class AlbumFoldersScreen extends StatefulWidget {
   /// 이미 그룹에 들어 있는 폴더 id 집합.
   final Set<String>? alreadyIn;
 
+  /// 라이브러리(kind=book)에서 처음에 보여줄 목록.
+  ///
+  /// 기본 false = 책 파일(주 흐름), true = 아카이브가 든 폴더(하위 호환).
+  final bool foldersMode;
+
   const AlbumFoldersScreen({
     super.key,
     required this.kind,
     this.selectMode = false,
     this.groupId,
     this.alreadyIn,
+    this.foldersMode = false,
   });
 
   @override
@@ -120,6 +237,18 @@ class AlbumFoldersScreen extends StatefulWidget {
 
 class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
   late final AlbumsStore _store = AlbumsStore.forKind(widget.kind);
+
+  /// 라이브러리에서 '폴더 단위'로 볼지 여부([FolderCandidate.isFile]의 반대).
+  late bool _folders = widget.foldersMode;
+
+  @override
+  void didUpdateWidget(AlbumFoldersScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 같은 화면이 다른 모드로 다시 만들어지면 그 값을 따른다.
+    if (oldWidget.foldersMode != widget.foldersMode) {
+      _folders = widget.foldersMode;
+    }
+  }
 
   List<FolderCandidate> _candidates = <FolderCandidate>[];
   bool _loading = true;
@@ -144,6 +273,9 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
     if (mounted) setState(() {});
   }
 
+  /// 라이브러리에서 책 파일 단위로 보는 중인가(등록 UI의 기본 흐름).
+  bool get _fileMode => widget.kind == CollectionKind.book && !_folders;
+
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -151,8 +283,9 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
       _error = null;
     });
     try {
-      final List<FolderCandidate> list =
-          await loadFolderCandidates(widget.kind);
+      final List<FolderCandidate> list = _fileMode
+          ? await loadBookFileCandidates()
+          : await loadFolderCandidates(widget.kind);
       if (!mounted) return;
       setState(() {
         _candidates = list;
@@ -173,13 +306,21 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
     }
   }
 
+  /// 라이브러리 목록을 책 파일 ↔ 폴더 단위로 바꾼다.
+  void _toggleMode() {
+    setState(() => _folders = !_folders);
+    _load();
+  }
+
   Future<void> _registerAll() async {
     final Set<String> hidden = _store.hiddenAlbumIds;
     await _store.addFolders(<AlbumFolder>[
       for (final FolderCandidate c in _candidates)
         if (!hidden.contains(c.id)) AlbumFolder(albumId: c.id, name: c.name),
     ]);
-    if (mounted) _toast(context, '모든 폴더를 등록했습니다');
+    if (mounted) {
+      _toast(context, _fileMode ? '모든 책 파일을 등록했습니다' : '모든 폴더를 등록했습니다');
+    }
   }
 
   void _toast(BuildContext context, String message) {
@@ -189,9 +330,14 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final String title = widget.selectMode
-        ? '폴더 추가'
-        : (widget.kind == CollectionKind.book ? '라이브러리 폴더 등록' : '폴더 등록');
+    final String title = switch ((widget.kind, _fileMode, widget.selectMode)) {
+      (CollectionKind.book, true, true) => '책 파일 추가',
+      (CollectionKind.book, true, false) => '책 파일 등록',
+      (CollectionKind.book, false, true) => '폴더 추가',
+      (CollectionKind.book, false, false) => '라이브러리 폴더 등록',
+      (_, _, true) => '폴더 추가',
+      (_, _, false) => '폴더 등록',
+    };
     return Scaffold(
       appBar: AppBar(
         leading: IconButton(
@@ -206,6 +352,8 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
                 setState(() => _showHidden = !_showHidden);
               } else if (value == 'all') {
                 _registerAll();
+              } else if (value == 'mode') {
+                _toggleMode();
               }
             },
             itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
@@ -214,10 +362,15 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
                 checked: _showHidden,
                 child: const Text('숨긴 폴더 보기'),
               ),
+              if (widget.kind == CollectionKind.book)
+                PopupMenuItem<String>(
+                  value: 'mode',
+                  child: Text(_fileMode ? '폴더 단위로 보기' : '책 파일 단위로 보기'),
+                ),
               if (!widget.selectMode)
-                const PopupMenuItem<String>(
+                PopupMenuItem<String>(
                   value: 'all',
-                  child: Text('모든 폴더 등록'),
+                  child: Text(_fileMode ? '모든 책 파일 등록' : '모든 폴더 등록'),
                 ),
             ],
           ),
@@ -225,14 +378,16 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
       ),
       body: _loading
           ? Center(
-              child: Text(widget.kind == CollectionKind.book
-                  ? '아카이브 폴더를 찾는 중…'
-                  : '앨범 목록 불러오는 중…'),
+              child: Text(switch ((widget.kind, _fileMode)) {
+                (CollectionKind.book, true) => '책 파일을 찾는 중…',
+                (CollectionKind.book, false) => '아카이브 폴더를 찾는 중…',
+                _ => '앨범 목록 불러오는 중…',
+              }),
             )
           : _denied
               ? _permissionView()
               : _error != null
-                  ? _message('폴더를 불러오지 못했습니다', _error!, Icons.error_outline)
+                  ? _message('목록을 불러오지 못했습니다', _error!, Icons.error_outline)
                   : _list(),
     );
   }
@@ -294,9 +449,11 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
     }).toList();
     if (shown.isEmpty) {
       return _message(
-        _showHidden ? '숨긴 폴더가 없습니다' : '표시할 폴더가 없습니다',
+        _fileMode
+            ? (_showHidden ? '숨긴 파일이 없습니다' : '표시할 파일이 없습니다')
+            : (_showHidden ? '숨긴 폴더가 없습니다' : '표시할 폴더가 없습니다'),
         widget.kind == CollectionKind.book
-            ? '아카이브가 든 폴더가 없습니다.'
+            ? (_fileMode ? '책 파일을 찾지 못했습니다.' : '아카이브가 든 폴더가 없습니다.')
             : '기기 사진 폴더를 찾지 못했습니다.',
         Icons.folder_off_outlined,
       );
@@ -313,13 +470,20 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
     return widget.alreadyIn?.contains(albumId) ?? false;
   }
 
+  /// 후보 한 줄 설명. 파일은 크기(없으면 '책 파일'), 폴더는 항목 수.
+  String _subtitleOf(FolderCandidate c) {
+    if (!c.isFile) return '${c.count}개';
+    final String size = _sizeLabel(c.sizeBytes);
+    return size.isEmpty ? '책 파일' : size;
+  }
+
   Widget _row(FolderCandidate c) {
     final bool registered = _store.isRegistered(c.id);
     final bool inGroup = _inGroup(c.id);
     return ListTile(
       leading: SizedBox(width: 44, height: 44, child: _thumb(c)),
       title: Text(c.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text('${c.count}개'),
+      subtitle: Text(_subtitleOf(c)),
       trailing: widget.selectMode
           ? Row(
               mainAxisSize: MainAxisSize.min,
@@ -328,7 +492,7 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
                   Icon(Icons.check,
                       color: Theme.of(context).colorScheme.primary),
                 IconButton(
-                  tooltip: '사진 열기',
+                  tooltip: c.isFile ? '미리보기 열기' : '사진 열기',
                   icon: const Icon(Icons.open_in_new, size: 20),
                   onPressed: () => openAlbumFolder(context, widget.kind,
                       id: c.id, name: c.name),
@@ -373,6 +537,16 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
 
   Widget _thumb(FolderCandidate c) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    if (c.isFile) {
+      // 책 파일은 표지를 뽑지 않고(스캔 비용) 종류 아이콘으로만 보여준다.
+      return Icon(
+        fileKindOf(c.name) == FileKind.book
+            ? Icons.menu_book
+            : Icons.insert_drive_file,
+        size: 32,
+        color: scheme.primary,
+      );
+    }
     if (c.cover == null) {
       return Icon(
         widget.kind == CollectionKind.book
@@ -404,4 +578,18 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
       ),
     );
   }
+}
+
+/// 파일 크기 한 줄(예: '12.3 MB'). 0 이하면 빈 문자열.
+String _sizeLabel(int bytes) {
+  if (bytes <= 0) return '';
+  const List<String> units = <String>['B', 'KB', 'MB', 'GB', 'TB'];
+  double v = bytes.toDouble();
+  int i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  if (i == 0) return '${v.toInt()} ${units[i]}';
+  return '${v.toStringAsFixed(1)} ${units[i]}';
 }

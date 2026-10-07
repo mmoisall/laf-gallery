@@ -700,4 +700,92 @@ void main() {
         tester.state<ReadingModeScreenState>(find.byType(ReadingModeScreen));
     expect(state.bookPage, 2);
   });
+
+  // ------------------------------------------------- 모드 전환 위치 유지
+
+  testWidgets('스크롤 모드에서 페이지 넘김으로 바꿔도 보던 페이지에 남는다',
+      (WidgetTester tester) async {
+    await ReadingSettingsStore.instance.saveGlobal(
+      const ReadingSettings(pages: ReadingPages.off),
+    );
+    final String cbz = await writeBook(tester, pages: 12);
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ReadingModeScreen(
+          items: <ReadingItem>[ReadingItem.book('test.cbz', cbz)],
+          title: 'test.cbz',
+          startPage: 5,
+        ),
+      ),
+    );
+    await settleAsync(tester);
+    final ReadingModeScreenState state =
+        tester.state<ReadingModeScreenState>(find.byType(ReadingModeScreen));
+    expect(state.bookPage, 5);
+
+    // 상단 바를 띄우고 페이지 메뉴에서 1페이지(넘김)로 바꾼다.
+    await tester.tapAt(const Offset(500, 800));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('rd_pages')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1페이지'));
+    await tester.pumpAndSettle();
+
+    expect(state.bookPage, 5); // 보던 페이지가 유지된다
+    final PageView pager =
+        tester.widget<PageView>(find.byKey(const Key('rd_book_pager')));
+    expect(pager.controller!.page!.round(), 5);
+  });
+
+  testWidgets('넘김 모드에서 더블탭하면 확대되고 다시 더블탭하면 원래대로',
+      (WidgetTester tester) async {
+    await ReadingSettingsStore.instance.saveGlobal(
+      const ReadingSettings(
+        pages: ReadingPages.one,
+        flow: ReadingFlow.paged,
+      ),
+    );
+    await writeImages(tester);
+    tester.view.physicalSize = const Size(1000, 1600);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await pumpScreen(
+      tester,
+      <ReadingItem>[
+        ReadingItem.image('a', img1),
+        ReadingItem.image('b', img2),
+      ],
+      title: '내 폴더',
+    );
+    await settleAsync(tester);
+
+    final ReadingModeScreenState state =
+        tester.state<ReadingModeScreenState>(find.byType(ReadingModeScreen));
+    final bool chromeBefore = state.showChrome;
+
+    double scale() => tester
+        .widget<InteractiveViewer>(find.byType(InteractiveViewer).first)
+        .transformationController!
+        .value
+        .getMaxScaleOnAxis();
+
+    expect(scale(), closeTo(1, 0.01));
+    const Offset center = Offset(500, 800);
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(scale(), greaterThan(1.5));
+    // 더블탭은 확대만 하고 상단 바 상태는 건드리지 않는다.
+    expect(state.showChrome, chromeBefore);
+
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(center);
+    await tester.pumpAndSettle();
+    expect(scale(), closeTo(1, 0.01));
+  });
 }

@@ -6,6 +6,7 @@ import '../data/file_kinds.dart';
 import '../data/history_store.dart';
 import '../data/settings_store.dart';
 import '../widgets/tab_stack.dart';
+import 'book_preview_screen.dart';
 import 'reading_mode_screen.dart';
 
 /// 로컬 파일을 종류에 맞춰 연다.
@@ -36,7 +37,7 @@ Future<void> openLocalFile(BuildContext context, String path) async {
     case FileKind.video:
       _openReadingMode(context, ReadingItem.video(name, path), name);
     case FileKind.book:
-      await openBookReading(context, path: path, name: name);
+      await showBookPreview(context, path: path, name: name);
     case FileKind.text:
       _openReadingMode(context, ReadingItem.text(name, path), name);
     case FileKind.folder:

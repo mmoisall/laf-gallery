@@ -4,11 +4,14 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/favorites_store.dart';
+import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/book_gallery_screen.dart';
 import 'package:laf_gallery/screens/book_preview_screen.dart';
 import 'package:laf_gallery/screens/gallery_mode_screen.dart';
 import 'package:laf_gallery/widgets.dart' show ScrollChromeController;
+import 'package:laf_gallery/widgets/entry_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 1x1 투명 PNG.
@@ -45,13 +48,43 @@ GalleryModeScreen _screen({
   required String startPath,
   void Function(BuildContext, List<GalleryEntry>, int)? onOpenItem,
   Future<void> Function(BuildContext, GalleryEntry)? onOpenOther,
+  bool mediaOnly = false,
+  String? highlightPath,
 }) =>
     GalleryModeScreen(
       chrome: ScrollChromeController(),
       startPath: startPath,
       onOpenItem: onOpenItem,
       onOpenOther: onOpenOther,
+      mediaOnly: mediaOnly,
+      highlightPath: highlightPath,
     );
+
+/// 타일을 꾹 눌러 선택모드로 들어간다(플러터 기본 꾹 누르기 = 0.5초).
+///
+/// 실제 파일 IO가 필요 없는 경로라 [WidgetTester.runAsync] 없이 돌린다.
+Future<void> _longPressTile(WidgetTester tester, String label) async {
+  final TestGesture g =
+      await tester.startGesture(tester.getCenter(find.text(label)));
+  await tester.pump(const Duration(milliseconds: 600));
+  await g.up();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 20));
+}
+
+/// 파일 이름을 바꾸는 대화상자를 채우고 확인을 누른다.
+Future<void> _typeName(WidgetTester tester, String name) async {
+  await _act(tester, () => tester.enterText(find.byType(TextField), name));
+  await _act(tester, () => tester.tap(find.widgetWithText(FilledButton, '확인')));
+}
+
+/// 선택 앱바의 'N개 선택'에서 개수만 뽑는다(선택모드가 아니면 0).
+int _selectionCount(WidgetTester tester) {
+  final Finder f = find.textContaining('개 선택');
+  if (f.evaluate().isEmpty) return 0;
+  return int.parse(
+      tester.widget<Text>(f).data!.replaceAll(RegExp(r'[^0-9]'), ''));
+}
 
 void main() {
   late Directory root;
@@ -60,6 +93,9 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{'fsMode': 'direct'});
     await SettingsStore.init();
     SettingsStore.instance.setFsSource('direct');
+    // 선택모드의 즐겨찾기, 책 미리보기가 쓰는 저장소를 준비한다.
+    await FavoritesStore.init();
+    await HistoryStore.init();
 
     root = Directory.systemTemp.createTempSync('laf_gmode');
     Directory('${root.path}${_sep}sub').createSync();
@@ -133,14 +169,173 @@ void main() {
     expect(opened!.kind.name, 'other');
   });
 
-  testWidgets('책 파일을 누르면 미리보기 대신 책 갤러리가 열린다',
-      (WidgetTester tester) async {
+  testWidgets('책 파일을 누르면 미리보기 화면이 열린다', (WidgetTester tester) async {
     await _boot(tester, _screen(startPath: root.path));
 
     await _act(tester, () => tester.tap(find.text('book.zip')));
+    // 페이드 전환이 끝날 때까지 조금 더 돌린다.
+    await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.byType(BookGalleryScreen), findsOneWidget);
-    expect(find.byType(BookPreviewScreen), findsNothing);
+    expect(find.byType(BookPreviewScreen), findsOneWidget);
+    expect(find.byType(BookGalleryScreen), findsNothing);
+  });
+
+  testWidgets('꾹 누르면 선택모드에 들어가고 탭이 고르기로 바뀐다',
+      (WidgetTester tester) async {
+    await _boot(tester, _screen(startPath: root.path));
+
+    await _longPressTile(tester, 'a.png');
+    expect(find.text('1개 선택'), findsOneWidget);
+    expect(find.byTooltip('즐겨찾기'), findsOneWidget);
+    expect(find.byTooltip('이름 변경'), findsOneWidget);
+    expect(find.byTooltip('삭제'), findsOneWidget);
+    // 선택 중에는 하단 툴바를 감춘다(앱바가 그 일을 맡는다).
+    expect(find.byTooltip('검색'), findsNothing);
+
+    // 선택모드에서는 탭이 '열기'가 아니라 '고르기'다.
+    await _act(tester, () => tester.tap(find.text('note.txt')));
+    expect(find.text('2개 선택'), findsOneWidget);
+
+    // 같은 항목을 다시 누르면 풀린다.
+    await _act(tester, () => tester.tap(find.text('note.txt')));
+    expect(find.text('1개 선택'), findsOneWidget);
+
+    // 완료(닫기)를 누르면 선택모드가 끝나고 툴바가 돌아온다.
+    await _act(tester, () => tester.tap(find.byTooltip('선택 해제')));
+    expect(find.textContaining('개 선택'), findsNothing);
+    expect(find.byTooltip('검색'), findsOneWidget);
+  });
+
+  testWidgets('전체 선택 후 전체 해제하면 선택모드가 끝난다',
+      (WidgetTester tester) async {
+    await _boot(tester, _screen(startPath: root.path));
+    await _longPressTile(tester, 'a.png');
+
+    await _act(tester, () => tester.tap(find.byTooltip('전체 선택')));
+    expect(find.text('5개 선택'), findsOneWidget);
+
+    await _act(tester, () => tester.tap(find.byTooltip('전체 해제')));
+    expect(find.textContaining('개 선택'), findsNothing);
+    expect(find.byTooltip('검색'), findsOneWidget);
+  });
+
+  testWidgets('빈 곳을 탭하면 선택모드가 끝난다', (WidgetTester tester) async {
+    await _boot(tester, _screen(startPath: root.path));
+    await _longPressTile(tester, 'a.png');
+    expect(find.text('1개 선택'), findsOneWidget);
+
+    // 타일이 없는 아래쪽 빈 자리를 누른다.
+    final Rect grid = tester.getRect(find.byType(EntryView));
+    await _act(
+      tester,
+      () => tester.tapAt(Offset(grid.center.dx, grid.bottom - 20)),
+    );
+
+    expect(find.textContaining('개 선택'), findsNothing);
+  });
+
+  testWidgets('선택한 항목을 즐겨찾기에 넣고 다시 빼낸다', (WidgetTester tester) async {
+    final String path = '${root.path}${_sep}a.png';
+    await _boot(tester, _screen(startPath: root.path));
+
+    await _longPressTile(tester, 'a.png');
+    await _act(tester, () => tester.tap(find.byTooltip('즐겨찾기')));
+    expect(FavoritesStore.instance.hasShortcut(path), isTrue);
+
+    await _longPressTile(tester, 'a.png');
+    await _act(tester, () => tester.tap(find.byTooltip('즐겨찾기')));
+    expect(FavoritesStore.instance.hasShortcut(path), isFalse);
+  });
+
+  testWidgets('선택한 파일을 삭제한다', (WidgetTester tester) async {
+    // 썸네일을 읽지 않는 파일이라야 한다(Windows는 읽는 중인 파일 삭제를 막는다).
+    final File target = File('${root.path}${_sep}blob.bin');
+    await _boot(tester, _screen(startPath: root.path));
+
+    await _longPressTile(tester, 'blob.bin');
+    await _act(tester, () => tester.tap(find.byTooltip('삭제')));
+    // 확인 대화상자에서 삭제를 누른다.
+    await _act(
+        tester, () => tester.tap(find.widgetWithText(FilledButton, '삭제')));
+
+    expect(target.existsSync(), isFalse);
+    expect(find.text('blob.bin'), findsNothing);
+  });
+
+  testWidgets('선택한 폴더 이름을 바꾼다', (WidgetTester tester) async {
+    await _boot(tester, _screen(startPath: root.path));
+
+    await _longPressTile(tester, 'sub');
+    await _act(tester, () => tester.tap(find.byTooltip('이름 변경')));
+    await _typeName(tester, 'sub2');
+    // 대화상자가 닫히는 애니메이션까지 끝낸다.
+    await tester.pumpAndSettle();
+
+    expect(Directory('${root.path}${_sep}sub2').existsSync(), isTrue);
+    expect(Directory('${root.path}${_sep}sub').existsSync(), isFalse);
+    expect(find.text('sub2'), findsOneWidget);
+    expect(find.text('sub'), findsNothing);
+  });
+
+  testWidgets('1.7초 넘게 누른 채 드래그하면 지나간 항목이 차례로 선택된다',
+      (WidgetTester tester) async {
+    await _boot(tester, _screen(startPath: root.path));
+
+    final TestGesture g =
+        await tester.startGesture(tester.getCenter(find.text('a.png')));
+    // 기본 꾹 누르기(0.5초)만으로 선택모드에 들어간다.
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(_selectionCount(tester), 1);
+
+    // 손을 떼지 않고 1.7초를 넘기면 연속선택이 켜진다.
+    await tester.pump(const Duration(milliseconds: 1200));
+
+    final int before = _selectionCount(tester);
+    await g.moveTo(tester.getCenter(find.text('note.txt')));
+    await tester.pump();
+    final int middle = _selectionCount(tester);
+    expect(middle, greaterThan(before));
+
+    await g.moveTo(tester.getCenter(find.text('sub')));
+    await tester.pump();
+    expect(_selectionCount(tester), greaterThan(middle));
+
+    await g.up();
+    await tester.pump();
+    // 손을 떼도 고른 것은 그대로 남는다.
+    expect(_selectionCount(tester), greaterThan(before));
+
+    // 지나간 타일이 실제로 선택됐는지 즐겨찾기로 확인한다.
+    await _act(tester, () => tester.tap(find.byTooltip('즐겨찾기')));
+    expect(FavoritesStore.instance.hasShortcut('${root.path}${_sep}note.txt'),
+        isTrue);
+    expect(
+        FavoritesStore.instance.hasShortcut('${root.path}${_sep}sub'), isTrue);
+  });
+
+  testWidgets('미디어만 보기에서는 사진과 폴더만 남는다', (WidgetTester tester) async {
+    await _boot(tester, _screen(startPath: root.path, mediaOnly: true));
+
+    expect(find.text('a.png'), findsOneWidget);
+    // 폴더는 더 들어갈 수 있게 남긴다.
+    expect(find.text('sub'), findsOneWidget);
+    // 책·텍스트·기타 파일은 숨긴다.
+    expect(find.text('book.zip'), findsNothing);
+    expect(find.text('note.txt'), findsNothing);
+    expect(find.text('blob.bin'), findsNothing);
+  });
+
+  testWidgets('highlightPath로 연 항목이 화면에 보인다', (WidgetTester tester) async {
+    await _boot(
+      tester,
+      _screen(
+        startPath: root.path,
+        highlightPath: '${root.path}${_sep}a.png',
+      ),
+    );
+
+    expect(find.text('a.png'), findsOneWidget);
+    expect(find.textContaining('개 선택'), findsNothing); // 선택 표시는 없다
   });
 
   testWidgets('onOpenItem receives scope and index', (WidgetTester tester) async {
