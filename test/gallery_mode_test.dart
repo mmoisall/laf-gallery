@@ -317,6 +317,22 @@ void main() {
     expect(find.text('sub'), findsNothing);
   });
 
+  testWidgets('하단바 새 폴더 버튼으로 폴더를 만든다', (WidgetTester tester) async {
+    await _boot(tester, _screen(startPath: root.path));
+
+    await _act(tester, () => tester.tap(find.byTooltip('이 폴더에 새 폴더 만들기')));
+    await _typeName(tester, 'made_here');
+    // 대화상자가 닫히는 애니메이션까지 끝낸다.
+    await tester.pumpAndSettle();
+
+    expect(Directory('${root.path}${_sep}made_here').existsSync(), isTrue);
+    // 목록 새로고침(실제 IO)까지 기다린 뒤 화면에도 나타난다.
+    for (int i = 0; i < 10 && find.text('made_here').evaluate().isEmpty; i++) {
+      await _act(tester, () => Future<void>.value());
+    }
+    expect(find.text('made_here'), findsOneWidget);
+  });
+
   testWidgets('1.7초 넘게 누른 채 드래그하면 지나간 항목이 차례로 선택된다', (
     WidgetTester tester,
   ) async {

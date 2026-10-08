@@ -1117,6 +1117,22 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     await _load();
   }
 
+  /// 지금 폴더 안에 새 폴더를 만든다(로컬 소스에서만).
+  Future<void> _actNewFolder() async {
+    final LocalFsSource? src = _source;
+    if (src == null || !_canMutate) return;
+    final String? name = await _askName('새 폴더', initial: '새 폴더');
+    if (name == null || name.isEmpty || !mounted) return;
+    try {
+      await src.createDir(_current.path, name);
+      if (mounted) _toast('폴더를 만들었습니다');
+    } catch (_) {
+      if (mounted) _toast('폴더를 만들지 못했습니다');
+    }
+    if (!mounted) return;
+    await _load();
+  }
+
   Future<void> _actDelete() async {
     final List<GalleryEntry> list = _selectedEntries();
     final LocalFsSource? src = _source;
@@ -1931,6 +1947,14 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                               });
                             },
                           ),
+                          // 로컬 소스(내 기기/SAF)에서만 폴더를 만들 수 있다.
+                          if (_canMutate)
+                            _toolIcon(
+                              label: '새 폴더',
+                              icon: Icons.create_new_folder_outlined,
+                              tooltip: '이 폴더에 새 폴더 만들기',
+                              onPressed: _actNewFolder,
+                            ),
                           tileViewButton(s),
                           _toolIcon(
                             label: s.galleryAxis == GalleryAxis.vertical
