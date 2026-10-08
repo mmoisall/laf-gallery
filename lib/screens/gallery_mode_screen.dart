@@ -387,28 +387,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 스크롤할 내용이 있는가(스크러버 표시 여부).
   bool _canScrub = false;
 
-  /// 툴바 버튼 이름(만진 직후 2.6초간 아이콘 아래에 표시).
-  bool _toolLabels = false;
-  Timer? _toolLabelTimer;
+  /// 바 자동 표시를 이미 했는가(폴더마다 한 번만).
+  bool _autoShownChrome = false;
 
-  /// 툴바를 만지면 아이콘 이름을 잠깐 보여준다(리딩모드와 동일).
-  ///
-  /// 누르는 도중에 다시 그리면 그 탭이 취소될 수 있어 다음 프레임으로 미룬다.
-  void _revealToolLabels() {
-    _toolLabelTimer?.cancel();
-    if (!_toolLabels) {
-      WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-        if (mounted && !_toolLabels) setState(() => _toolLabels = true);
-      });
-    }
-    _toolLabelTimer = Timer(const Duration(milliseconds: 2600), () {
-      if (mounted) setState(() => _toolLabels = false);
-    });
-  }
-
-  /// 아이콘 아래에 작게 이름을 붙이는 툴바 버튼(리딩모드 툴바와 같은 모양).
-  ///
-  /// 이름이 나올 때 자리가 밀리지 않도록 아이콘 크기와 이름 자리를 항상 같게 둔다.
+  /// 툴바 버튼(아이콘만, 간격은 좁게).
   Widget _toolIcon({
     required String label,
     required IconData icon,
@@ -418,36 +400,12 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     return IconButton(
       tooltip: tooltip ?? label,
       onPressed: onPressed,
-      // 버튼 사이 간격을 좁게(기본 여백 제거).
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 38, minHeight: 40),
-      icon: _toolLabelColumn(Icon(icon, size: 22), label),
+      icon: Icon(icon, size: 22),
     );
   }
 
-  /// 아이콘 + (이름이 보이는 동안) 작은 이름. 자리(폭·높이)는 늘 같다.
-  Widget _toolLabelColumn(Widget icon, String label) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: <Widget>[
-        icon,
-        SizedBox(
-          width: 34,
-          height: 12,
-          child: _toolLabels
-              ? Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 9),
-                )
-              : null,
-        ),
-      ],
-    );
-  }
   EntryViewScrollMetrics? _entryScrollMetrics;
   List<_ScrubberEntry> _scrubberEntries = <_ScrubberEntry>[];
   bool _scrubberSyncQueued = false;
@@ -523,7 +481,6 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final LocalFsSource? src = _source;
     if (src is NetFsSource) src.dispose();
     _holdTimer?.cancel();
-    _toolLabelTimer?.cancel();
     _searchCtrl.dispose();
     _scroll.dispose();
     super.dispose();
@@ -626,6 +583,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   }
 
   Future<void> _load() async {
+    _autoShownChrome = false;
     final LocalFsSource? src = _source;
     if (src == null) return;
     final int token = ++_loadToken;
@@ -1428,9 +1386,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
               // 레이아웃 도중 상태를 바꾸면 바가 겹쳐 보이므로 프레임 뒤로 미룬다.
               onNotification: (ScrollMetricsNotification n) {
                 _queueScrubberSync();
-                if (n.metrics.maxScrollExtent <= 0) {
+                // 자동 표시는 폴더마다 한 번만(사용자가 숨긴 상태를 되돌리지 않게).
+                if (n.metrics.maxScrollExtent <= 0 && !_autoShownChrome) {
+                  _autoShownChrome = true;
                   WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-                    // 그 사이 내용이 채워져 스크롤할 게 생겼으면 그대로 둔다.
                     if (mounted) widget.chrome.show();
                   });
                 }
@@ -1491,8 +1450,15 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                                 : Axis.vertical;
                                             final StaggerKind kind =
                                                 settings.entryStaggerKind;
-                                            final EdgeInsets padding =
+                                            final EdgeInsets bars =
                                                 _barInsets(viewContext);
+                                            // 스크롤할 것이 없으면(항목 적은 폴더) 내용 시작점을
+                                            // 바 아래로 붙여 경로 줄이 내용을 가리지 않게 한다.
+                                            final bool canScroll = _scroll.hasClients &&
+                                                _scroll.position.maxScrollExtent > 0;
+                                            final EdgeInsets padding = canScroll
+                                                ? bars
+                                                : EdgeInsets.zero;
                                             final List<EntryItem> items =
                                                 _entryItems(visible);
                                             _captureScrubberIndex(
@@ -1505,7 +1471,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                               viewportSize: constraints.biggest,
                                               scrollPadding: padding,
                                             );
-                                            return EntryView(
+                                            return Padding(
+                                              padding: canScroll
+                                                  ? EdgeInsets.zero
+                                                  : bars,
+                                              child: EntryView(
                                               controller: _scroll,
                                               scrollPadding: padding,
                                               mode: mode,
@@ -1545,6 +1515,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                                     );
                                                   },
                                               items: items,
+                                            ),
                                             );
                                           },
                                     ),
@@ -1942,11 +1913,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                       onNotification: (ScrollNotification _) => true,
                       child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
-                      child: Listener(
-                        // 툴바를 만지면 아이콘 아래 이름이 잠깐 보인다(리딩모드와 동일).
-                        onPointerDown: (PointerDownEvent _) =>
-                            _revealToolLabels(),
-                        child: Row(
+                      child: Row(
                         children: <Widget>[
                           _toolIcon(
                             label: '검색',
@@ -1979,10 +1946,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                             ),
                           ),
                           PopupMenuButton<String>(
-                            icon: null,
+                            icon: const Icon(Icons.sort),
                             tooltip: '정렬',
-                            child:
-                                _toolLabelColumn(const Icon(Icons.sort), '정렬'),
                             onSelected: (String v) {
                               setState(() {
                                 if (v == 'asc' || v == 'desc') {
@@ -2069,7 +2034,6 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                       ),
                       ),
                     ),
-                  ),
                   Padding(
                     padding: const EdgeInsets.only(right: 12),
                     child: Text(
