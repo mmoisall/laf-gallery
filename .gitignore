@@ -12,6 +12,9 @@
 .swiftpm/
 migrate_working_dir/
 
+# 업로드 키 백업 안내(키/비밀번호가 들어 있어 제외)
+android/KEYSTORE-README.txt
+
 # IntelliJ related
 *.iml
 *.ipr
