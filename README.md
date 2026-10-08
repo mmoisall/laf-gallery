@@ -1,17 +1,19 @@
-# laf_gallery
+# LAF Gallery
 
-A new Flutter project.
+Flutter 기반 사진·만화 갤러리. 기기 사진은 미디어 저장소 또는 직접 경로에서 열 수 있습니다.
 
-## Getting Started
+## 기기 사진 갤러리
 
-This project is a starting point for a Flutter application.
+- 첫 화면에 로딩 진행률을 표시하고, 나머지 항목은 목록을 사용할 수 있는 상태로 백그라운드에서 읽습니다.
+- 앨범 하나를 바로 열거나 여러 앨범을 선택해 해당 항목만 불러올 수 있습니다. 선택한 앨범은 설정에 저장됩니다.
+- 격자·스태거드 배치, 세로·가로 스크롤과 밀도 1–7·12·24열을 지원합니다.
+- 스크러버는 현재 정렬·배치·스크롤 축에 맞춰 항목 위치와 눈금을 표시합니다.
+- 사진 라벨은 설정한 최소 열 수부터 표시할 수 있습니다.
 
-A few resources to get you started if this is your first Flutter project:
+## 개발
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+```sh
+flutter pub get
+flutter analyze
+flutter test
+```
