@@ -387,6 +387,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 스크롤할 내용이 있는가(스크러버 표시 여부).
   bool _canScrub = false;
 
+  /// 최근 스크롤 메트릭(자동 바 표시 판단용).
+  double _lastMaxExtent = 0;
+
   /// 툴바 버튼 이름(만진 직후 2.6초간 아이콘 아래에 표시).
   bool _toolLabels = false;
   Timer? _toolLabelTimer;
@@ -418,6 +421,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     return IconButton(
       tooltip: tooltip ?? label,
       onPressed: onPressed,
+      // 버튼 사이 간격을 좁게(기본 여백 제거).
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints(minWidth: 38, minHeight: 40),
       icon: _toolLabelColumn(Icon(icon, size: 22), label),
     );
   }
@@ -430,7 +436,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       children: <Widget>[
         icon,
         SizedBox(
-          width: 44,
+          width: 34,
           height: 12,
           child: _toolLabels
               ? Text(
@@ -1410,6 +1416,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
           for (final GalleryEntry e in visible) e.path: e,
         };
         return Scaffold(
+          // 스크롤할 내용이 있으면 바를 겹쳐 그린다(숨을 때 본문이 밀리지 않게).
+          // 스크롤할 것이 없으면(항목 적은 폴더) 겹치지 않게 해 경로 줄이 내용을 가리지 않게 한다.
           // 위/아래 바를 화면 위에 겹쳐 그린다 — 바가 숨을 때 본문이 밀리지 않게.
           extendBodyBehindAppBar: true,
           extendBody: true,
@@ -1424,9 +1432,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
               // 레이아웃 도중 상태를 바꾸면 바가 겹쳐 보이므로 프레임 뒤로 미룬다.
               onNotification: (ScrollMetricsNotification n) {
                 _queueScrubberSync();
+                _lastMaxExtent = n.metrics.maxScrollExtent;
                 if (n.metrics.maxScrollExtent <= 0) {
                   WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-                    if (mounted) widget.chrome.show();
+                    // 그 사이 내용이 채워져 스크롤할 게 생겼으면 그대로 둔다.
+                    if (mounted && _lastMaxExtent <= 0) widget.chrome.show();
                   });
                 }
                 return false;
@@ -1932,7 +1942,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                 children: <Widget>[
                   // 버튼이 많아 좁은 화면에서 넘치므로 가로 스크롤로 둔다.
                   Expanded(
-                    child: SingleChildScrollView(
+                    child: NotificationListener<ScrollNotification>(
+                      // 툴바 가로 스크롤이 상하단 바 숨김을 건드리지 않게 막는다.
+                      onNotification: (ScrollNotification _) => true,
+                      child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Listener(
                         // 툴바를 만지면 아이콘 아래 이름이 잠깐 보인다(리딩모드와 동일).
@@ -2057,6 +2070,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                             ),
                           ),
                         ],
+                      ),
                       ),
                       ),
                     ),
