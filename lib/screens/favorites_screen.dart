@@ -524,7 +524,31 @@ class _FavoriteThumbState extends State<_FavoriteThumb> {
     if (e.kind == FavoriteKind.shortcut && e.isFolder) {
       return _folderCoverOf(e.path);
     }
+    // 폴더 안 미디어 북마크는 그 순번 항목의 그림을 쓴다.
+    if (e.kind == FavoriteKind.bookmark) return _bookmarkMediaPath(e);
     return _localPathOf(e.path, e.name);
+  }
+
+  /// 북마크가 가리키는 폴더 안 미디어의 경로(폴더 미리보기와 같은 순서).
+  ///
+  /// 폴더가 사라졌거나 순번이 넘치면 null(아이콘으로 대체).
+  Future<String?> _bookmarkMediaPath(FavoriteEntry e) async {
+    if (e.path.isEmpty || e.index < 0) return null;
+    final LocalFsSource? src = localSourceFromSettings();
+    if (src == null) return null;
+    List<LocalEntry> entries;
+    try {
+      entries = await src.list(e.path);
+    } catch (_) {
+      return null;
+    }
+    final List<LocalEntry> media = <LocalEntry>[
+      for (final LocalEntry x in entries)
+        if (!x.isDir && (isImageName(x.name) || isVideoName(x.name))) x,
+    ]..sort((LocalEntry a, LocalEntry b) => naturalCompare(a.name, b.name));
+    if (e.index >= media.length) return null;
+    final LocalEntry item = media[e.index];
+    return _localPathOf(item.id, item.name);
   }
 
   @override
@@ -534,23 +558,60 @@ class _FavoriteThumbState extends State<_FavoriteThumb> {
       future: _path,
       builder: (BuildContext context, AsyncSnapshot<String?> snap) {
         final String? path = snap.data;
-        if (path == null || path.isEmpty) return fallback;
-        return FileThumb(
-          path: path,
-          extent: widget.extent,
-          fit: BoxFit.cover,
-          fallback: fallback,
-          overlay: isVideoName(path)
-              ? const Center(
-                  child: Icon(
-                    Icons.play_circle_outline,
-                    size: 32,
-                    color: Colors.white,
-                  ),
-                )
-              : null,
-        );
+        final Widget base = path == null || path.isEmpty
+            ? fallback
+            : FileThumb(
+                path: path,
+                extent: widget.extent,
+                fit: BoxFit.cover,
+                fallback: fallback,
+                overlay: _videoOverlay(path),
+              );
+        // 책 페이지 북마크는 그림을 못 그려도 페이지 번호를 보여 준다.
+        final Widget? badge = _pageBadge();
+        return badge == null
+            ? base
+            : Stack(
+                fit: StackFit.expand,
+                children: <Widget>[base, badge],
+              );
       },
+    );
+  }
+
+  /// 동영상 썸네일 위에 얹는 재생 아이콘.
+  Widget? _videoOverlay(String path) => isVideoName(path)
+      ? const Center(
+          child: Icon(
+            Icons.play_circle_outline,
+            size: 32,
+            color: Colors.white,
+          ),
+        )
+      : null;
+
+  /// 책 페이지 북마크에 붙이는 페이지 번호 배지(아니면 null).
+  Widget? _pageBadge() {
+    final FavoriteEntry e = widget.entry;
+    if (e.kind != FavoriteKind.bookmark || !_isBook(e)) return null;
+    return Align(
+      alignment: Alignment.bottomRight,
+      child: Container(
+        margin: const EdgeInsets.all(4),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        decoration: BoxDecoration(
+          color: Colors.black.withValues(alpha: 0.6),
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          '${e.index + 1}',
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
     );
   }
 

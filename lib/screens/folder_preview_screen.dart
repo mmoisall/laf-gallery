@@ -9,10 +9,12 @@ import '../data/archive_utils.dart';
 import '../data/external_open.dart';
 import '../data/favorites_store.dart';
 import '../data/file_kinds.dart';
+import '../data/gallery_request.dart';
 import '../data/local_fs.dart';
 import '../data/path_utils.dart';
 import '../data/thumb_cache.dart';
 import '../widgets.dart';
+import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
 import 'gallery_mode_screen.dart';
 import 'reading_mode_screen.dart';
@@ -24,8 +26,15 @@ Future<void> showFolderPreview(
   required String name,
   String? focusPath,
 }) {
-  final Widget screen =
-      FolderPreviewScreen(path: path, name: name, focusPath: focusPath);
+  // 띄우는 쪽(셸 안 화면)에서 탐색기 이동 도구를 찾아 넘긴다.
+  final void Function(GalleryRequest request)? openInExplorer =
+      ShellNavigator.maybeOf(context)?.openInExplorer;
+  final Widget screen = FolderPreviewScreen(
+    path: path,
+    name: name,
+    focusPath: focusPath,
+    openInExplorer: openInExplorer,
+  );
   // opaque:false라야 뒤 화면이 남아 BackdropFilter가 그 화면을 흐리게 만든다.
   // (탭 스택에 쌓으면 뒤 화면이 트리에서 빠져 흐릴 대상이 없다.)
   unawaited(
@@ -60,11 +69,17 @@ class FolderPreviewScreen extends StatefulWidget {
   /// 가운데에 놓을 파일 경로(보던 항목). 없으면 처음 항목.
   final String? focusPath;
 
+  /// 탐색기 탭으로 전환하며 이 폴더를 열어 주는 도구(셸이 있을 때만).
+  ///
+  /// 미리보기는 셸 밖(루트 라우트)에 뜨므로 셸의 탭을 직접 움직일 수 없다.
+  final void Function(GalleryRequest request)? openInExplorer;
+
   const FolderPreviewScreen({
     super.key,
     required this.path,
     required this.name,
     this.focusPath,
+    this.openInExplorer,
   });
 
   @override
@@ -218,8 +233,17 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
     );
   }
 
-  /// 탐색기(파일 목록)로 연다 — 갤모드와 달리 폴더·모든 파일이 함께 보인다.
+  /// 탐색기로 연다.
+  ///
+  /// 셸이 있으면 탐색기 탭으로 전환하며 그 폴더를 보여 주고(미리보기는 닫는다),
+  /// 없으면(단독 실행·테스트) 파일 목록 화면을 그대로 밀어 넣는다.
   void _openExplorer() {
+    final void Function(GalleryRequest request)? open = widget.openInExplorer;
+    if (open != null) {
+      Navigator.of(context).pop();
+      open(GalleryRequest.folder(widget.path));
+      return;
+    }
     _push(
       GalleryModeScreen(
         chrome: ScrollChromeController(),

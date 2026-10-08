@@ -5,12 +5,14 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/favorites_store.dart';
+import 'package:laf_gallery/data/gallery_request.dart';
 import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/thumb_cache.dart';
 import 'package:laf_gallery/data/reading_settings.dart';
 import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/folder_preview_screen.dart';
 import 'package:laf_gallery/screens/gallery_mode_screen.dart';
+import 'package:laf_gallery/widgets/shell_insets.dart';
 import 'package:laf_gallery/screens/reading_mode_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -275,6 +277,53 @@ void main() {
     expect(route, isNotNull);
     expect(route!.opaque, isFalse);
     expect(find.byType(BackdropFilter), findsWidgets);
+  });
+
+  testWidgets('탐색기 버튼은 셸의 탐색기 탭으로 그 폴더를 넘긴다',
+      (WidgetTester tester) async {
+    final String folder = await writeFolder(tester);
+    GalleryRequest? asked;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ShellNavigator(
+          openInExplorer: (GalleryRequest request) => asked = request,
+          child: Builder(
+            builder: (BuildContext context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => showFolderPreview(
+                    context,
+                    path: folder,
+                    name: '내 폴더',
+                  ),
+                  child: const Text('열기'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // 폴더 목록(실제 IO)은 runAsync 안에서 시작해야 끝난다.
+    await tester.runAsync(() async {
+      await tester.tap(find.text('열기'));
+      await tester.pump();
+      for (int i = 0; i < 12; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        await tester.pump();
+      }
+    });
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(FolderPreviewScreen), findsOneWidget);
+
+    await tester.tap(find.text('탐색기'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    // 셸에 그 폴더를 넘기고, 미리보기는 닫힌다(탐색기 탭으로 전환되므로).
+    expect(asked?.scope, GalleryScope.folder);
+    expect(asked?.path, folder);
+    expect(find.byType(FolderPreviewScreen), findsNothing);
   });
 
   testWidgets('빈 화면을 누르면 닫힌다', (WidgetTester tester) async {

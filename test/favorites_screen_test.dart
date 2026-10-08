@@ -5,10 +5,12 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/cover_cache.dart';
 import 'package:laf_gallery/data/favorites_store.dart';
 import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/reading_settings.dart';
 import 'package:laf_gallery/data/settings_store.dart';
+import 'package:laf_gallery/data/thumb_cache.dart';
 import 'package:laf_gallery/screens/book_preview_screen.dart';
 import 'package:laf_gallery/screens/favorites_screen.dart';
 import 'package:laf_gallery/screens/folder_preview_screen.dart';
@@ -110,6 +112,42 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('북마크 썸네일은 담긴 폴더의 그 순번 항목 그림을 쓴다', (WidgetTester tester) async {
+    final String folder = writePhotoFolder(count: 3);
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.bookmark(
+        path: folder,
+        name: 'p2.png',
+        index: 1,
+        location: dir.path,
+      ),
+    ]);
+    await pump(tester);
+    await settle(tester);
+
+    final FileThumb thumb = tester.widget<FileThumb>(
+      find.byType(FileThumb).first,
+    );
+    expect(thumb.path, '$folder${Platform.pathSeparator}p2.png');
+  });
+
+  testWidgets('책 페이지 북마크에는 페이지 번호가 붙는다', (WidgetTester tester) async {
+    final File book = writeZip('comic.cbz', 4);
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.bookmark(
+        path: book.path,
+        name: 'comic.cbz 3페이지',
+        index: 2,
+        location: dir.path,
+      ),
+    ]);
+    await pump(tester);
+    await settle(tester);
+
+    // 표지를 못 그려 아이콘으로 대체돼도 페이지 번호는 보인다.
+    expect(find.text('3'), findsOneWidget);
+  });
 
   testWidgets('섹션 헤더에 개수가 뜨고, 썸네일을 못 그리면 종류 아이콘', (WidgetTester tester) async {
     await seed(<FavoriteEntry>[

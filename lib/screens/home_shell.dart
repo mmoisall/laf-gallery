@@ -283,7 +283,10 @@ class _HomeShellState extends State<HomeShell> {
                   onPageChanged: _onPageChanged,
                   children: <Widget>[
                     for (final String id in tabs)
-                      _TabPage(stack: _stackFor(id)),
+                      _TabPage(
+                        stack: _stackFor(id),
+                        openInExplorer: _openInExplorer,
+                      ),
                   ],
                 ),
               ),
@@ -313,7 +316,13 @@ class _HomeShellState extends State<HomeShell> {
 class _TabPage extends StatefulWidget {
   final TabStack stack;
 
-  const _TabPage({required this.stack});
+  /// 셸의 탐색기 탭으로 위치를 넘기는 도구(미리보기가 받아 쓴다).
+  final void Function(GalleryRequest request) openInExplorer;
+
+  const _TabPage({
+    required this.stack,
+    required this.openInExplorer,
+  });
 
   @override
   State<_TabPage> createState() => _TabPageState();
@@ -331,13 +340,16 @@ class _TabPageState extends State<_TabPage>
       stack: widget.stack,
       child: ListenableBuilder(
         listenable: widget.stack,
-        builder: (BuildContext context, Widget? _) => ShellInsets(
-          // 탭 루트 화면만 탭 바 아래에서 시작한다. 밀려 올라간 화면은
-          // 전체 화면을 쓴다(바도 숨겨져 있다).
-          stripHeight: widget.stack.isAtRoot ? kTopTabBarHeight : 0,
-          child: IndexedStack(
-            index: widget.stack.index,
-            children: widget.stack.entries,
+        builder: (BuildContext context, Widget? _) => ShellNavigator(
+          openInExplorer: widget.openInExplorer,
+          child: ShellInsets(
+            // 탭 루트 화면만 탭 바 아래에서 시작한다. 밀려 올라간 화면은
+            // 전체 화면을 쓴다(바도 숨겨져 있다).
+            stripHeight: widget.stack.isAtRoot ? kTopTabBarHeight : 0,
+            child: IndexedStack(
+              index: widget.stack.index,
+              children: widget.stack.entries,
+            ),
           ),
         ),
       ),
