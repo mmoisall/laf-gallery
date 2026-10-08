@@ -191,6 +191,35 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('세게 튕기면 관성으로 더 멀리 간다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 5);
+    await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
+    await _settleIO(tester);
+
+    final Finder stack = find.byKey(const Key('book_preview_stack'));
+    // 같은 거리를 천천히 끌면 제자리에 붙는다.
+    final TestGesture g = await tester.startGesture(tester.getCenter(stack));
+    await g.moveBy(const Offset(-40, 0));
+    await tester.pump();
+    await g.moveBy(const Offset(-20, 0));
+    await tester.pump();
+    await g.up();
+    for (int i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    final int slow = _previewPage(tester);
+    expect(slow, 1);
+
+    // 같은 거리를 세게 튕기면 관성으로 두 칸 이상 굴러간다.
+    await tester.fling(stack, const Offset(-60, 0), 1400);
+    for (int i = 0; i < 20; i++) {
+      await tester.pump(const Duration(milliseconds: 60));
+    }
+    expect(_previewPage(tester), greaterThan(slow + 1));
+    await _settleIO(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('기록이 있으면 이어보기 + 진행도가 표시된다', (WidgetTester tester) async {
     final File book = writeZip('book.cbz', 5);
     HistoryStore.instance.record(
@@ -507,4 +536,10 @@ void _mockIo(
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(ExternalOpen.channel, null);
   });
+}
+
+/// 미리보기 상단의 "N / M"에서 N(1부터)을 읽는다.
+int _previewPage(WidgetTester tester) {
+  final Finder f = find.textContaining(RegExp(r'^\d+ / \d+$'));
+  return int.parse(tester.widget<Text>(f.first).data!.split(" / ").first);
 }

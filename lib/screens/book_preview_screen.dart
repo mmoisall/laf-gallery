@@ -13,6 +13,7 @@ import '../data/file_kinds.dart';
 import '../data/favorites_store.dart';
 import '../data/history_store.dart';
 import '../data/settings_store.dart';
+import '../widgets.dart';
 import 'book_gallery_screen.dart';
 import 'open_file.dart';
 
@@ -445,30 +446,34 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
   double _lerp(double a, double b, double t) =>
       a + (b - a) * t.clamp(0.0, 1.0);
 
-  /// 미는 세기로 몇 장 갈지 정한 뒤, 손가락 위치에서 목표 장까지 미끄러뜨린다.
-  void _endStripDrag(double velocity, double cardWidth, double step) {
-    final double delta = _dragPx.abs() > cardWidth * 0.15 ? _dragPx : velocity;
-    final int steps =
-        delta.abs() < 120 ? 0 : math.max(1, (delta.abs() / step).round());
+  /// 손을 뗀 뒤: 뗀 속도를 그대로 이어받아 관성으로 굴러가고, 가까운 장에 붙는다.
+  void _endStripDrag(double velocity, double step) {
     _animFrom = _dragPos ?? _stripPos;
     _dragPos = null;
     _dragPx = 0;
-    _index = (_index + (delta < 0 ? steps : -steps)).clamp(0, _pageCount - 1);
+    // 손가락을 뗀 속도(왼쪽으로 밀면 앞으로 = +). px/s 를 장/초로 바꾼다.
+    final double speed = -velocity / step;
+    final int max = math.max(0, _pageCount - 1);
+    final double target = _animFrom + speed * kStripCoastSeconds;
+    _index = target.round().clamp(0, max);
     _requestThumb(_index);
-    _slideStrip();
+    _slideStrip(speed);
   }
 
-  /// 지금 위치에서 [_index]까지 부드럽게 잇는다(손가락을 뗀 뒤).
-  void _slideStrip() {
+  /// 지금 위치에서 [_index]까지 미끄러뜨린다.
+  ///
+  /// 감속 곡선의 처음 기울기가 뗀 속도와 같아지게 길이를 잡아 관성처럼 이어진다.
+  void _slideStrip(double speed) {
     final double distance = (_index - _animFrom).abs();
     if (distance < 0.002) {
       setState(() {});
       return;
     }
-    // 여러 장을 건너뛸수록 조금 더 길게 민다(스크롤 감).
-    _stripAnim.duration = Duration(
-      milliseconds: (220 + 70 * (distance - 1).clamp(0, 8)).round(),
-    );
+    // Curves.easeOutCubic 의 처음 기울기 = 3 * 거리 / 시간.
+    final double ms = speed.abs() > 0.05
+        ? 3 * distance / speed.abs() * 1000
+        : 260;
+    _stripAnim.duration = Duration(milliseconds: ms.clamp(200, 900).round());
     _stripAnim.forward(from: 0);
   }
 
@@ -543,8 +548,8 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
             setState(() => _dragPos = _dragBase - _dragPx / step);
           },
           onHorizontalDragEnd: (DragEndDetails d) =>
-              _endStripDrag(d.primaryVelocity ?? 0, cardWidth, step),
-          onHorizontalDragCancel: () => _endStripDrag(0, cardWidth, step),
+              _endStripDrag(d.primaryVelocity ?? 0, step),
+          onHorizontalDragCancel: () => _endStripDrag(0, step),
           child: Stack(
             key: const Key('book_preview_stack'),
             clipBehavior: Clip.none,

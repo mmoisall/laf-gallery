@@ -11,6 +11,11 @@ double safeMaxScrollExtent(ScrollController controller) {
   return position.hasContentDimensions ? position.maxScrollExtent : 0;
 }
 
+/// 미리보기 스트립을 손에서 뗀 뒤 관성으로 더 굴러가는 시간(초).
+///
+/// 뗀 속도(칸/초)에 곱해 더 갈 칸 수를 정한다.
+const double kStripCoastSeconds = 0.30;
+
 /// 밀도(열 수)에 맞는 썸네일 요청 크기(px).
 ///
 /// 1~2열처럼 타일이 클 때는 화면 픽셀보다 크게 요청해 원본에 가깝게 보여주고,

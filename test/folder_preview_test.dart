@@ -192,6 +192,29 @@ void main() {
     expect(find.text('2 / 8'), findsOneWidget);
   });
 
+  testWidgets('세게 튕기면 관성으로 더 멀리 간다', (WidgetTester tester) async {
+    final String folder = await writeFolder(tester);
+    await pump(tester, folder, null);
+    await tester.pumpAndSettle();
+
+    final Finder stack = find.byKey(const Key('folder_preview_stack'));
+    // 같은 거리를 천천히 끌면 제자리에 붙는다.
+    final TestGesture g = await tester.startGesture(tester.getCenter(stack));
+    await g.moveBy(const Offset(-40, 0));
+    await tester.pump();
+    await g.moveBy(const Offset(-20, 0));
+    await tester.pump();
+    await g.up();
+    await tester.pumpAndSettle();
+    final int slow = _previewPage(tester);
+    expect(slow, 1);
+
+    // 같은 거리를 세게 튕기면 관성으로 두 칸 이상 굴러간다.
+    await tester.fling(stack, const Offset(-60, 0), 1400);
+    await tester.pumpAndSettle();
+    expect(_previewPage(tester), greaterThan(slow + 1));
+  });
+
   testWidgets('빈 화면을 누르면 닫힌다', (WidgetTester tester) async {
     final String folder = await writeFolder(tester);
     await pump(tester, folder, null);
@@ -204,4 +227,10 @@ void main() {
 
     expect(find.byType(FolderPreviewScreen), findsNothing);
   });
+}
+
+/// 미리보기 상단의 "N / M"에서 N(1부터)을 읽는다.
+int _previewPage(WidgetTester tester) {
+  final Finder f = find.textContaining(RegExp(r'^\d+ / \d+$'));
+  return int.parse(tester.widget<Text>(f.first).data!.split(" / ").first);
 }
