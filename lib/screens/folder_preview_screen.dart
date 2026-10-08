@@ -26,11 +26,9 @@ Future<void> showFolderPreview(
 }) {
   final Widget screen =
       FolderPreviewScreen(path: path, name: name, focusPath: focusPath);
-  final TabStack? stack = TabStackScope.maybeOf(context);
-  if (stack != null) {
-    stack.push(screen);
-  } else {
-    // opaque:false라야 뒤 화면이 남아 BackdropFilter가 그 화면을 흐리게 만든다.
+  // opaque:false라야 뒤 화면이 남아 BackdropFilter가 그 화면을 흐리게 만든다.
+  // (탭 스택에 쌓으면 뒤 화면이 트리에서 빠져 흐릴 대상이 없다.)
+  unawaited(
     Navigator.of(context).push<void>(
       PageRouteBuilder<void>(
         opaque: false,
@@ -45,8 +43,8 @@ Future<void> showFolderPreview(
                 Animation<double> b, Widget child) =>
             FadeTransition(opacity: a, child: child),
       ),
-    );
-  }
+    ),
+  );
   return Future<void>.value();
 }
 
@@ -195,23 +193,40 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
     );
   }
 
-  void _openGallery() {
+  /// 화면을 탭 스택(있으면) 또는 라우트로 밀어 넣는다.
+  void _push(Widget screen) {
     final TabStack? stack = TabStackScope.maybeOf(context);
-    final Widget screen = GalleryModeScreen(
-      chrome: ScrollChromeController(),
-      startPath: widget.path,
-      // 미리보기는 미디어만 늘어놓으므로 갤모드도 탐색기 기본 규칙(미디어만)으로
-      // 열어, 보던 목록과 갤모드 목록이 갈리지 않게 한다.
-      mediaOnly: true,
-      highlightPath: _items.isEmpty ? null : _items[_index].path,
-    );
     if (stack != null) {
       stack.push(screen);
-    } else {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (BuildContext _) => screen),
-      );
+      return;
     }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (BuildContext _) => screen),
+    );
+  }
+
+  void _openGallery() {
+    _push(
+      GalleryModeScreen(
+        chrome: ScrollChromeController(),
+        startPath: widget.path,
+        // 미리보기는 미디어만 늘어놓으므로 갤모드도 탐색기 기본 규칙(미디어만)으로
+        // 열어, 보던 목록과 갤모드 목록이 갈리지 않게 한다.
+        mediaOnly: true,
+        highlightPath: _items.isEmpty ? null : _items[_index].path,
+      ),
+    );
+  }
+
+  /// 탐색기(파일 목록)로 연다 — 갤모드와 달리 폴더·모든 파일이 함께 보인다.
+  void _openExplorer() {
+    _push(
+      GalleryModeScreen(
+        chrome: ScrollChromeController(),
+        startPath: widget.path,
+        highlightPath: _items.isEmpty ? null : _items[_index].path,
+      ),
+    );
   }
 
   Future<void> _toggleFavorite() async {
@@ -627,10 +642,30 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
             ],
           ),
           const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _openGallery,
-            icon: const Icon(Icons.grid_view_rounded, size: 18),
-            label: const Text('갤러리모드로 열기'),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Tooltip(
+                  message: '갤러리모드로 열기(사진·동영상만)',
+                  child: OutlinedButton.icon(
+                    onPressed: _openGallery,
+                    icon: const Icon(Icons.grid_view_rounded, size: 18),
+                    label: const Text('갤러리모드'),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Tooltip(
+                  message: '탐색기로 열기(폴더·모든 파일)',
+                  child: OutlinedButton.icon(
+                    onPressed: _openExplorer,
+                    icon: const Icon(Icons.folder_open, size: 18),
+                    label: const Text('탐색기'),
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 8),
           Row(

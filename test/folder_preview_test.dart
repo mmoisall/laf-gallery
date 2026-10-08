@@ -108,10 +108,11 @@ void main() {
     expect(find.text('5 / 8'), findsOneWidget);
     // 이전/다음 항목 썸네일이 함께 그려진다.
     expect(find.byType(FileThumb), findsWidgets);
-    // 세 가지 동작 버튼.
+    // 동작 버튼(읽기 2 + 갤모드/탐색기 + 즐겨찾기/바로가기).
     expect(find.text('처음부터'), findsOneWidget);
     expect(find.text('이어보기'), findsOneWidget);
-    expect(find.text('갤러리모드로 열기'), findsOneWidget);
+    expect(find.text('갤러리모드'), findsOneWidget);
+    expect(find.text('탐색기'), findsOneWidget);
 
     final Stack stack = tester.widget<Stack>(
       find.byKey(const Key('folder_preview_stack')),
@@ -135,6 +136,25 @@ void main() {
     expect(screen.start, 4);
   });
 
+  /// 갤모드가 목록(실제 IO)을 다 읽을 때까지 프레임을 돌린다.
+  ///
+  /// 목록이 뜨면 파일 그룹 머리글('파일')이 함께 그려진다.
+  Future<void> settleGallery(WidgetTester tester) async {
+    for (int i = 0; i < 40; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 40)),
+      );
+      await tester.pump();
+      if (find.text('파일').evaluate().isNotEmpty) return;
+    }
+  }
+
+  /// 갤모드 안에서만 찾는다(뒤에 남아 있는 미리보기 화면의 글자와 섞이지 않게).
+  Finder inGallery(Finder matching) => find.descendant(
+    of: find.byType(GalleryModeScreen),
+    matching: matching,
+  );
+
   testWidgets('갤러리모드로 열기 -> 그 폴더가 미디어만 보이는 갤모드로 열린다',
       (WidgetTester tester) async {
     final String folder = await writeFolder(tester);
@@ -142,23 +162,17 @@ void main() {
     File('${dir.path}${Platform.pathSeparator}note.txt').writeAsStringSync('x');
     await pump(tester, folder, null);
 
-    await tester.tap(find.text('갤러리모드로 열기'));
+    await tester.tap(find.text('갤러리모드'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    // 갤모드가 목록(실제 IO)을 읽을 때까지 돌린다.
-    for (int i = 0; i < 12; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 30)),
-      );
-      await tester.pump();
-    }
+    await settleGallery(tester);
 
     final GalleryModeScreen screen =
         tester.widget<GalleryModeScreen>(find.byType(GalleryModeScreen));
     expect(screen.startPath, folder);
     // 탐색기 기본 갤모드와 같은 규칙(미디어 파일만).
-    expect(find.text('p1.png'), findsOneWidget);
-    expect(find.text('note.txt'), findsNothing);
+    expect(inGallery(find.text('p1.png')), findsOneWidget);
+    expect(inGallery(find.text('note.txt')), findsNothing);
   });
 
   testWidgets('스트립은 끄는 동안 손가락을 따라 미끄러지고, 놓으면 이어서 멈춘다', (
@@ -225,6 +239,42 @@ void main() {
     await tester.fling(stack, const Offset(-60, 0), 1400);
     await tester.pumpAndSettle();
     expect(_previewPage(tester), greaterThan(slow + 1));
+  });
+
+  testWidgets('탐색기로 열기 -> 그 폴더가 폴더·모든 파일까지 보이는 갤모드로 열린다',
+      (WidgetTester tester) async {
+    final String folder = await writeFolder(tester);
+    File('${dir.path}${Platform.pathSeparator}note.txt').writeAsStringSync('x');
+    Directory('${dir.path}${Platform.pathSeparator}sub2').createSync();
+    await pump(tester, folder, null);
+
+    await tester.tap(find.text('탐색기'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await settleGallery(tester);
+
+    final GalleryModeScreen screen =
+        tester.widget<GalleryModeScreen>(find.byType(GalleryModeScreen));
+    expect(screen.startPath, folder);
+    // 탐색기는 미디어만 걸러내지 않는다 — 일반 파일과 폴더도 함께 보인다.
+    expect(inGallery(find.text('p1.png')), findsOneWidget);
+    expect(inGallery(find.text('note.txt')), findsOneWidget);
+    expect(inGallery(find.text('sub2')), findsOneWidget);
+  });
+
+  testWidgets('미리보기 배경은 뒤 화면을 흐릴 수 있게 투명 라우트로 뜬다', (
+    WidgetTester tester,
+  ) async {
+    final String folder = await writeFolder(tester);
+    await pump(tester, folder, null);
+
+    // BackdropFilter가 뒤 화면을 문지르려면 라우트가 불투명하면 안 된다.
+    final ModalRoute<Object?>? route = ModalRoute.of(
+      tester.element(find.byType(FolderPreviewScreen)),
+    );
+    expect(route, isNotNull);
+    expect(route!.opaque, isFalse);
+    expect(find.byType(BackdropFilter), findsWidgets);
   });
 
   testWidgets('빈 화면을 누르면 닫힌다', (WidgetTester tester) async {
