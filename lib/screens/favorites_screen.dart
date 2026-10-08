@@ -10,6 +10,7 @@ import '../data/external_open.dart';
 import '../data/favorites_store.dart';
 import '../data/file_kinds.dart';
 import '../data/local_fs.dart';
+import '../data/path_utils.dart';
 import '../data/settings_store.dart';
 import '../data/thumb_cache.dart';
 import '../widgets.dart';

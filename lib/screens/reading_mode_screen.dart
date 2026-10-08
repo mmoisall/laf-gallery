@@ -18,8 +18,10 @@ import '../data/archive_cache.dart';
 import '../data/book_document.dart';
 import '../data/cover_cache.dart';
 import '../data/external_open.dart';
+import '../data/favorites_store.dart';
 import '../data/history_store.dart';
 import '../data/image_size_probe.dart';
+import '../data/path_utils.dart';
 import '../data/rar_comic_source.dart';
 import '../data/reading_settings.dart';
 import '../data/settings_store.dart';
@@ -2630,6 +2632,55 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     }
   }
 
+  /// 북마크할 대상 경로. 책은 책 파일, 그 밖의 항목은 담긴 폴더.
+  ///
+  /// 실제 파일 경로가 확인될 때만 북마크한다(SAF 문서 id·지연 경로는 제외).
+  String? get _bookmarkPath {
+    final ReadingItem item = _current;
+    if (item.kind == ReadingItemKind.book) {
+      return item.path.isEmpty ? null : item.path;
+    }
+    // SAF 문서 id(content://…)·asset id 처럼 경로가 아닌 값은 제외한다.
+    if (item.path.contains('://')) return null;
+    final String folder = parentOf(item.path);
+    return folder.isEmpty ? null : folder;
+  }
+
+  /// 북마크 위치(책은 페이지, 그 밖의 항목은 목록 순번).
+  int get _bookmarkIndex =>
+      _current.kind == ReadingItemKind.book ? _bookPage : _itemIndex;
+
+  bool get _bookmarked {
+    final String? path = _bookmarkPath;
+    return path != null && FavoritesStore.instance.hasBookmark(path, _bookmarkIndex);
+  }
+
+  /// 즐겨찾기(북마크) 목록에 보일 이름.
+  String _bookmarkName(String container) {
+    final ReadingItem item = _current;
+    if (item.kind == ReadingItemKind.book) {
+      return '${item.name} ${_bookPage + 1}페이지';
+    }
+    return item.name;
+  }
+
+  /// 지금 위치를 즐겨찾기(북마크)에 담거나 뺀다.
+  void _toggleBookmark() {
+    final String? path = _bookmarkPath;
+    if (path == null) {
+      _snack('이 항목은 북마크할 수 없습니다');
+      return;
+    }
+    final bool on = FavoritesStore.instance.toggleBookmark(
+      path: path,
+      name: _bookmarkName(path),
+      index: _bookmarkIndex,
+      location: parentOf(path),
+    );
+    setState(() {});
+    _snack(on ? '북마크에 추가했습니다' : '북마크에서 제거했습니다');
+  }
+
   Widget _buildToolbarRow() {
     final bool isText = _current.kind == ReadingItemKind.text;
     return SizedBox(
@@ -2689,6 +2740,18 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                     ),
                   ),
                   _pagesButton(),
+                  // 즐겨찾기 저장소가 준비된 뒤에만 북마크 버튼을 보여 준다.
+                  if (FavoritesStore.isReady)
+                    _iconButton(
+                      key: const Key('rd_bookmark'),
+                      tooltip: _bookmarked ? '북마크 해제' : '이 위치를 북마크',
+                      label: '북마크',
+                      active: _bookmarked,
+                      icon: _bookmarked
+                          ? Icons.bookmark
+                          : Icons.bookmark_border,
+                      onPressed: _toggleBookmark,
+                    ),
                   _iconButton(
                     key: const Key('rd_gap'),
                     tooltip: '간격',
@@ -3060,12 +3123,29 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     });
   }
 
+  /// 팝업 버튼 아이콘. 툴바를 만지면 아이콘 아래 이름도 함께 보여 준다.
+  Widget _menuIcon(IconData icon, String label) => Column(
+    mainAxisAlignment: MainAxisAlignment.center,
+    mainAxisSize: MainAxisSize.min,
+    children: <Widget>[
+      Icon(icon, color: Colors.white, size: 22),
+      if (_toolbarLabels)
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(
+            label,
+            style: const TextStyle(color: Colors.white, fontSize: 9),
+          ),
+        ),
+    ],
+  );
+
   Widget _pagesButton() {
     return PopupMenuButton<ReadingPages>(
       key: const Key('rd_pages'),
       tooltip: '페이지',
       color: const Color(0xFF1E1E1E),
-      icon: const Icon(Icons.grid_view, color: Colors.white),
+      icon: _menuIcon(Icons.grid_view, '페이지'),
       onSelected: (ReadingPages p) => _apply(_settings.copyWith(pages: p)),
       itemBuilder: (BuildContext c) => const <PopupMenuEntry<ReadingPages>>[
         PopupMenuItem<ReadingPages>(
@@ -3094,7 +3174,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       key: const Key('rd_preset'),
       tooltip: '프리셋',
       color: const Color(0xFF1E1E1E),
-      icon: const Icon(Icons.bookmarks_outlined, color: Colors.white),
+      icon: _menuIcon(Icons.bookmarks_outlined, '프리셋'),
       onSelected: (String value) {
         if (value == '__save__') {
           _savePresetDialog();
@@ -3132,7 +3212,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       key: const Key('rd_save'),
       tooltip: '저장',
       color: const Color(0xFF1E1E1E),
-      icon: const Icon(Icons.save_alt, color: Colors.white),
+      icon: _menuIcon(Icons.save_alt, '저장'),
       onSelected: (String value) => _saveTo(value == 'global'),
       itemBuilder: (BuildContext c) => const <PopupMenuEntry<String>>[
         PopupMenuItem<String>(value: 'global', child: Text('전역 설정으로')),

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../data/history_store.dart';
+import '../data/path_utils.dart';
 import '../widgets/shell_insets.dart';
 import 'book_preview_screen.dart';
 import 'folder_preview_screen.dart';

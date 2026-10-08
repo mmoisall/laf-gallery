@@ -10,6 +10,7 @@ import '../data/external_open.dart';
 import '../data/favorites_store.dart';
 import '../data/file_kinds.dart';
 import '../data/local_fs.dart';
+import '../data/path_utils.dart';
 import '../data/thumb_cache.dart';
 import '../widgets.dart';
 import '../widgets/tab_stack.dart';
@@ -661,14 +662,6 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
   }
 }
 
-/// 경로가 있는 폴더(없으면 빈 문자열).
-String parentOf(String path) {
-  for (int i = path.length - 1; i > 0; i--) {
-    final String ch = path[i];
-    if (ch == '/' || ch == '\\') return path.substring(0, i);
-  }
-  return '';
-}
 
 /// 폴더 경로인가(존재하는 디렉터리).
 bool isFolderPath(String path) {

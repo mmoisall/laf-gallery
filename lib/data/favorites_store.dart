@@ -124,6 +124,9 @@ class FavoritesStore extends ChangeNotifier {
     return i;
   }
 
+  /// [init]을 마쳤는지. 위젯을 그리는 중에 안전하게 확인할 때 쓴다.
+  static bool get isReady => _instance != null;
+
   List<FavoriteEntry> _entries = <FavoriteEntry>[];
 
   List<FavoriteEntry> get entries => List<FavoriteEntry>.unmodifiable(_entries);

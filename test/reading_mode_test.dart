@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/favorites_store.dart';
 import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/reading_settings.dart';
 import 'package:laf_gallery/data/settings_store.dart';
@@ -45,6 +46,12 @@ void main() {
     await ReadingSettingsStore.init();
     await SettingsStore.init();
     await HistoryStore.init();
+    await FavoritesStore.init();
+    // 테스트마다 스토어 상태를 비운다(기록·북마크가 다음 테스트로 새지 않게).
+    HistoryStore.instance.clear();
+    for (final FavoriteEntry e in FavoritesStore.instance.entries) {
+      FavoritesStore.instance.remove(e.id);
+    }
     dir = Directory.systemTemp.createTempSync('laf_rm');
     img1 = '${dir.path}${Platform.pathSeparator}a.png';
     img2 = '${dir.path}${Platform.pathSeparator}b.png';
@@ -482,6 +489,11 @@ void main() {
     expect(find.text('간격'), findsOneWidget);
     expect(find.text('담기'), findsOneWidget);
     expect(find.text('뒤로'), findsOneWidget);
+    // 이름이 없던 팝업 버튼들과 새 북마크 버튼도 이름이 붙는다.
+    expect(find.text('페이지'), findsOneWidget);
+    expect(find.text('프리셋'), findsOneWidget);
+    expect(find.text('저장'), findsOneWidget);
+    expect(find.text('북마크'), findsOneWidget);
 
     // 잠시 뒤에는 다시 사라진다.
     await tester.pump(const Duration(seconds: 3));
@@ -670,6 +682,56 @@ void main() {
     expect(e.kind, HistoryKind.image);
     expect(e.id, img1);
     expect(e.name, 'a');
+  });
+
+  testWidgets('북마크 버튼으로 지금 페이지를 즐겨찾기에 담고 뺀다',
+      (WidgetTester tester) async {
+    final String cbz = await writeBook(tester);
+    await pumpScreen(tester, <ReadingItem>[ReadingItem.book('test.cbz', cbz)]);
+    await settleAsync(tester);
+    await openToolbar(tester);
+
+    Finder markIcon(IconData icon) => find.descendant(
+      of: find.byKey(const Key('rd_bookmark')),
+      matching: find.byIcon(icon),
+    );
+    // 북마크가 없으면 빈 아이콘.
+    expect(markIcon(Icons.bookmark_border), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('rd_bookmark')));
+    await tester.pump();
+    expect(FavoritesStore.instance.hasBookmark(cbz, 0), isTrue);
+    expect(markIcon(Icons.bookmark), findsOneWidget);
+
+    // 한 번 더 누르면 해제된다.
+    await tester.tap(find.byKey(const Key('rd_bookmark')));
+    await tester.pump();
+    expect(FavoritesStore.instance.hasBookmark(cbz, 0), isFalse);
+    expect(markIcon(Icons.bookmark_border), findsOneWidget);
+    // 안내 메시지가 사라질 때까지(대기 타이머 정리).
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('사진을 읽다 북마크하면 담긴 폴더와 순번으로 담긴다',
+      (WidgetTester tester) async {
+    await writeImages(tester);
+    await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+      ReadingItem.image('b', img2),
+    ]);
+    await openToolbar(tester);
+
+    await tester.tap(find.byKey(const Key('rd_bookmark')));
+    await tester.pump();
+
+    // 사진 한 장이 아니라 '그 폴더의 0번째'로 담긴다(즐겨찾기에서 폴더 미리보기로 열림).
+    expect(FavoritesStore.instance.hasBookmark(dir.path, 0), isTrue);
+    final FavoriteEntry e = FavoritesStore.instance
+        .bookmarksOf(dir.path)
+        .single;
+    expect(e.kind, FavoriteKind.bookmark);
+    expect(e.name, 'a');
+    await tester.pump(const Duration(seconds: 4));
   });
 
   testWidgets('책을 열면 pageCount/lastPage가 기록된다', (WidgetTester tester) async {
