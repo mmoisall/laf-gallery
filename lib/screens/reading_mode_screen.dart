@@ -2846,8 +2846,9 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     const double w = 144;
     const double h = 192;
     // 가까운 이웃/먼 이웃의 가로 간격(카드 폭보다 작아 서로 겹친다).
-    const double step1 = 86;
-    const double step2 = 134;
+    // 가운데가 288로 커져도 화면(360~) 안에 들어오도록 잡는다.
+    const double step1 = 120;
+    const double step2 = 168;
     final int? center = _scrubTargetIndex(_scrubValue);
     final int total = _pageCountOfCurrentKind();
     bool valid(int? i) => i != null && i >= 0 && i < total;
@@ -2903,8 +2904,9 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     required bool center,
     required int distance,
   }) {
-    const double w = 144;
-    const double h = 192;
+    // 가운데 288x384(2배), 이웃도 같은 크기로 두고 배율로만 줄인다(겹침 유지).
+    const double w = 288;
+    const double h = 384;
     final Widget box;
     if (index == null) {
       box = const SizedBox(width: w, height: h);
@@ -2913,7 +2915,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         _previewBytes!,
         width: w,
         height: h,
-        // 가운데: 현재 크기 그대로, 잘리지 않게 담는다.
+        // 가운데: 잘리지 않게 담는다.
         fit: BoxFit.contain,
         gaplessPlayback: true,
         errorBuilder: (BuildContext c, Object e, StackTrace? s) =>

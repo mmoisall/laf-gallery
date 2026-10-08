@@ -107,6 +107,9 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
   /// 스트립 가운데에 놓인 페이지(0부터).
   int _index = 0;
 
+  /// 스트립 한 칸의 화면 대비 폭(겹침 계산에 쓴다).
+  double _fraction = 0.5;
+
   /// 현재 연 문서(테스트/연결용). dispose 후에는 null.
   @visibleForTesting
   BookDocument? get document => _doc;
@@ -174,12 +177,12 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
               ? HistoryStore.instance.byId(widget.path)!.lastPage - 1
               : 0);
       _index = want.clamp(0, doc.pageCount - 1);
-      final int side = SettingsStore.instance.bookPreviewCount.clamp(1, 8);
       _pager?.dispose();
+      // 책은 페이지 수 제한 없이 이어 보이도록 배율을 고정한다(가운데가 크게).
+      _fraction = 0.5;
       _pager = PageController(
         initialPage: _index,
-        // 가운데가 크게 보이되, 설정한 장수만큼 양옆이 보이도록 배율을 정한다.
-        viewportFraction: (1 / (2 * side + 1) + 0.2).clamp(0.34, 0.6),
+        viewportFraction: _fraction,
       );
     });
   }
@@ -460,10 +463,17 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
         if (pager.hasClients && pager.position.haveDimensions) {
           page = pager.page ?? page;
         }
-        final double shrink = math.min((i - page).abs(), 4);
-        return Opacity(
-          opacity: (1 - shrink * 0.3).clamp(0.12, 1.0),
-          child: Transform.scale(scale: 1 - shrink * 0.2, child: child),
+        final double delta = i - page;
+        final double shrink = math.min(delta.abs(), 4);
+        // 이웃을 가운데로 당겨 겹치게 한다(책은 페이지 수 제한 없이 이어진다).
+        final double slot = MediaQuery.sizeOf(context).width * _fraction;
+        final double pull = -delta * slot * 0.5;
+        return Transform.translate(
+          offset: Offset(pull, 0),
+          child: Opacity(
+            opacity: (1 - shrink * 0.3).clamp(0.12, 1.0),
+            child: Transform.scale(scale: 1 - shrink * 0.26, child: child),
+          ),
         );
       },
       child: Padding(

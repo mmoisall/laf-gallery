@@ -387,9 +387,6 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 스크롤할 내용이 있는가(스크러버 표시 여부).
   bool _canScrub = false;
 
-  /// 최근 스크롤 메트릭(자동 바 표시 판단용).
-  double _lastMaxExtent = 0;
-
   /// 툴바 버튼 이름(만진 직후 2.6초간 아이콘 아래에 표시).
   bool _toolLabels = false;
   Timer? _toolLabelTimer;
@@ -1418,7 +1415,6 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         return Scaffold(
           // 스크롤할 내용이 있으면 바를 겹쳐 그린다(숨을 때 본문이 밀리지 않게).
           // 스크롤할 것이 없으면(항목 적은 폴더) 겹치지 않게 해 경로 줄이 내용을 가리지 않게 한다.
-          // 위/아래 바를 화면 위에 겹쳐 그린다 — 바가 숨을 때 본문이 밀리지 않게.
           extendBodyBehindAppBar: true,
           extendBody: true,
           appBar: _chromeAppBar(context, hasSource, visible),
@@ -1432,11 +1428,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
               // 레이아웃 도중 상태를 바꾸면 바가 겹쳐 보이므로 프레임 뒤로 미룬다.
               onNotification: (ScrollMetricsNotification n) {
                 _queueScrubberSync();
-                _lastMaxExtent = n.metrics.maxScrollExtent;
                 if (n.metrics.maxScrollExtent <= 0) {
                   WidgetsBinding.instance.addPostFrameCallback((Duration _) {
                     // 그 사이 내용이 채워져 스크롤할 게 생겼으면 그대로 둔다.
-                    if (mounted && _lastMaxExtent <= 0) widget.chrome.show();
+                    if (mounted) widget.chrome.show();
                   });
                 }
                 return false;

@@ -441,13 +441,13 @@ void main() {
     expect(find.text('1'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
 
-    // 가운데 썸네일은 현재 크기(144x192)로, 미리보기 카드는 화면 가운데에 뜬다.
+    // 가운데 썸네일은 2배(288x384)로, 미리보기 카드는 화면 가운데에 뜬다.
     final Finder box = find.descendant(
       of: find.byKey(const Key('rd_scrub_preview')),
       matching: find.byWidgetPredicate(
         (Widget w) =>
-            (w is SizedBox && w.width == 144 && w.height == 192) ||
-            (w is Image && w.width == 144 && w.height == 192),
+            (w is SizedBox && w.width == 288 && w.height == 384) ||
+            (w is Image && w.width == 288 && w.height == 384),
       ),
     );
     expect(box, findsWidgets);

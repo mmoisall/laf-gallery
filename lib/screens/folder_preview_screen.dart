@@ -79,6 +79,9 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
   int _index = 0;
   PageController? _controller;
 
+  /// 스트립 한 칸의 화면 대비 폭(겹침 계산에 쓴다).
+  double _fraction = 0.46;
+
   /// 지연(SAF/네트워크) 항목의 실제 경로 캐시.
   final Map<String, Future<String?>> _paths = <String, Future<String?>>{};
 
@@ -109,10 +112,11 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
       _index = index;
       _loading = false;
       final int side = SettingsStore.instance.bookPreviewCount.clamp(1, 8);
+      _fraction = (1 / (2 * side + 1) + 0.2).clamp(0.34, 0.6);
       _controller = PageController(
         initialPage: index,
         // 가운데가 크게 보이되, 설정한 장수만큼 양옆이 보이도록 배율을 정한다.
-        viewportFraction: (1 / (2 * side + 1) + 0.2).clamp(0.34, 0.6),
+        viewportFraction: _fraction,
       );
     });
   }
@@ -346,14 +350,20 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
         if (controller.hasClients && controller.position.haveDimensions) {
           page = controller.page ?? page;
         }
-        final double distance = (i - page).abs();
-        final double shrink = math.min(distance, 4);
-        // 가운데는 그대로, 멀수록 작아지고 옅어진다.
-        final double scale = 1 - shrink * 0.2;
+        final double delta = i - page;
+        final double shrink = math.min(delta.abs(), 4);
+        // 이웃을 가운데 쪽으로 당겨 서로 겹치게 한다(가운데가 가장 크게 보인다).
+        final double slot = MediaQuery.sizeOf(context).width * _fraction;
+        final double pull = -delta * slot * 0.5;
+        // 가운데 1.0, 이웃은 그 절반 이하로 작아지고 옅어진다.
+        final double scale = 1 - shrink * 0.26;
         final double opacity = (1 - shrink * 0.3).clamp(0.12, 1.0);
-        return Opacity(
-          opacity: opacity,
-          child: Transform.scale(scale: scale, child: child),
+        return Transform.translate(
+          offset: Offset(pull, 0),
+          child: Opacity(
+            opacity: opacity,
+            child: Transform.scale(scale: scale, child: child),
+          ),
         );
       },
       child: Padding(

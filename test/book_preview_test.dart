@@ -130,9 +130,9 @@ void main() {
     await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
     await _settleIO(tester);
 
-    // 설정한 장수(5)에 맞춰 배율이 정해진다(가운데가 크게).
+    // 책은 페이지 수 제한 없이 이어 보이도록 배율이 고정된다(가운데가 크게).
     final PageView pager = tester.widget<PageView>(find.byType(PageView));
-    expect(pager.controller!.viewportFraction, 0.34);
+    expect(pager.controller!.viewportFraction, 0.5);
     expect(tester.takeException(), isNull);
   });
 
