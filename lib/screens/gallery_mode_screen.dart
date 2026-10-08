@@ -386,6 +386,45 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   /// 스크롤할 내용이 있는가(스크러버 표시 여부).
   bool _canScrub = false;
+
+  /// 툴바 버튼 이름(만진 직후 2.6초간 표시).
+  String? _toolName;
+  Timer? _toolNameTimer;
+  final GlobalKey _toolbarKey = GlobalKey();
+
+  void _flashToolNameAt(Offset global) {
+    final String? name = _toolNameAt(global);
+    if (name == null || name.isEmpty) return;
+    _toolNameTimer?.cancel();
+    setState(() => _toolName = name);
+    _toolNameTimer = Timer(const Duration(milliseconds: 2600), () {
+      if (mounted) setState(() => _toolName = null);
+    });
+  }
+
+  /// 그 지점에 있는 툴바 버튼의 툴팁 문구를 찾는다(위젯 트리를 훑는다).
+  String? _toolNameAt(Offset global) {
+    final Element? root = _toolbarKey.currentContext as Element?;
+    if (root == null) return null;
+    String? found;
+    void visit(Element el) {
+      if (found != null) return;
+      final Widget w = el.widget;
+      if (w is Tooltip) {
+        final RenderObject? ro = el.findRenderObject();
+        if (ro is RenderBox && ro.hasSize && ro.attached) {
+          final Rect r = ro.localToGlobal(Offset.zero) & ro.size;
+          if (r.contains(global)) {
+            found = w.message;
+            return;
+          }
+        }
+      }
+      el.visitChildren(visit);
+    }
+    root.visitChildren(visit);
+    return found;
+  }
   EntryViewScrollMetrics? _entryScrollMetrics;
   List<_ScrubberEntry> _scrubberEntries = <_ScrubberEntry>[];
   bool _scrubberSyncQueued = false;
@@ -461,6 +500,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final LocalFsSource? src = _source;
     if (src is NetFsSource) src.dispose();
     _holdTimer?.cancel();
+    _toolNameTimer?.cancel();
     _searchCtrl.dispose();
     _scroll.dispose();
     super.dispose();
@@ -1855,6 +1895,26 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                   ),
                 ),
               ),
+            if (_toolName != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context)
+                        .colorScheme
+                        .onSurface
+                        .withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    _toolName!,
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
             SizedBox(
               height: 48,
               child: Row(
@@ -1863,7 +1923,12 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                   Expanded(
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
-                      child: Row(
+                      child: Listener(
+                        // 툴바를 만지면 그 버튼 이름을 잠깐 띄운다(리딩모드와 같은 방식).
+                        onPointerDown: (PointerDownEvent e) =>
+                            _flashToolNameAt(e.position),
+                        child: Row(
+                        key: _toolbarKey,
                         children: <Widget>[
                           IconButton(
                             icon: Icon(_searching ? Icons.close : Icons.search),
@@ -1982,6 +2047,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                             ),
                           ),
                         ],
+                      ),
                       ),
                     ),
                   ),
