@@ -21,6 +21,10 @@ import 'settings_screen.dart';
 
 const double _kScopeBannerH = 40;
 
+/// Whether labels are shown at the current density for the configured minimum.
+bool photoLabelsVisibleAtColumns(int columns, int minColumns) =>
+    minColumns == 0 || columns >= minColumns;
+
 class GalleryScreen extends StatefulWidget {
   /// 스크롤 방향에 따라 상단 앱바를 감추는 공용 컨트롤러.
   final ScrollChromeController chrome;
@@ -44,6 +48,7 @@ class GalleryScreen extends StatefulWidget {
 
 class _GalleryScreenState extends State<GalleryScreen> {
   static const int _pageSize = 200;
+
   /// 첫 화면을 그리기 전에 미리 읽는 페이지 수.
   static const int _firstPaintPages = 2;
 
@@ -77,9 +82,12 @@ class _GalleryScreenState extends State<GalleryScreen> {
   GalleryLayout _lastLayout = SettingsStore.instance.galleryLayout;
   GalleryAxis _lastAxis = SettingsStore.instance.galleryAxis;
   int _lastLanes = SettingsStore.instance.galleryColumns;
-  Set<String> _lastAlbumIds = <String>{...SettingsStore.instance.galleryAlbumIds};
+  Set<String> _lastAlbumIds = <String>{
+    ...SettingsStore.instance.galleryAlbumIds,
+  };
   bool _selecting = false;
   final Set<String> _selected = <String>{};
+
   /// 확대 후 해당 사진이 보이도록 스크롤할 대상(한 번 처리하면 비운다).
   String? _pendingFocusAssetId;
   List<AssetEntity>? _focusedAssets;
@@ -117,16 +125,17 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   void _onSettings() {
     final bool sortChanged = SettingsStore.instance.photoSort != _lastSort;
-    final bool scopeChanged = widget.albumIds == null &&
+    final bool scopeChanged =
+        widget.albumIds == null &&
         !setEquals(SettingsStore.instance.galleryAlbumIds, _lastAlbumIds);
     final bool columnsChanged =
         SettingsStore.instance.galleryColumns != _lastLanes;
     final bool geometryChanged =
         SettingsStore.instance.galleryLayout != _lastLayout ||
-            SettingsStore.instance.galleryAxis != _lastAxis ||
-            columnsChanged;
-    final double oldFraction = _scroll.hasClients &&
-            safeMaxScrollExtent(_scroll) > 0
+        SettingsStore.instance.galleryAxis != _lastAxis ||
+        columnsChanged;
+    final double oldFraction =
+        _scroll.hasClients && safeMaxScrollExtent(_scroll) > 0
         ? (_scroll.offset / safeMaxScrollExtent(_scroll)).clamp(0.0, 1.0)
         : 0.0;
     _lastLayout = SettingsStore.instance.galleryLayout;
@@ -156,10 +165,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   /// 열 수(밀도)에 맞춰 날짜/월/년 그룹으로 묶는다.
   List<PhotoDay> _grouped(List<AssetEntity> assets) => groupAssets(
-        assets,
-        columns: SettingsStore.instance.galleryColumns,
-        sort: SettingsStore.instance.photoSort,
-      );
+    assets,
+    columns: SettingsStore.instance.galleryColumns,
+    sort: SettingsStore.instance.photoSort,
+  );
 
   void _regroup() {
     _days = _grouped(_assets);
@@ -199,7 +208,6 @@ class _GalleryScreenState extends State<GalleryScreen> {
       await _loadAllAssets();
       if (!mounted) return;
       setState(() {
-        _loading = false;
         _denied = false;
         _limited = ps == PermissionState.limited;
       });
@@ -234,8 +242,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
     // 1) 화면에 보이는 만큼만 먼저 읽는다(첫 페이지 그리기).
     for (int i = 0; i < _firstPaintPages && !cursor.done; i++) {
       await _loadMore(notify: false);
+      if (!_hasMore) break;
     }
-    _hasMore = !cursor.done;
+    _hasMore = !cursor.done && _hasMore;
     _days = _grouped(_assets);
     _lastDaysRebuild = DateTime.now();
   }
@@ -244,10 +253,12 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Future<void> _continueLoad() async {
     final PhotoCursor? cursor = _cursor;
     if (cursor == null) return;
-    while (mounted && !cursor.done) {
+    while (mounted && !cursor.done && _hasMore) {
       await _loadMore();
     }
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() => _loading = false);
+    }
   }
 
   void _onPinchScale(double scaleFactor) {
@@ -276,8 +287,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   double get _currentScrollFraction =>
       _scroll.hasClients && safeMaxScrollExtent(_scroll) > 0
-          ? (_scroll.offset / safeMaxScrollExtent(_scroll)).clamp(0.0, 1.0)
-          : 0.0;
+      ? (_scroll.offset / safeMaxScrollExtent(_scroll)).clamp(0.0, 1.0)
+      : 0.0;
 
   void _rebaseScrollAfterLayout(double fraction) {
     WidgetsBinding.instance.addPostFrameCallback((Duration _) {
@@ -328,9 +339,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       stack.push(screen);
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => screen),
-    );
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
   }
 
   /// 열 수를 [target]으로 바꾸고 해당 사진이 보이도록 스크롤한다.
@@ -407,13 +416,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
     }
     final _AlbumPickerResult? result =
         await showModalBottomSheet<_AlbumPickerResult>(
-      context: context,
-      isScrollControlled: true,
-      builder: (BuildContext ctx) => _AlbumPickerSheet(
-        repo: _repo,
-        initial: SettingsStore.instance.galleryAlbumIds,
-      ),
-    );
+          context: context,
+          isScrollControlled: true,
+          builder: (BuildContext ctx) => _AlbumPickerSheet(
+            repo: _repo,
+            initial: SettingsStore.instance.galleryAlbumIds,
+          ),
+        );
     if (result == null || !mounted) return;
     final AssetPathEntity? open = result.openPath;
     if (open != null) {
@@ -432,11 +441,12 @@ class _GalleryScreenState extends State<GalleryScreen> {
   String get _scopeTitle {
     final Set<String> ids = _activeAlbumIds;
     if (ids.isEmpty) return '전체 사진';
-    final List<String> names = _repo.albums
-        .where((AssetPathEntity p) => ids.contains(p.id))
-        .map((AssetPathEntity p) => p.name)
-        .toList()
-      ..sort();
+    final List<String> names =
+        _repo.albums
+            .where((AssetPathEntity p) => ids.contains(p.id))
+            .map((AssetPathEntity p) => p.name)
+            .toList()
+          ..sort();
     if (names.isEmpty) return '선택 폴더 ${ids.length}개';
     if (names.length == 1) return names.first;
     if (names.length == 2) return '${names[0]}, ${names[1]}';
@@ -446,8 +456,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Widget _loadingView() {
     final int total = _loadTotal;
     final int done = _loadDone;
-    final double? value =
-        total > 0 ? (done / total).clamp(0.0, 1.0).toDouble() : null;
+    final double? value = total > 0
+        ? (done / total).clamp(0.0, 1.0).toDouble()
+        : null;
     final int percent = value == null ? 0 : (value * 100).floor();
     return Center(
       child: Padding(
@@ -468,17 +479,14 @@ class _GalleryScreenState extends State<GalleryScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              total > 0
-                  ? '$percent%  ·  $done / $total'
-                  : '항목 수 확인 중…',
+              total > 0 ? '$percent%  ·  $done / $total' : '항목 수 확인 중…',
               style: TextStyle(
                 fontSize: 13,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
             const SizedBox(height: 14),
-            if (total > 0)
-              LinearProgressIndicator(value: value, minHeight: 6),
+            if (total > 0) LinearProgressIndicator(value: value, minHeight: 6),
             const SizedBox(height: 18),
             Text(
               '사진이 많으면 오래 걸립니다.\n폴더를 선택하면 그 폴더만 불러옵니다.',
@@ -501,6 +509,52 @@ class _GalleryScreenState extends State<GalleryScreen> {
     );
   }
 
+  Widget _loadingProgressBanner(BuildContext context) {
+    final int total = _loadTotal;
+    final int done = _loadDone;
+    final double? value = total > 0
+        ? (done / total).clamp(0.0, 1.0).toDouble()
+        : null;
+    final int percent = value == null ? 0 : (value * 100).floor();
+    return Positioned(
+      left: 16,
+      right: 16,
+      top: _barPadding(context).top + 8,
+      child: IgnorePointer(
+        child: Material(
+          color: Theme.of(context).colorScheme.surface,
+          elevation: 3,
+          borderRadius: BorderRadius.circular(8),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        _loadPhase,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text('$percent%  ·  $done / $total'),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                LinearProgressIndicator(value: value, minHeight: 4),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _scopeBanner(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final Set<String> ids = SettingsStore.instance.galleryAlbumIds;
@@ -512,22 +566,24 @@ class _GalleryScreenState extends State<GalleryScreen> {
           padding: const EdgeInsets.fromLTRB(16, 0, 4, 0),
           child: Row(
             children: <Widget>[
-              Icon(Icons.folder_open_outlined,
-                  size: 18, color: scheme.onSecondaryContainer),
+              Icon(
+                Icons.folder_open_outlined,
+                size: 18,
+                color: scheme.onSecondaryContainer,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   '폴더 ${ids.length}개만 불러옴 · $_scopeTitle',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style:
-                      TextStyle(fontSize: 13, color: scheme.onSecondaryContainer),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: scheme.onSecondaryContainer,
+                  ),
                 ),
               ),
-              TextButton(
-                onPressed: _showAlbumPicker,
-                child: const Text('변경'),
-              ),
+              TextButton(onPressed: _showAlbumPicker, child: const Text('변경')),
               TextButton(
                 onPressed: () =>
                     SettingsStore.instance.setGalleryAlbumIds(const <String>[]),
@@ -551,8 +607,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
     try {
       final List<AssetEntity> chunk = await cursor.next();
       if (SettingsStore.instance.photoSort == PhotoSort.nameAsc) {
-        chunk.sort((AssetEntity a, AssetEntity b) =>
-            naturalCompare(a.title ?? a.id, b.title ?? b.id));
+        chunk.sort(
+          (AssetEntity a, AssetEntity b) =>
+              naturalCompare(a.title ?? a.id, b.title ?? b.id),
+        );
         _assets = _mergeSorted(_assets, chunk);
       } else {
         _assets = <AssetEntity>[..._assets, ...chunk];
@@ -573,8 +631,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
           }
         });
       }
-    } catch (_) {
+    } catch (e) {
       _hasMore = false;
+      if (mounted) setState(() => _error = '$e');
     } finally {
       _loadingMore = false;
     }
@@ -588,7 +647,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
     int i = 0;
     int j = 0;
     while (i < a.length && j < b.length) {
-      final int c = naturalCompare(a[i].title ?? a[i].id, b[j].title ?? b[j].id);
+      final int c = naturalCompare(
+        a[i].title ?? a[i].id,
+        b[j].title ?? b[j].id,
+      );
       if (c <= 0) {
         out.add(a[i++]);
       } else {
@@ -625,10 +687,28 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }
 
   Future<void> _refresh() async {
-    await _repo.loadPaths();
-    await _loadAllAssets();
-    if (mounted) setState(() {});
-    unawaited(_continueLoad());
+    if (mounted) {
+      setState(() {
+        _loading = true;
+        _error = null;
+        _loadPhase = '앨범 목록 불러오는 중…';
+        _loadDone = 0;
+        _loadTotal = 0;
+      });
+    }
+    try {
+      await _repo.loadPaths();
+      await _loadAllAssets();
+      if (!mounted) return;
+      setState(() {});
+      unawaited(_continueLoad());
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = '$e';
+      });
+    }
   }
 
   List<AssetEntity> _selectedEntities() =>
@@ -666,7 +746,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
     final bool fav = !list.every((AssetEntity e) => e.isFavorite);
     try {
       for (final AssetEntity e in list) {
-        await PhotoManager.editor.android.favoriteAsset(entity: e, favorite: fav);
+        await PhotoManager.editor.android.favoriteAsset(
+          entity: e,
+          favorite: fav,
+        );
       }
       if (mounted) _toast(context, fav ? '즐겨찾기 추가' : '즐겨찾기 해제');
     } catch (e) {
@@ -703,11 +786,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
         content: Text('선택한 ${ids.length}개 항목을 삭제할까요?'),
         actions: <Widget>[
           TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('취소')),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('삭제')),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('삭제'),
+          ),
         ],
       ),
     );
@@ -750,56 +835,53 @@ class _GalleryScreenState extends State<GalleryScreen> {
             height: 52,
             child: Row(
               children: <Widget>[
-                    _toolButton(
-                      context,
-                      icon: s.galleryLayout == GalleryLayout.grid
-                          ? Icons.view_module_outlined
-                          : Icons.view_agenda_outlined,
-                      label: s.galleryLayout == GalleryLayout.grid
-                          ? '격자'
-                          : '엇갈림',
-                      onTap: () => s.setGalleryLayout(
-                        s.galleryLayout == GalleryLayout.grid
-                            ? GalleryLayout.staggered
-                            : GalleryLayout.grid,
-                      ),
-                    ),
-                    _toolButton(
-                      context,
-                      icon: Icons.sort,
-                      label: photoSortLabel(s.photoSort),
-                      onTap: () => _showSortSheet(context),
-                    ),
-                    _toolButton(
-                      context,
-                      icon: Icons.zoom_out,
-                      label: '작게',
-                      onTap: () => _stepColumns(1),
-                    ),
-                    _toolButton(
-                      context,
-                      icon: Icons.zoom_in,
-                      label: '크게',
-                      onTap: () => _stepColumns(-1),
-                    ),
-                    _toolButton(
-                      context,
-                      icon: s.photoLabelsEnabled
-                          ? Icons.label
-                          : Icons.label_off_outlined,
-                      label: '라벨',
-                      onTap: () =>
-                          s.setPhotoLabelsEnabled(!s.photoLabelsEnabled),
-                    ),
-                    _toolButton(
-                      context,
-                      icon: Icons.search,
-                      label: '검색',
-                      onTap: () {
-                        widget.chrome.show();
-                        setState(() => _searching = true);
-                      },
-                    ),
+                _toolButton(
+                  context,
+                  icon: s.galleryLayout == GalleryLayout.grid
+                      ? Icons.view_module_outlined
+                      : Icons.view_agenda_outlined,
+                  label: s.galleryLayout == GalleryLayout.grid ? '격자' : '엇갈림',
+                  onTap: () => s.setGalleryLayout(
+                    s.galleryLayout == GalleryLayout.grid
+                        ? GalleryLayout.staggered
+                        : GalleryLayout.grid,
+                  ),
+                ),
+                _toolButton(
+                  context,
+                  icon: Icons.sort,
+                  label: photoSortLabel(s.photoSort),
+                  onTap: () => _showSortSheet(context),
+                ),
+                _toolButton(
+                  context,
+                  icon: Icons.zoom_out,
+                  label: '작게',
+                  onTap: () => _stepColumns(1),
+                ),
+                _toolButton(
+                  context,
+                  icon: Icons.zoom_in,
+                  label: '크게',
+                  onTap: () => _stepColumns(-1),
+                ),
+                _toolButton(
+                  context,
+                  icon: s.photoLabelsEnabled
+                      ? Icons.label
+                      : Icons.label_off_outlined,
+                  label: '라벨',
+                  onTap: () => s.setPhotoLabelsEnabled(!s.photoLabelsEnabled),
+                ),
+                _toolButton(
+                  context,
+                  icon: Icons.search,
+                  label: '검색',
+                  onTap: () {
+                    widget.chrome.show();
+                    setState(() => _searching = true);
+                  },
+                ),
               ],
             ),
           ),
@@ -811,7 +893,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
   /// 위/아래 바가 덮는 만큼의 스크롤 여백(바가 숨겨도 값은 그대로).
   EdgeInsets _barPadding(BuildContext context) {
     final MediaQueryData mq = MediaQuery.of(context);
-    final double top = ShellInsets.stripOf(context) +
+    final double top =
+        ShellInsets.stripOf(context) +
         mq.padding.top +
         kToolbarHeight +
         (_scopeActive ? _kScopeBannerH : 0);
@@ -838,10 +921,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                 label,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10,
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
               ),
           ],
         ),
@@ -920,11 +1000,11 @@ class _GalleryScreenState extends State<GalleryScreen> {
               onPressed: _exitFocusedGroup,
             )
           : (widget.albumIds != null
-              ? IconButton(
-                  icon: const Icon(Icons.arrow_back),
-                  onPressed: () => popTab(context),
-                )
-              : null),
+                ? IconButton(
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () => popTab(context),
+                  )
+                : null),
       title: Text(
         _focusedTitle ?? widget.title ?? _scopeTitle,
         maxLines: 1,
@@ -944,10 +1024,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
             setState(() => _searching = true);
           },
         ),
-        IconButton(
-          icon: const Icon(Icons.refresh),
-          onPressed: _init,
-        ),
+        IconButton(icon: const Icon(Icons.refresh), onPressed: _init),
         IconButton(
           icon: const Icon(Icons.settings_outlined),
           onPressed: () => Navigator.of(context).push(
@@ -966,7 +1043,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
 
   PreferredSizeWidget _selectionAppBar(BuildContext context) {
     return AppBar(
-      leading: IconButton(icon: const Icon(Icons.close), onPressed: _exitSelect),
+      leading: IconButton(
+        icon: const Icon(Icons.close),
+        onPressed: _exitSelect,
+      ),
       title: Text('${_selected.length}개 선택'),
       actions: <Widget>[
         IconButton(
@@ -1039,8 +1119,11 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Widget _searchView() {
     final PhotoSort sort = SettingsStore.instance.photoSort;
     final int minLabelColumns = SettingsStore.instance.photoLabelMinColumns;
-    final bool searchLabels = minLabelColumns == 0 ||
-        SettingsStore.instance.galleryColumns < minLabelColumns;
+
+    final bool searchLabels = photoLabelsVisibleAtColumns(
+      SettingsStore.instance.galleryColumns,
+      minLabelColumns,
+    );
     final String q = _query.trim().toLowerCase();
     final DateTimeRange? range = _dateRange;
     final List<AssetEntity> results = _assets.where((AssetEntity a) {
@@ -1048,10 +1131,20 @@ class _GalleryScreenState extends State<GalleryScreen> {
       bool md = true;
       if (range != null) {
         final DateTime d = galleryDate(a, sort);
-        md = !d.isBefore(
-                DateTime(range.start.year, range.start.month, range.start.day)) &&
-            !d.isAfter(DateTime(
-                range.end.year, range.end.month, range.end.day, 23, 59, 59));
+        md =
+            !d.isBefore(
+              DateTime(range.start.year, range.start.month, range.start.day),
+            ) &&
+            !d.isAfter(
+              DateTime(
+                range.end.year,
+                range.end.month,
+                range.end.day,
+                23,
+                59,
+                59,
+              ),
+            );
       }
       return mq && md;
     }).toList();
@@ -1064,8 +1157,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
             '${results.length}개 결과'
             '${range != null ? ' · ${range.start.year}.${range.start.month}.${range.start.day}~${range.end.year}.${range.end.month}.${range.end.day}' : ''}',
             style: TextStyle(
-                fontSize: 12,
-                color: Theme.of(context).colorScheme.onSurfaceVariant),
+              fontSize: 12,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
         Expanded(
@@ -1100,121 +1194,125 @@ class _GalleryScreenState extends State<GalleryScreen> {
     final List<PhotoDay> shownDays = _focusedDays ?? _days;
     // 폴더를 열어 보는 중에는 바깥 범위의 미로딩 칸을 그리지 않는다.
     final int pending = _focusedAssets == null ? _pendingCount : 0;
-    // 설정한 열 수 이상이면 라벨을 숨긴다(0 = 제한 없음).
+    // 설정한 열 수부터 라벨을 표시한다(0 = 모든 밀도에서 표시).
     final int minLabelColumns = SettingsStore.instance.photoLabelMinColumns;
-    final bool showLabels = minLabelColumns == 0 ||
-        SettingsStore.instance.galleryColumns < minLabelColumns;
+    final bool showLabels = photoLabelsVisibleAtColumns(
+      SettingsStore.instance.galleryColumns,
+      minLabelColumns,
+    );
     return Scaffold(
       // 위/아래 바를 화면 위에 겹쳐 그린다 — 바가 숨을 때 본문이 밀리지 않게.
       extendBodyBehindAppBar: true,
       extendBody: true,
       appBar: _chromeBar(context),
       bottomNavigationBar: _galleryToolbar(context),
-        body: _loading
-            ? _loadingView()
-            : _unsupported
-                ? const _Message(
-                    icon: Icons.devices_other,
-                    title: '이 플랫폼에서는 기기 갤러리를 지원하지 않습니다',
-                    subtitle: 'Android/iOS 실기기에서 사진 접근이 동작합니다.',
-                  )
-                : _error != null
+      body: _loading && _error == null && _assets.isEmpty && _loadTotal == 0
+          ? _loadingView()
+          : Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                _unsupported
+                    ? const _Message(
+                        icon: Icons.devices_other,
+                        title: '이 플랫폼에서는 기기 갤러리를 지원하지 않습니다',
+                        subtitle: 'Android/iOS 실기기에서 사진 접근이 동작합니다.',
+                      )
+                    : _error != null
                     ? _Message(
                         icon: Icons.error_outline,
                         title: '사진을 불러오지 못했습니다',
                         subtitle: _error!,
                       )
                     : _denied
-                        ? _PermissionPrompt(
-                            limited: _limited,
-                            onRetry: _init,
-                            onPickMore: () async {
-                              await _repo.presentLimited();
-                              await _refresh();
+                    ? _PermissionPrompt(
+                        limited: _limited,
+                        onRetry: _init,
+                        onPickMore: () async {
+                          await _repo.presentLimited();
+                          await _refresh();
+                        },
+                      )
+                    : _searching
+                    ? _searchView()
+                    : NotificationListener<ScrollNotification>(
+                        onNotification: (ScrollNotification notification) {
+                          if (notification is ScrollStartNotification ||
+                              notification is ScrollUpdateNotification) {
+                            if (!_labelsVisible.value) {
+                              _labelsVisible.value = true;
+                            }
+                          } else if (notification is ScrollEndNotification) {
+                            _bumpLabels();
+                          }
+                          return false;
+                        },
+                        child: NotificationListener<ScrollMetricsNotification>(
+                          // 스크롤할 것이 없으면 바를 다시 보여준다.
+                          onNotification: (ScrollMetricsNotification n) {
+                            if (n.metrics.maxScrollExtent <= 0) {
+                              WidgetsBinding.instance.addPostFrameCallback((
+                                Duration _,
+                              ) {
+                                if (mounted) widget.chrome.show();
+                              });
+                            }
+                            return false;
+                          },
+                          child: ValueListenableBuilder<bool>(
+                            valueListenable: _labelsVisible,
+                            builder: (BuildContext context, bool labelsOn, _) {
+                              return TwoFingerPinchHost(
+                                onScale: _onPinchScale,
+                                child: sort == PhotoSort.nameAsc
+                                    ? _NameTimeline(
+                                        assets: shownAssets,
+                                        pending: pending,
+                                        showLabels: showLabels && labelsOn,
+                                        chrome: widget.chrome,
+                                        focusAssetId: _pendingFocusAssetId,
+                                        onFocusHandled: _clearFocus,
+                                        controller: _scroll,
+                                        selecting: _selecting,
+                                        selectedIds: _selected,
+                                        onToggle: _toggleSelect,
+                                        onLongPress: _enterSelect,
+                                        onRefresh: _refresh,
+                                        onOpen: _onAssetTap,
+                                        barPadding: _barPadding(context),
+                                      )
+                                    : _Timeline(
+                                        days: shownDays,
+                                        limited: _limited,
+                                        pending: pending,
+                                        showLabels: showLabels && labelsOn,
+                                        chrome: widget.chrome,
+                                        focusAssetId: _pendingFocusAssetId,
+                                        onFocusHandled: _clearFocus,
+                                        controller: _scroll,
+                                        loadingMore: _loadingMore,
+                                        hasMore: _hasMore,
+                                        selecting: _selecting,
+                                        selectedIds: _selected,
+                                        onToggle: _toggleSelect,
+                                        onLongPress: _enterSelect,
+                                        onRefresh: _refresh,
+                                        onOpen: _onAssetTap,
+                                        onPickMore: () async {
+                                          await _repo.presentLimited();
+                                          await _refresh();
+                                        },
+                                        loadMore: _loadMore,
+                                        barPadding: _barPadding(context),
+                                      ),
+                              );
                             },
-                          )
-                        : _searching
-                            ? _searchView()
-                            : NotificationListener<ScrollNotification>(
-                                onNotification:
-                                    (ScrollNotification notification) {
-                                  if (notification is ScrollStartNotification ||
-                                      notification is ScrollUpdateNotification) {
-                                    if (!_labelsVisible.value) {
-                                      _labelsVisible.value = true;
-                                    }
-                                  } else if (notification
-                                      is ScrollEndNotification) {
-                                    _bumpLabels();
-                                  }
-                                  return false;
-                                },
-                                child: NotificationListener<
-                                    ScrollMetricsNotification>(
-                                  // 스크롤할 것이 없으면 바를 다시 보여준다.
-                                  onNotification:
-                                      (ScrollMetricsNotification n) {
-                                    if (n.metrics.maxScrollExtent <= 0) {
-                                      WidgetsBinding.instance
-                                          .addPostFrameCallback((Duration _) {
-                                        if (mounted) widget.chrome.show();
-                                      });
-                                    }
-                                    return false;
-                                  },
-                                child: ValueListenableBuilder<bool>(
-                                  valueListenable: _labelsVisible,
-                                  builder: (BuildContext context,
-                                      bool labelsOn, _) {
-                                    return TwoFingerPinchHost(
-                                      onScale: _onPinchScale,
-                                      child: sort == PhotoSort.nameAsc
-                                          ? _NameTimeline(
-                                              assets: shownAssets,
-                                              pending: pending,
-                                              showLabels: showLabels && labelsOn,
-                                              chrome: widget.chrome,
-                                              focusAssetId: _pendingFocusAssetId,
-                                              onFocusHandled: _clearFocus,
-                                              controller: _scroll,
-                                              selecting: _selecting,
-                                              selectedIds: _selected,
-                                              onToggle: _toggleSelect,
-                                              onLongPress: _enterSelect,
-                                              onRefresh: _refresh,
-                                              onOpen: _onAssetTap,
-                                              barPadding: _barPadding(context),
-                                            )
-                                          : _Timeline(
-                                              days: shownDays,
-                                              limited: _limited,
-                                              pending: pending,
-                                              showLabels: showLabels && labelsOn,
-                                              chrome: widget.chrome,
-                                              focusAssetId: _pendingFocusAssetId,
-                                              onFocusHandled: _clearFocus,
-                                              controller: _scroll,
-                                              loadingMore: _loadingMore,
-                                              hasMore: _hasMore,
-                                              selecting: _selecting,
-                                              selectedIds: _selected,
-                                              onToggle: _toggleSelect,
-                                              onLongPress: _enterSelect,
-                                              onRefresh: _refresh,
-                                              onOpen: _onAssetTap,
-                                              onPickMore: () async {
-                                                await _repo.presentLimited();
-                                                await _refresh();
-                                              },
-                                              loadMore: _loadMore,
-                                              barPadding: _barPadding(context),
-                                            ),
-                                    );
-                                  },
-                                ),
-                                ),
-                              ),
-      );
+                          ),
+                        ),
+                      ),
+                if (_loading && _error == null) _loadingProgressBanner(context),
+              ],
+            ),
+    );
   }
 }
 
@@ -1234,7 +1332,7 @@ class _Timeline extends StatefulWidget {
   final String? focusAssetId;
   final VoidCallback onFocusHandled;
   final void Function(AssetEntity asset, int index, List<AssetEntity> scope)
-      onOpen;
+  onOpen;
   final ScrollController controller;
   final bool selecting;
   final Set<String> selectedIds;
@@ -1373,13 +1471,13 @@ class _TimelineState extends State<_Timeline> {
     final String? id = widget.focusAssetId;
     if (id == null || _tileExtent <= 0) return;
     for (int d = 0; d < widget.days.length; d++) {
-      final int i = widget.days[d].assets
-          .indexWhere((AssetEntity a) => a.id == id);
+      final int i = widget.days[d].assets.indexWhere(
+        (AssetEntity a) => a.id == id,
+      );
       if (i < 0) continue;
       final int row = i ~/ SettingsStore.instance.galleryColumns;
-      final double target = _dayOffsets[d] +
-          _kDayHeaderH +
-          row * (_tileExtent + _kTileGap);
+      final double target =
+          _dayOffsets[d] + _kDayHeaderH + row * (_tileExtent + _kTileGap);
       WidgetsBinding.instance.addPostFrameCallback((Duration _) {
         if (!widget.controller.hasClients) return;
         final double max = safeMaxScrollExtent(widget.controller);
@@ -1397,9 +1495,14 @@ class _TimelineState extends State<_Timeline> {
     return d.inMilliseconds <= 0 ? const Duration(days: 1) : d;
   }
 
-  double get _maxScrollExtent => widget.controller.hasClients
-      ? safeMaxScrollExtent(widget.controller)
-      : 0;
+  double get _maxScrollExtent =>
+      widget.controller.hasClients ? safeMaxScrollExtent(widget.controller) : 0;
+
+  double get _viewportExtent {
+    if (!widget.controller.hasClients) return 0;
+    final ScrollPosition position = widget.controller.position;
+    return position.hasViewportDimension ? position.viewportDimension : 0;
+  }
 
   double get _scrollFraction {
     final double max = _maxScrollExtent;
@@ -1408,17 +1511,21 @@ class _TimelineState extends State<_Timeline> {
   }
 
   double _fractionForDayIndex(int index) {
-    final double max = _maxScrollExtent;
-    if (max <= 0 || _dayOffsets.isEmpty) return 0;
-    return (_dayOffsets[index.clamp(0, _dayOffsets.length - 1)] / max)
+    final double contentExtent = _contentExtent;
+    if (contentExtent <= 0 || _dayOffsets.isEmpty) return 0;
+    return (_dayOffsets[index.clamp(0, _dayOffsets.length - 1)] / contentExtent)
         .clamp(0.0, 1.0);
   }
 
-  DateTime _dateAtScrollFraction(double fraction) {
-    final double max = _maxScrollExtent;
-    final int index = max <= 0
-        ? 0
-        : _dayIndexForOffset(max * fraction.clamp(0.0, 1.0));
+  double get _contentExtent => _maxScrollExtent + _viewportExtent;
+
+  DateTime _dateAtContentFraction(double fraction) {
+    final double contentExtent = _contentExtent;
+    final double offset = (contentExtent * fraction.clamp(0.0, 1.0)).clamp(
+      0.0,
+      contentExtent,
+    );
+    final int index = _dayIndexForOffset(offset);
     return widget.days[index.clamp(0, widget.days.length - 1)].date;
   }
 
@@ -1438,63 +1545,53 @@ class _TimelineState extends State<_Timeline> {
     final int columns = SettingsStore.instance.galleryColumns;
     // 고밀도에서는 그룹이 월/연 단위이므로 스크러버 단위도 그에 맞춘다.
     if (columns >= 24) return 0;
-    final double max = _maxScrollExtent;
-    if (max <= 0) return _unitForSpan(_domainSpan).index;
-    final double start = ((center - span / 2).clamp(0.0, 1.0)) * max;
-    final double end = ((center + span / 2).clamp(0.0, 1.0)) * max;
+    final double contentExtent = _contentExtent;
+    if (contentExtent <= 0) return _unitForSpan(_domainSpan).index;
+    final double start = ((center - span / 2).clamp(0.0, 1.0)) * contentExtent;
+    final double end = ((center + span / 2).clamp(0.0, 1.0)) * contentExtent;
     final DateTime a = widget.days[_dayIndexForOffset(start)].date;
     final DateTime b = widget.days[_dayIndexForOffset(end)].date;
-    final int unit = _unitForSpan(Duration(days: a.difference(b).inDays.abs())).index;
+    final int unit = _unitForSpan(Duration(days: a.difference(b).inDays.abs()))
+        .index;
     return columns >= 7 ? (unit == 0 ? 0 : 1) : unit;
   }
 
   /// 열 수에 맞는 스크러버 단위 이름.
-  List<String> get _unitLabels =>
-      SettingsStore.instance.galleryColumns >= 24
-          ? const <String>['연']
-          : (SettingsStore.instance.galleryColumns >= 7
-              ? const <String>['연', '월']
-              : const <String>['연', '월', '일']);
-
-  double _scrollSpanForUnit(int unit, double center) {
-    final double max = _maxScrollExtent;
-    if (max < 1) return 1;
-    final DateTime current = _dateAtScrollFraction(center);
-    final int days = switch (IndexUnit.values[unit]) {
-      IndexUnit.year => 3650,
-      IndexUnit.month => 365,
-      IndexUnit.day => 60,
-    };
-    final DateTime older = current.subtract(Duration(days: days ~/ 2));
-    final DateTime newer = current.add(Duration(days: days ~/ 2));
-    final double a = _fractionForDayIndex(_dayIndexForDate(newer));
-    final double b = _fractionForDayIndex(_dayIndexForDate(older));
-    return (b - a).abs().clamp(1 / max, 1.0);
-  }
+  List<String> get _unitLabels => SettingsStore.instance.galleryColumns >= 24
+      ? const <String>['연']
+      : (SettingsStore.instance.galleryColumns >= 7
+            ? const <String>['연', '월']
+            : const <String>['연', '월', '일']);
 
   List<ScrubberMark> _scrubberTicks(int unit, double from, double to) {
-    final double max = _maxScrollExtent;
-    if (max <= 0 || _dayOffsets.isEmpty) return <ScrubberMark>[];
-    final int first = _dayIndexForOffset(from * max);
-    final int last = _dayIndexForOffset(to * max).clamp(first, widget.days.length - 1);
-    final int stride = ((last - first) / 64).ceil().clamp(1, widget.days.length);
+    final double contentExtent = _contentExtent;
+    if (contentExtent <= 0 || _dayOffsets.isEmpty) return <ScrubberMark>[];
+    final int first = _dayIndexForOffset(from * contentExtent);
+    final int last = _dayIndexForOffset(to * contentExtent)
+        .clamp(first, widget.days.length - 1);
+    final int stride = ((last - first) / 64).ceil().clamp(
+      1,
+      widget.days.length,
+    );
     final List<ScrubberMark> marks = <ScrubberMark>[];
     DateTime? previous;
     for (int i = first; i <= last; i += stride) {
       final DateTime date = widget.days[i].date;
       final bool major = switch (IndexUnit.values[unit]) {
         IndexUnit.year => previous == null || date.year != previous.year,
-        IndexUnit.month => previous == null ||
-            date.year != previous.year ||
-            date.month != previous.month,
+        IndexUnit.month =>
+          previous == null ||
+              date.year != previous.year ||
+              date.month != previous.month,
         IndexUnit.day => true,
       };
       if (major) {
         final String label = switch (IndexUnit.values[unit]) {
           IndexUnit.year => '${date.year}년',
-          IndexUnit.month => previous != null && date.year == previous.year
-              ? '${date.month}월'
-              : '${date.year}년 ${date.month}월',
+          IndexUnit.month =>
+            previous != null && date.year == previous.year
+                ? '${date.month}월'
+                : '${date.year}년 ${date.month}월',
           IndexUnit.day => '${date.month}/${date.day}',
         };
         marks.add(ScrubberMark(_fractionForDayIndex(i), label));
@@ -1505,13 +1602,14 @@ class _TimelineState extends State<_Timeline> {
   }
 
   String _unitLabel(DateTime d, IndexUnit u, int refYear) => switch (u) {
-        IndexUnit.year => '${d.year}년',
-        IndexUnit.month =>
-          d.year == refYear ? '${d.month}월' : '${d.year}년 ${d.month}월',
-        IndexUnit.day => d.year == refYear
-            ? '${d.month}월 ${d.day}일'
-            : '${d.year}년 ${d.month}월 ${d.day}일',
-      };
+    IndexUnit.year => '${d.year}년',
+    IndexUnit.month =>
+      d.year == refYear ? '${d.month}월' : '${d.year}년 ${d.month}월',
+    IndexUnit.day =>
+      d.year == refYear
+          ? '${d.month}월 ${d.day}일'
+          : '${d.year}년 ${d.month}월 ${d.day}일',
+  };
 
   void _jumpToDate(DateTime target) {
     final DateTime t = DateTime(target.year, target.month, target.day);
@@ -1544,11 +1642,7 @@ class _TimelineState extends State<_Timeline> {
         SettingsStore.instance.galleryAxis != GalleryAxis.vertical) {
       final List<_FlowGroup> groups = <_FlowGroup>[
         for (final PhotoDay day in widget.days)
-          _FlowGroup(
-            label: day.header,
-            date: day.date,
-            assets: day.assets,
-          ),
+          _FlowGroup(label: day.header, date: day.date, assets: day.assets),
       ];
       return _GalleryFlow(
         groups: groups,
@@ -1583,7 +1677,8 @@ class _TimelineState extends State<_Timeline> {
                   top: widget.barPadding.top,
                   bottom: 24 + widget.barPadding.bottom,
                 ),
-                itemCount: widget.days.length +
+                itemCount:
+                    widget.days.length +
                     (widget.limited ? 1 : 0) +
                     (widget.pending > 0 ? 1 : 0),
                 itemExtentBuilder: (int index, _) {
@@ -1634,21 +1729,29 @@ class _TimelineState extends State<_Timeline> {
                     for (int i = 0; i < _yearFirstDay.length; i++) {
                       final double y = _dayOffsets[_yearFirstDay[i]] - sc;
                       if (y < 0 || y > constraints.maxHeight - 26) continue;
-                      chips.add(Positioned(
-                        right: 8,
-                        top: y + 6,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: Colors.black54,
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text('${_yearValue[i]}년',
+                      chips.add(
+                        Positioned(
+                          right: 8,
+                          top: y + 6,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            child: Text(
+                              '${_yearValue[i]}년',
                               style: const TextStyle(
-                                  color: Colors.white, fontSize: 11)),
+                                color: Colors.white,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
                         ),
-                      ));
+                      );
                     }
                     return Stack(children: chips);
                   },
@@ -1662,36 +1765,28 @@ class _TimelineState extends State<_Timeline> {
               child: AnimatedBuilder(
                 animation: widget.controller,
                 builder: (BuildContext context, _) {
-                  final int dayIdx = widget.controller.hasClients
-                      ? _dayIndexForOffset(widget.controller.offset)
-                      : _currentDay.value;
                   final double max = _maxScrollExtent;
+                  final double viewport = _viewportExtent;
                   return GalleryScrubber(
                     axis: Axis.vertical,
                     position: _scrollFraction,
-                    minSpan: widget.controller.hasClients && max > 0
-                        ? (widget.controller.position.viewportDimension /
-                                (widget.controller.position.viewportDimension + max))
-                            .clamp(0.000001, 1.0)
-                        : 1.0,
+                    minSpan: viewport + max > 0
+                        ? (viewport / (viewport + max)).clamp(0.0, 1.0)
+                        : 0.0,
                     unitLabels: _unitLabels,
                     unitForSpan: _unitForScrollSpan,
-                    spanForUnit: _scrollSpanForUnit,
-                    labelFor: (double fraction, int unit) => _unitLabel(
-                      _dateAtScrollFraction(fraction),
-                      IndexUnit.values[unit],
-                      widget.days[dayIdx].date.year,
-                    ),
+                    labelFor: (double fraction, int unit) {
+                      final DateTime date = _dateAtContentFraction(fraction);
+                      return _unitLabel(
+                        date,
+                        IndexUnit.values[unit],
+                        date.year,
+                      );
+                    },
                     ticksFor: _scrubberTicks,
                     onJump: _jumpToScrollFraction,
                     onStep: (int direction) => _stepMonth(-direction),
-                    onRailScrollDelta: (double delta) {
-                      if (!widget.controller.hasClients) return;
-                      final double end = safeMaxScrollExtent(widget.controller);
-                      widget.controller.jumpTo(
-                        (widget.controller.offset + delta).clamp(0.0, end),
-                      );
-                    },
+                    railScrollController: widget.controller,
                   );
                 },
               ),
@@ -1734,7 +1829,7 @@ class _NameTimeline extends StatefulWidget {
   final String? focusAssetId;
   final VoidCallback onFocusHandled;
   final void Function(AssetEntity asset, int index, List<AssetEntity> scope)
-      onOpen;
+  onOpen;
   final ScrollController controller;
   final bool selecting;
   final Set<String> selectedIds;
@@ -1772,8 +1867,7 @@ class _NameTimelineState extends State<_NameTimeline> {
 
   int get _count => widget.assets.length;
 
-  String _nameOf(int i) =>
-      widget.assets[i].title ?? widget.assets[i].id;
+  String _nameOf(int i) => widget.assets[i].title ?? widget.assets[i].id;
 
   int _indexForOffset(double off) {
     if (_rowExtent <= 0) return 0;
@@ -1789,7 +1883,8 @@ class _NameTimelineState extends State<_NameTimeline> {
   void _layout(double width) {
     _columns = SettingsStore.instance.galleryColumns;
     final double w = width;
-    final double tile = (w - 2 * _kHPad - _kTileGap * (_columns - 1)) / _columns;
+    final double tile =
+        (w - 2 * _kHPad - _kTileGap * (_columns - 1)) / _columns;
     _rowExtent = tile + _kTileGap;
     _maybeFocusOnAsset();
   }
@@ -1815,9 +1910,14 @@ class _NameTimelineState extends State<_NameTimeline> {
     return 2;
   }
 
-  double get _maxScrollExtent => widget.controller.hasClients
-      ? safeMaxScrollExtent(widget.controller)
-      : 0;
+  double get _maxScrollExtent =>
+      widget.controller.hasClients ? safeMaxScrollExtent(widget.controller) : 0;
+
+  double get _viewportExtent {
+    if (!widget.controller.hasClients) return 0;
+    final ScrollPosition position = widget.controller.position;
+    return position.hasViewportDimension ? position.viewportDimension : 0;
+  }
 
   double get _scrollFraction {
     final double max = _maxScrollExtent;
@@ -1828,7 +1928,7 @@ class _NameTimelineState extends State<_NameTimeline> {
   double _scrollOffsetForIndex(int index) {
     if (_rowExtent <= 0 || _count == 0) return 0;
     final int row = index.clamp(0, _count - 1) ~/ _columns;
-    return (_gridTopPad + row * _rowExtent).clamp(0.0, _maxScrollExtent);
+    return _gridTopPad + row * _rowExtent;
   }
 
   void _jumpToFraction(double fraction) {
@@ -1837,31 +1937,17 @@ class _NameTimelineState extends State<_NameTimeline> {
     widget.controller.jumpTo((max * fraction).clamp(0.0, max));
   }
 
+  double get _contentExtent => _maxScrollExtent + _viewportExtent;
+
   int _unitForScrollSpan(double span, double center) {
-    final double max = _maxScrollExtent;
-    if (max <= 0 || _count <= 1) return 0;
-    final double from = ((center - span / 2).clamp(0.0, 1.0)) * max;
-    final double to = ((center + span / 2).clamp(0.0, 1.0)) * max;
+    final double contentExtent = _contentExtent;
+    if (contentExtent <= 0 || _count <= 1) return 0;
+    final double from = ((center - span / 2).clamp(0.0, 1.0)) * contentExtent;
+    final double to = ((center + span / 2).clamp(0.0, 1.0)) * contentExtent;
     final int first = _indexForOffset(from);
     final int last = _indexForOffset(to);
     final double ratio = ((last - first).abs() + _columns) / _count;
     return _unitForSpan(ratio);
-  }
-
-  double _scrollSpanForUnit(int unit, double center) {
-    final double max = _maxScrollExtent;
-    if (max < 1 || _count <= 1) return 1;
-    final int centerIndex = _indexForOffset(center * max);
-    final int range = switch (unit) {
-      0 => _count,
-      1 => (_count / 4).round().clamp(_columns, _count),
-      _ => (_count / 20).round().clamp(_columns, _count),
-    };
-    final int first = (centerIndex - range ~/ 2).clamp(0, _count - 1);
-    final int last = (centerIndex + range ~/ 2).clamp(0, _count - 1);
-    final double a = _scrollOffsetForIndex(first) / max;
-    final double b = _scrollOffsetForIndex(last) / max;
-    return (b - a).abs().clamp(1 / max, 1.0);
   }
 
   String _labelFor(int i, int unit) {
@@ -1878,19 +1964,21 @@ class _NameTimelineState extends State<_NameTimeline> {
     }
   }
 
-
   List<ScrubberMark> _scrubberTicks(int unit, double from, double to) {
-    final double max = _maxScrollExtent;
-    if (_count < 2 || max <= 0) return <ScrubberMark>[];
-    final int first = _indexForOffset(from * max);
-    final int last = _indexForOffset(to * max).clamp(first, _count - 1);
+    final double contentExtent = _contentExtent;
+    if (_count < 2 || contentExtent <= 0) return <ScrubberMark>[];
+    final int first = _indexForOffset(from * contentExtent);
+    final int last = _indexForOffset(to * contentExtent)
+        .clamp(first, _count - 1);
     final int stride = ((last - first) / 64).ceil().clamp(1, _count);
     final List<ScrubberMark> marks = <ScrubberMark>[];
     String previous = _labelFor(first, unit);
     for (int i = first; i <= last; i += stride) {
       final String label = _labelFor(i, unit);
       if (i == first || unit == 2 || label != previous) {
-        marks.add(ScrubberMark(_scrollOffsetForIndex(i) / max, label));
+        marks.add(
+          ScrubberMark(_scrollOffsetForIndex(i) / contentExtent, label),
+        );
       }
       previous = label;
     }
@@ -1943,9 +2031,12 @@ class _NameTimelineState extends State<_NameTimeline> {
               onRefresh: widget.onRefresh,
               child: GridView.builder(
                 controller: widget.controller,
-                padding: EdgeInsets.fromLTRB(_kHPad,
-                    6 + widget.barPadding.top, _kHPad,
-                    24 + widget.barPadding.bottom),
+                padding: EdgeInsets.fromLTRB(
+                  _kHPad,
+                  6 + widget.barPadding.top,
+                  _kHPad,
+                  24 + widget.barPadding.bottom,
+                ),
                 gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: _columns,
                   mainAxisSpacing: _kTileGap,
@@ -1983,22 +2074,25 @@ class _NameTimelineState extends State<_NameTimeline> {
                 animation: widget.controller,
                 builder: (BuildContext context, _) {
                   final double max = _maxScrollExtent;
+                  final double viewport = _viewportExtent;
                   final int index = widget.controller.hasClients
                       ? _indexForOffset(widget.controller.offset)
                       : 0;
                   return GalleryScrubber(
                     axis: Axis.vertical,
                     position: _scrollFraction,
-                    minSpan: widget.controller.hasClients && max > 0
-                        ? (widget.controller.position.viewportDimension /
-                                (widget.controller.position.viewportDimension + max))
-                            .clamp(0.000001, 1.0)
-                        : 1.0,
+                    minSpan: viewport + max > 0
+                        ? (viewport / (viewport + max)).clamp(0.0, 1.0)
+                        : 0.0,
                     unitLabels: const <String>['초성', '첫글자', '이름'],
                     unitForSpan: _unitForScrollSpan,
-                    spanForUnit: _scrollSpanForUnit,
                     labelFor: (double fraction, int unit) => _labelFor(
-                      _indexForOffset(fraction * max),
+                      _indexForOffset(
+                        (fraction.clamp(0.0, 1.0) * _contentExtent).clamp(
+                          0.0,
+                          _contentExtent,
+                        ),
+                      ),
                       unit,
                     ),
                     ticksFor: _scrubberTicks,
@@ -2006,13 +2100,7 @@ class _NameTimelineState extends State<_NameTimeline> {
                     onStep: (int direction) => _jumpToIndex(
                       (index + direction * _columns).clamp(0, _count - 1),
                     ),
-                    onRailScrollDelta: (double delta) {
-                      if (!widget.controller.hasClients) return;
-                      final double end = safeMaxScrollExtent(widget.controller);
-                      widget.controller.jumpTo(
-                        (widget.controller.offset + delta).clamp(0.0, end),
-                      );
-                    },
+                    railScrollController: widget.controller,
                   );
                 },
               ),
@@ -2039,7 +2127,13 @@ class _FlowTile {
   final double mainStart;
   final double mainEnd;
 
-  const _FlowTile(this.asset, this.index, this.rect, this.mainStart, this.mainEnd);
+  const _FlowTile(
+    this.asset,
+    this.index,
+    this.rect,
+    this.mainStart,
+    this.mainEnd,
+  );
 }
 
 class _FlowHeader {
@@ -2070,7 +2164,6 @@ class _FlowGeometry {
 
   double get maxScrollExtent =>
       (contentExtent - viewportExtent).clamp(0.0, double.infinity);
-
 }
 
 class _GalleryFlow extends StatelessWidget {
@@ -2079,7 +2172,7 @@ class _GalleryFlow extends StatelessWidget {
   final String? focusAssetId;
   final VoidCallback onFocusHandled;
   final void Function(AssetEntity asset, int index, List<AssetEntity> scope)
-      onOpen;
+  onOpen;
   final ScrollChromeController chrome;
   final ScrollController controller;
   final GalleryLayout layout;
@@ -2142,25 +2235,31 @@ class _GalleryFlow extends StatelessWidget {
   }
 
   _FlowGeometry _layoutFlow(BoxConstraints constraints) {
-    final Axis scrollAxis = axis == GalleryAxis.vertical ? Axis.vertical : Axis.horizontal;
+    final Axis scrollAxis = axis == GalleryAxis.vertical
+        ? Axis.vertical
+        : Axis.horizontal;
     const double gap = _kTileGap;
     const double crossPad = _kHPad;
     const double headerExtent = 42;
-    final double viewportMain =
-        scrollAxis == Axis.vertical ? constraints.maxHeight : constraints.maxWidth;
-    final double crossSize =
-        scrollAxis == Axis.vertical ? constraints.maxWidth : constraints.maxHeight;
-    final double crossPadding =
-        scrollAxis == Axis.vertical ? crossPad * 2 : crossPad * 2;
+    final double viewportMain = scrollAxis == Axis.vertical
+        ? constraints.maxHeight
+        : constraints.maxWidth;
+    final double crossSize = scrollAxis == Axis.vertical
+        ? constraints.maxWidth
+        : constraints.maxHeight;
+    final double crossPadding = scrollAxis == Axis.vertical
+        ? crossPad * 2
+        : crossPad * 2;
     final double horizontalHeader =
-        scrollAxis == Axis.horizontal && groups.any((_FlowGroup g) => g.label != null)
-            ? headerExtent
-            : 0;
+        scrollAxis == Axis.horizontal &&
+            groups.any((_FlowGroup g) => g.label != null)
+        ? headerExtent
+        : 0;
     final int laneCount = lanes.clamp(1, 24);
-    final double laneExtent = ((crossSize - crossPadding - horizontalHeader -
-                gap * (laneCount - 1)) /
-            laneCount)
-        .clamp(1.0, double.infinity);
+    final double laneExtent =
+        ((crossSize - crossPadding - horizontalHeader - gap * (laneCount - 1)) /
+                laneCount)
+            .clamp(1.0, double.infinity);
     final List<_FlowTile> tiles = <_FlowTile>[];
     final List<_FlowHeader> headers = <_FlowHeader>[];
     double cursor = 0;
@@ -2182,13 +2281,15 @@ class _GalleryFlow extends StatelessWidget {
             final int lane = i % laneCount;
             final double main = bodyStart + row * (laneExtent + gap);
             final double cross = crossPad + lane * (laneExtent + gap);
-            tiles.add(_FlowTile(
-              group.assets[i],
-              globalIndex + i,
-              Rect.fromLTWH(cross, main, laneExtent, laneExtent),
-              main,
-              main + laneExtent,
-            ));
+            tiles.add(
+              _FlowTile(
+                group.assets[i],
+                globalIndex + i,
+                Rect.fromLTWH(cross, main, laneExtent, laneExtent),
+                main,
+                main + laneExtent,
+              ),
+            );
           }
           cursor += rows == 0 ? 0 : rows * laneExtent + (rows - 1) * gap;
         } else {
@@ -2201,13 +2302,15 @@ class _GalleryFlow extends StatelessWidget {
             final double extent = laneExtent / _aspect(group.assets[i]);
             final double main = ends[lane];
             final double cross = crossPad + lane * (laneExtent + gap);
-            tiles.add(_FlowTile(
-              group.assets[i],
-              globalIndex + i,
-              Rect.fromLTWH(cross, main, laneExtent, extent),
-              main,
-              main + extent,
-            ));
+            tiles.add(
+              _FlowTile(
+                group.assets[i],
+                globalIndex + i,
+                Rect.fromLTWH(cross, main, laneExtent, extent),
+                main,
+                main + extent,
+              ),
+            );
             ends[lane] = main + extent + gap;
             maxTileExtent = maxTileExtent > extent ? maxTileExtent : extent;
           }
@@ -2228,15 +2331,19 @@ class _GalleryFlow extends StatelessWidget {
             final int lane = i % laneCount;
             final double main = groupStart + column * (laneExtent + gap);
             final double cross = laneTop + lane * (laneExtent + gap);
-            tiles.add(_FlowTile(
-              group.assets[i],
-              globalIndex + i,
-              Rect.fromLTWH(main, cross, laneExtent, laneExtent),
-              main,
-              main + laneExtent,
-            ));
+            tiles.add(
+              _FlowTile(
+                group.assets[i],
+                globalIndex + i,
+                Rect.fromLTWH(main, cross, laneExtent, laneExtent),
+                main,
+                main + laneExtent,
+              ),
+            );
           }
-          cursor += columns == 0 ? 0 : columns * laneExtent + (columns - 1) * gap;
+          cursor += columns == 0
+              ? 0
+              : columns * laneExtent + (columns - 1) * gap;
         } else {
           final List<double> ends = List<double>.filled(laneCount, groupStart);
           for (int i = 0; i < group.assets.length; i++) {
@@ -2247,13 +2354,15 @@ class _GalleryFlow extends StatelessWidget {
             final double extent = laneExtent * _aspect(group.assets[i]);
             final double main = ends[lane];
             final double cross = laneTop + lane * (laneExtent + gap);
-            tiles.add(_FlowTile(
-              group.assets[i],
-              globalIndex + i,
-              Rect.fromLTWH(main, cross, extent, laneExtent),
-              main,
-              main + extent,
-            ));
+            tiles.add(
+              _FlowTile(
+                group.assets[i],
+                globalIndex + i,
+                Rect.fromLTWH(main, cross, extent, laneExtent),
+                main,
+                main + extent,
+              ),
+            );
             ends[lane] = main + extent + gap;
             maxTileExtent = maxTileExtent > extent ? maxTileExtent : extent;
           }
@@ -2265,20 +2374,25 @@ class _GalleryFlow extends StatelessWidget {
       globalIndex += group.assets.length;
     }
 
-    tiles.sort((_FlowTile a, _FlowTile b) => a.mainStart.compareTo(b.mainStart));
+    tiles.sort(
+      (_FlowTile a, _FlowTile b) => a.mainStart.compareTo(b.mainStart),
+    );
     final List<Rect> pendingRects = <Rect>[];
     if (pending > 0) {
       final int perLine = laneCount;
-      final double crossStart =
-          scrollAxis == Axis.vertical ? crossPad : crossPad + horizontalHeader;
+      final double crossStart = scrollAxis == Axis.vertical
+          ? crossPad
+          : crossPad + horizontalHeader;
       for (int i = 0; i < pending; i++) {
         final int line = i ~/ perLine;
         final int lane = i % perLine;
         final double main = cursor + line * (laneExtent + gap);
         final double cross = crossStart + lane * (laneExtent + gap);
-        pendingRects.add(scrollAxis == Axis.vertical
-            ? Rect.fromLTWH(cross, main, laneExtent, laneExtent)
-            : Rect.fromLTWH(main, cross, laneExtent, laneExtent));
+        pendingRects.add(
+          scrollAxis == Axis.vertical
+              ? Rect.fromLTWH(cross, main, laneExtent, laneExtent)
+              : Rect.fromLTWH(main, cross, laneExtent, laneExtent),
+        );
       }
       final int lines = (pending / perLine).ceil();
       cursor += lines * laneExtent + (lines - 1) * gap;
@@ -2299,11 +2413,11 @@ class _GalleryFlow extends StatelessWidget {
     int unit,
     double from,
     double to,
-    double maxScroll,
+    double contentExtent,
   ) {
-    if (maxScroll <= 0) return <ScrubberMark>[];
-    final double lower = from * maxScroll;
-    final double upper = to * maxScroll;
+    if (contentExtent <= 0) return <ScrubberMark>[];
+    final double lower = from * contentExtent;
+    final double upper = to * contentExtent;
     final List<ScrubberMark> result = <ScrubberMark>[];
     if (sort != PhotoSort.nameAsc) {
       DateTime? previous;
@@ -2315,21 +2429,27 @@ class _GalleryFlow extends StatelessWidget {
         }
         final bool changed = switch (unit) {
           0 => previous == null || date.year != previous.year,
-          1 => previous == null ||
-              date.year != previous.year ||
-              date.month != previous.month,
+          1 =>
+            previous == null ||
+                date.year != previous.year ||
+                date.month != previous.month,
           _ => visibleDayIndex % 2 == 0,
         };
         if (changed) {
           final String label = switch (unit) {
             0 => '${date.year}년',
-            1 => previous != null && date.year == previous.year
-                ? '${date.month}월'
-                : '${date.year}년 ${date.month}월',
+            1 =>
+              previous != null && date.year == previous.year
+                  ? '${date.month}월'
+                  : '${date.year}년 ${date.month}월',
             _ => '${date.month}/${date.day}',
           };
-          result.add(ScrubberMark(
-              (header.offset / maxScroll).clamp(0.0, 1.0), label));
+          result.add(
+            ScrubberMark(
+              (header.offset / contentExtent).clamp(0.0, 1.0),
+              label,
+            ),
+          );
         }
         previous = date;
         visibleDayIndex++;
@@ -2348,7 +2468,8 @@ class _GalleryFlow extends StatelessWidget {
       }
     }
     final int first = lo;
-    while (lo < geometry.tiles.length && geometry.tiles[lo].mainStart <= upper) {
+    while (lo < geometry.tiles.length &&
+        geometry.tiles[lo].mainStart <= upper) {
       lo++;
     }
     final int last = lo;
@@ -2360,11 +2481,12 @@ class _GalleryFlow extends StatelessWidget {
       final String label = unit == 0
           ? choseongOf(title)
           : unit == 1
-              ? (title.isEmpty ? '#' : title.substring(0, 1))
-              : title;
+          ? (title.isEmpty ? '#' : title.substring(0, 1))
+          : title;
       if (unit == 2 || label != previous || result.isEmpty) {
-        result.add(ScrubberMark(
-            (tile.mainStart / maxScroll).clamp(0.0, 1.0), label));
+        result.add(
+          ScrubberMark((tile.mainStart / contentExtent).clamp(0.0, 1.0), label),
+        );
       }
       previous = label;
     }
@@ -2384,13 +2506,14 @@ class _GalleryFlow extends StatelessWidget {
         }
       }
       if (geometry.tiles.isEmpty) return '';
-      final _FlowTile tile = geometry.tiles[(lo - 1).clamp(0, geometry.tiles.length - 1)];
+      final _FlowTile tile =
+          geometry.tiles[(lo - 1).clamp(0, geometry.tiles.length - 1)];
       final String title = tile.asset.title ?? tile.asset.id;
       return unit == 0
           ? choseongOf(title)
           : unit == 1
-              ? (title.isEmpty ? '#' : title.substring(0, 1))
-              : title;
+          ? (title.isEmpty ? '#' : title.substring(0, 1))
+          : title;
     }
     _FlowHeader? current;
     for (final _FlowHeader header in geometry.headers) {
@@ -2410,17 +2533,19 @@ class _GalleryFlow extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
-        final Axis scrollAxis =
-            axis == GalleryAxis.vertical ? Axis.vertical : Axis.horizontal;
+        final Axis scrollAxis = axis == GalleryAxis.vertical
+            ? Axis.vertical
+            : Axis.horizontal;
         final _FlowGeometry geometry = _layoutFlow(constraints);
         final double totalMain = geometry.contentExtent;
         final double viewportMain = geometry.viewportExtent;
         final double maxScroll = geometry.maxScrollExtent;
-        final double minSpan = maxScroll >= 1
-            ? (viewportMain / (viewportMain + maxScroll)).clamp(0.000001, 1.0)
-            : 1.0;
-        final List<AssetEntity> allAssets =
-            groups.expand((_FlowGroup g) => g.assets).toList();
+        final double minSpan = viewportMain + maxScroll > 0
+            ? (viewportMain / (viewportMain + maxScroll)).clamp(0.0, 1.0)
+            : 0.0;
+        final List<AssetEntity> allAssets = groups
+            .expand((_FlowGroup g) => g.assets)
+            .toList();
         _focusOnAsset(geometry, viewportMain);
         DateTime? dateAtOffset(double offset) {
           _FlowHeader? result;
@@ -2429,21 +2554,6 @@ class _GalleryFlow extends StatelessWidget {
             if (header.offset > offset) break;
           }
           return result?.date;
-        }
-
-        double offsetForDate(DateTime date) {
-          _FlowHeader? closest;
-          int best = 1 << 30;
-          for (final _FlowHeader header in geometry.headers) {
-            final DateTime? candidate = header.date;
-            if (candidate == null) continue;
-            final int distance = candidate.difference(date).inDays.abs();
-            if (distance < best) {
-              closest = header;
-              best = distance;
-            }
-          }
-          return closest?.offset ?? 0;
         }
 
         int tileIndexAtOffset(double offset) {
@@ -2461,13 +2571,14 @@ class _GalleryFlow extends StatelessWidget {
         }
 
         int unitForSpan(double span, double center) {
-          final double start = (center - span / 2).clamp(0.0, 1.0) * maxScroll;
-          final double end = (center + span / 2).clamp(0.0, 1.0) * maxScroll;
+          final double start =
+              ((center - span / 2).clamp(0.0, 1.0)) * totalMain;
+          final double end = ((center + span / 2).clamp(0.0, 1.0)) * totalMain;
           if (sort == PhotoSort.nameAsc) {
             if (geometry.tiles.isEmpty) return 0;
             final double ratio =
                 (tileIndexAtOffset(end) - tileIndexAtOffset(start)).abs() /
-                    geometry.tiles.length;
+                geometry.tiles.length;
             return ratio > 0.5 ? 0 : (ratio > 0.15 ? 1 : 2);
           }
           final DateTime? a = dateAtOffset(start);
@@ -2480,32 +2591,6 @@ class _GalleryFlow extends StatelessWidget {
           if (columns >= 24) return 0;
           if (columns >= 7) return days >= 365 ? 0 : 1;
           return days >= 365 ? 0 : (days >= 60 ? 1 : 2);
-        }
-
-        double spanForUnit(int unit, double center) {
-          if (maxScroll < 1) return 1;
-          if (sort == PhotoSort.nameAsc) {
-            if (geometry.tiles.isEmpty) return 1;
-            final int index = tileIndexAtOffset(center * maxScroll);
-            final int count = geometry.tiles.length;
-            final int range = unit == 0
-                ? count
-                : (unit == 1 ? (count / 4).round() : (count / 20).round())
-                    .clamp(1, count);
-            final int first = (index - range ~/ 2).clamp(0, count - 1);
-            final int last = (index + range ~/ 2).clamp(0, count - 1);
-            return ((geometry.tiles[last].mainStart -
-                            geometry.tiles[first].mainStart)
-                        .abs() /
-                    maxScroll)
-                .clamp(minSpan, 1.0);
-          }
-          final DateTime? date = dateAtOffset(center * maxScroll);
-          if (date == null) return 1;
-          final int days = unit == 0 ? 3650 : (unit == 1 ? 365 : 60);
-          final double first = offsetForDate(date.subtract(Duration(days: days ~/ 2)));
-          final double last = offsetForDate(date.add(Duration(days: days ~/ 2)));
-          return ((last - first).abs() / maxScroll).clamp(minSpan, 1.0);
         }
 
         final Widget scrubber = AnimatedBuilder(
@@ -2521,16 +2606,18 @@ class _GalleryFlow extends StatelessWidget {
               unitLabels: sort == PhotoSort.nameAsc
                   ? const <String>['초성', '첫글자', '이름']
                   : SettingsStore.instance.galleryColumns >= 24
-                      ? const <String>['연']
-                      : (SettingsStore.instance.galleryColumns >= 7
-                          ? const <String>['연', '월']
-                          : const <String>['연', '월', '일']),
+                  ? const <String>['연']
+                  : (SettingsStore.instance.galleryColumns >= 7
+                        ? const <String>['연', '월']
+                        : const <String>['연', '월', '일']),
               unitForSpan: unitForSpan,
-              spanForUnit: spanForUnit,
-              labelFor: (double fraction, int unit) =>
-                  _labelAtOffset(geometry, fraction * maxScroll, unit),
+              labelFor: (double fraction, int unit) => _labelAtOffset(
+                geometry,
+                (fraction.clamp(0.0, 1.0) * totalMain).clamp(0.0, totalMain),
+                unit,
+              ),
               ticksFor: (int unit, double from, double to) =>
-                  _marksFor(geometry, unit, from, to, maxScroll),
+                  _marksFor(geometry, unit, from, to, totalMain),
               onJump: (double fraction) {
                 if (!controller.hasClients) return;
                 controller.jumpTo((maxScroll * fraction).clamp(0.0, maxScroll));
@@ -2542,12 +2629,7 @@ class _GalleryFlow extends StatelessWidget {
                   (controller.offset + direction * step).clamp(0.0, maxScroll),
                 );
               },
-              onRailScrollDelta: (double delta) {
-                if (!controller.hasClients) return;
-                controller.jumpTo(
-                  (controller.offset + delta).clamp(0.0, maxScroll),
-                );
-              },
+              railScrollController: controller,
             );
           },
         );
@@ -2567,9 +2649,13 @@ class _GalleryFlow extends StatelessWidget {
             child: AnimatedBuilder(
               animation: controller,
               builder: (BuildContext context, _) {
-                final double offset = controller.hasClients ? controller.offset : 0;
-                final double start =
-                    (offset - geometry.maxTileExtent).clamp(0.0, double.infinity);
+                final double offset = controller.hasClients
+                    ? controller.offset
+                    : 0;
+                final double start = (offset - geometry.maxTileExtent).clamp(
+                  0.0,
+                  double.infinity,
+                );
                 final double end = offset + viewportMain;
                 int lo = 0;
                 int hi = geometry.tiles.length;
@@ -2586,26 +2672,28 @@ class _GalleryFlow extends StatelessWidget {
                   final _FlowTile tile = geometry.tiles[i];
                   if (tile.mainStart > end) break;
                   if (tile.mainEnd < offset) continue;
-                  visible.add(Positioned.fromRect(
-                    rect: tile.rect,
-                    child: GestureDetector(
-                      onTap: () {
-                        if (selecting) {
-                          onToggle(tile.asset);
-                        } else {
-                          onOpen(tile.asset, tile.index, allAssets);
-                        }
-                      },
-                      onLongPress: () => onLongPress(tile.asset),
-                      child: AssetThumb(
-                        asset: tile.asset,
-                        sort: sort,
-                        selecting: selecting,
-                        selected: selectedIds.contains(tile.asset.id),
-                        showLabel: showLabels,
+                  visible.add(
+                    Positioned.fromRect(
+                      rect: tile.rect,
+                      child: GestureDetector(
+                        onTap: () {
+                          if (selecting) {
+                            onToggle(tile.asset);
+                          } else {
+                            onOpen(tile.asset, tile.index, allAssets);
+                          }
+                        },
+                        onLongPress: () => onLongPress(tile.asset),
+                        child: AssetThumb(
+                          asset: tile.asset,
+                          sort: sort,
+                          selecting: selecting,
+                          selected: selectedIds.contains(tile.asset.id),
+                          showLabel: showLabels,
+                        ),
                       ),
                     ),
-                  ));
+                  );
                 }
                 for (final Rect r in geometry.pending) {
                   if (r.top > end && scrollAxis == Axis.vertical) break;
@@ -2614,41 +2702,54 @@ class _GalleryFlow extends StatelessWidget {
                   } else {
                     if (r.left > end || r.right < offset) continue;
                   }
-                  visible.add(Positioned.fromRect(
-                    rect: r,
-                    child: const _PendingTile(),
-                  ));
+                  visible.add(
+                    Positioned.fromRect(rect: r, child: const _PendingTile()),
+                  );
                 }
                 for (final _FlowHeader header in geometry.headers) {
-                  if (header.offset < offset - 60 || header.offset > end) continue;
+                  if (header.offset < offset - 60 || header.offset > end) {
+                    continue;
+                  }
                   if (scrollAxis == Axis.vertical) {
-                    visible.add(Positioned(
-                      left: 16,
-                      right: 16,
-                      top: header.offset,
-                      height: 40,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(header.label,
+                    visible.add(
+                      Positioned(
+                        left: 16,
+                        right: 16,
+                        top: header.offset,
+                        height: 40,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            header.label,
                             style: const TextStyle(
-                                fontSize: 16, fontWeight: FontWeight.w700)),
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       ),
-                    ));
+                    );
                   } else {
-                    visible.add(Positioned(
-                      left: header.offset,
-                      top: 4,
-                      width: header.extent,
-                      height: 34,
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(header.label,
+                    visible.add(
+                      Positioned(
+                        left: header.offset,
+                        top: 4,
+                        width: header.extent,
+                        height: 34,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            header.label,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                                fontSize: 14, fontWeight: FontWeight.w700)),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
                       ),
-                    ));
+                    );
                   }
                 }
                 return Stack(clipBehavior: Clip.none, children: visible);
@@ -2663,17 +2764,12 @@ class _GalleryFlow extends StatelessWidget {
         return Stack(
           children: <Widget>[
             refreshable,
-            scrubberHost(
-                axis: scrollAxis,
-                context: context,
-
-                child: scrubber),
+            scrubberHost(axis: scrollAxis, context: context, child: scrubber),
           ],
         );
       },
     );
   }
-
 }
 
 class _DaySection extends StatelessWidget {
@@ -2684,7 +2780,7 @@ class _DaySection extends StatelessWidget {
   final Set<String> selectedIds;
   final bool showLabels;
   final void Function(AssetEntity asset, int index, List<AssetEntity> scope)
-      onOpen;
+  onOpen;
   final void Function(AssetEntity) onToggle;
   final void Function(AssetEntity) onLongPress;
 
@@ -2714,7 +2810,9 @@ class _DaySection extends StatelessWidget {
                 Text(
                   header,
                   style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.w700),
+                    fontSize: 16,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const Spacer(),
                 Text(
@@ -2778,10 +2876,15 @@ class AssetThumb extends StatelessWidget {
   });
 
   /// 좁은 타일에서는 큰 단위부터 잘라내고 작은 시간 단위를 남긴다.
-  String _timeText(double width) => compactStamp(galleryDate(asset, sort), width);
+  String _timeText(double width) =>
+      compactStamp(galleryDate(asset, sort), width);
 
-  Widget _buildLabel(BuildContext context, bool isVideo, PhotoLabel mode,
-      {bool bright = false}) {
+  Widget _buildLabel(
+    BuildContext context,
+    bool isVideo,
+    PhotoLabel mode, {
+    bool bright = false,
+  }) {
     final TextStyle style = TextStyle(
       color: bright ? Colors.black87 : Colors.white,
       fontSize: 9,
@@ -2791,20 +2894,32 @@ class AssetThumb extends StatelessWidget {
           : const <Shadow>[Shadow(blurRadius: 3)],
     );
     if (isVideo) {
-      return Text(formatDuration(asset.duration),
-          maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+      return Text(
+        formatDuration(asset.duration),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
     }
     if (mode == PhotoLabel.name) {
       // 이름은 앞부분이 우선이라 끝을 자른다.
-      return Text(asset.title ?? asset.id,
-          maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+      return Text(
+        asset.title ?? asset.id,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
     }
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints c) {
         final double scale = MediaQuery.textScalerOf(context).scale(1);
         final double w = scale <= 0 ? c.maxWidth : c.maxWidth / scale;
-        return Text(_timeText(w),
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+        return Text(
+          _timeText(w),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: style,
+        );
       },
     );
   }
@@ -2823,62 +2938,68 @@ class AssetThumb extends StatelessWidget {
         columns: columns,
       ),
     );
-    return Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        AssetEntityImage(
-          asset,
-          isOriginal: false,
-          thumbnailSize: thumb,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => const ColoredBox(
-            color: Colors.black26,
-            child: Icon(Icons.broken_image_outlined, size: 18),
-          ),
-        ),
-        if (isVideo)
-          const Positioned(
-            right: 4,
-            top: 4,
-            child: Icon(Icons.videocam, size: 12, color: Colors.white),
-          ),
-        if (showLabel && mode != PhotoLabel.none)
-          Positioned(
-            left: 4,
-            right: 4,
-            bottom: 3,
-            child: LabelContrastScope(
-              enabled: SettingsStore.instance.invertLabelOnBright,
-              resolvePath: () async => (await asset.file)?.path,
-              builder: (BuildContext context, bool bright) =>
-                  _buildLabel(context, isVideo, mode, bright: bright),
-            ),
-          ),
-        if (selecting) ...<Widget>[
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: selected ? Colors.black38 : Colors.transparent,
-                border: selected
-                    ? Border.all(
-                        color: Theme.of(context).colorScheme.primary,
-                        width: 3,
-                      )
-                    : null,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: ColoredBox(
+        color: Theme.of(context).colorScheme.surface,
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            AssetEntityImage(
+              asset,
+              isOriginal: false,
+              thumbnailSize: thumb,
+              fit: BoxFit.cover,
+              errorBuilder: (_, _, _) => const ColoredBox(
+                color: Colors.black26,
+                child: Icon(Icons.broken_image_outlined, size: 18),
               ),
             ),
-          ),
-          Positioned(
-            left: 4,
-            top: 4,
-            child: Icon(
-              selected ? Icons.check_circle : Icons.radio_button_unchecked,
-              size: 18,
-              color: Colors.white,
-            ),
-          ),
-        ],
-      ],
+            if (isVideo)
+              const Positioned(
+                right: 4,
+                top: 4,
+                child: Icon(Icons.videocam, size: 12, color: Colors.white),
+              ),
+            if (showLabel && mode != PhotoLabel.none)
+              Positioned(
+                left: 4,
+                right: 4,
+                bottom: 3,
+                child: LabelContrastScope(
+                  enabled: SettingsStore.instance.invertLabelOnBright,
+                  resolvePath: () async => (await asset.file)?.path,
+                  builder: (BuildContext context, bool bright) =>
+                      _buildLabel(context, isVideo, mode, bright: bright),
+                ),
+              ),
+            if (selecting) ...<Widget>[
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: selected ? Colors.black38 : Colors.transparent,
+                    border: selected
+                        ? Border.all(
+                            color: Theme.of(context).colorScheme.primary,
+                            width: 3,
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 4,
+                top: 4,
+                child: Icon(
+                  selected ? Icons.check_circle : Icons.radio_button_unchecked,
+                  size: 18,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -2889,11 +3010,12 @@ class _PendingTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: Theme.of(context)
-          .colorScheme
-          .surfaceContainerHighest
-          .withValues(alpha: 0.55),
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: ColoredBox(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest
+            .withValues(alpha: 0.55),
+      ),
     );
   }
 }
@@ -2915,9 +3037,7 @@ class _PendingSection extends StatelessWidget {
       crossAxisSpacing: _kTileGap,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      children: <Widget>[
-        for (int i = 0; i < count; i++) const _PendingTile(),
-      ],
+      children: <Widget>[for (int i = 0; i < count; i++) const _PendingTile()],
     );
   }
 }
@@ -2942,10 +3062,13 @@ class _AlbumPickerSheet extends StatefulWidget {
 }
 
 class _AlbumPickerSheetState extends State<_AlbumPickerSheet> {
-  late final List<AssetPathEntity> _albums = <AssetPathEntity>[
-    ...widget.repo.albums.where((AssetPathEntity p) => !p.isAll),
-  ]..sort((AssetPathEntity a, AssetPathEntity b) =>
-      a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  late final List<AssetPathEntity> _albums =
+      <AssetPathEntity>[
+        ...widget.repo.albums.where((AssetPathEntity p) => !p.isAll),
+      ]..sort(
+        (AssetPathEntity a, AssetPathEntity b) =>
+            a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+      );
 
   late final Set<String> _selected = <String>{...widget.initial};
 
@@ -2973,12 +3096,18 @@ class _AlbumPickerSheetState extends State<_AlbumPickerSheet> {
                   const Expanded(
                     child: Text(
                       '불러올 폴더 선택',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                   Text(
                     '${_selected.length}개 선택',
-                    style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -3017,23 +3146,29 @@ class _AlbumPickerSheetState extends State<_AlbumPickerSheet> {
                               borderRadius: BorderRadius.circular(6),
                               child: FutureBuilder<AssetEntity?>(
                                 future: widget.repo.coverOf(p),
-                                builder: (BuildContext context,
-                                    AsyncSnapshot<AssetEntity?> snap) {
-                                  final AssetEntity? cover = snap.data;
-                                  if (cover == null) {
-                                    return const ColoredBox(
-                                      color: Colors.black12,
-                                      child: Icon(Icons.photo_library_rounded,
-                                          size: 18),
-                                    );
-                                  }
-                                  return AssetEntityImage(
-                                    cover,
-                                    isOriginal: false,
-                                    thumbnailSize: const ThumbnailSize.square(120),
-                                    fit: BoxFit.cover,
-                                  );
-                                },
+                                builder:
+                                    (
+                                      BuildContext context,
+                                      AsyncSnapshot<AssetEntity?> snap,
+                                    ) {
+                                      final AssetEntity? cover = snap.data;
+                                      if (cover == null) {
+                                        return const ColoredBox(
+                                          color: Colors.black12,
+                                          child: Icon(
+                                            Icons.photo_library_rounded,
+                                            size: 18,
+                                          ),
+                                        );
+                                      }
+                                      return AssetEntityImage(
+                                        cover,
+                                        isOriginal: false,
+                                        thumbnailSize:
+                                            const ThumbnailSize.square(120),
+                                        fit: BoxFit.cover,
+                                      );
+                                    },
                               ),
                             ),
                           ),
@@ -3044,9 +3179,10 @@ class _AlbumPickerSheetState extends State<_AlbumPickerSheet> {
                           ),
                           subtitle: FutureBuilder<int>(
                             future: p.assetCountAsync,
-                            builder: (BuildContext context,
-                                    AsyncSnapshot<int> snap) =>
-                                Text('${snap.data ?? 0}개'),
+                            builder: (
+                              BuildContext context,
+                              AsyncSnapshot<int> snap,
+                            ) => Text('${snap.data ?? 0}개'),
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
@@ -3080,11 +3216,10 @@ class _AlbumPickerSheetState extends State<_AlbumPickerSheet> {
                   ),
                   const Spacer(),
                   FilledButton(
-                    onPressed: () => Navigator.of(context)
-                        .pop(_AlbumPickerResult(_selected)),
-                    child: Text(
-                      _selected.isEmpty ? '전체 불러오기' : '선택한 폴더만 불러오기',
-                    ),
+                    onPressed: () =>
+                        Navigator.of(context)
+                            .pop(_AlbumPickerResult(_selected)),
+                    child: Text(_selected.isEmpty ? '전체 불러오기' : '선택한 폴더만 불러오기'),
                   ),
                 ],
               ),
@@ -3095,16 +3230,6 @@ class _AlbumPickerSheetState extends State<_AlbumPickerSheet> {
     );
   }
 }
-
-
-
-
-
-
-
-
-
-
 
 class _Message extends StatelessWidget {
   final IconData icon;
@@ -3127,14 +3252,19 @@ class _Message extends StatelessWidget {
           children: <Widget>[
             Icon(icon, size: 48),
             const SizedBox(height: 16),
-            Text(title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
             const SizedBox(height: 8),
-            Text(subtitle,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
       ),
@@ -3163,11 +3293,15 @@ class _PermissionPrompt extends StatelessWidget {
           children: <Widget>[
             const Icon(Icons.photo_library_outlined, size: 56),
             const SizedBox(height: 16),
-            const Text('사진 접근 권한이 필요합니다',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            const Text(
+              '사진 접근 권한이 필요합니다',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
             const SizedBox(height: 8),
-            const Text('기기 사진과 동영상을 표시하려면 권한을 허용해 주세요.',
-                textAlign: TextAlign.center),
+            const Text(
+              '기기 사진과 동영상을 표시하려면 권한을 허용해 주세요.',
+              textAlign: TextAlign.center,
+            ),
             const SizedBox(height: 20),
             FilledButton.icon(
               onPressed: limited ? onPickMore : onRetry,
@@ -3182,6 +3316,5 @@ class _PermissionPrompt extends StatelessWidget {
 }
 
 void _toast(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 }

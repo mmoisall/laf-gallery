@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../data/archive_cache.dart';
@@ -8,16 +10,25 @@ class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
   static String _themeLabel(ThemeMode m) => switch (m) {
-        ThemeMode.system => '시스템 설정 따름',
-        ThemeMode.light => '라이트',
-        ThemeMode.dark => '다크',
-      };
+    ThemeMode.system => '시스템 설정 따름',
+    ThemeMode.light => '라이트',
+    ThemeMode.dark => '다크',
+  };
 
   static String _photoLabelLabel(PhotoLabel v) => switch (v) {
-        PhotoLabel.none => '표시 안 함',
-        PhotoLabel.time => '시간',
-        PhotoLabel.name => '이름',
-      };
+    PhotoLabel.none => '표시 안 함',
+    PhotoLabel.time => '시간',
+    PhotoLabel.name => '이름',
+  };
+
+  static double _sensitivitySliderValue(double percent) =>
+      ((math.log(percent) / math.ln10 + 2) / 4).clamp(0.0, 1.0);
+
+  static double _sensitivityFromSlider(double value) =>
+      math.pow(10, -2 + 4 * value).toDouble();
+
+  static String _sensitivityLabel(double percent) =>
+      '${percent.toStringAsFixed(percent < 1 ? 2 : (percent < 10 ? 1 : 0))}%';
 
   /// 종류별 라벨 감춤 단계 문구.
   static String _limitText(int columns) =>
@@ -34,25 +45,25 @@ class SettingsScreen extends StatelessWidget {
   }
 
   static String _tileViewLabel(SettingsStore s) => switch (_tileViewKey(s)) {
-        'staggered-h' => '엇갈림 가로',
-        'staggered-v' => '엇갈림 세로',
-        'staggered-b' => '엇갈림 양방',
-        _ => '그리드',
-      };
+    'staggered-h' => '엇갈림 가로',
+    'staggered-v' => '엇갈림 세로',
+    'staggered-b' => '엇갈림 양방',
+    _ => '그리드',
+  };
 
   static String _explorerRootLabel(ExplorerRootMode v) => switch (v) {
-        ExplorerRootMode.localRoot => '내장 저장소 루트',
-        ExplorerRootMode.devicePhotos => '기기 사진 전체',
-        ExplorerRootMode.lastView => '마지막에 보던 위치',
-      };
+    ExplorerRootMode.localRoot => '내장 저장소 루트',
+    ExplorerRootMode.devicePhotos => '기기 사진 전체',
+    ExplorerRootMode.lastView => '마지막에 보던 위치',
+  };
 
   static String _tabLabel(String id) => switch (id) {
-        AppTab.home => '홈',
-        AppTab.explorer => '탐색기',
-        AppTab.history => '히스토리',
-        AppTab.favorites => '즐겨찾기',
-        _ => id,
-      };
+    AppTab.home => '홈',
+    AppTab.explorer => '탐색기',
+    AppTab.history => '히스토리',
+    AppTab.favorites => '즐겨찾기',
+    _ => id,
+  };
 
   static List<String> _swap(List<String> order, String a, String b) {
     final List<String> out = <String>[...order];
@@ -97,14 +108,16 @@ class SettingsScreen extends StatelessWidget {
                 tooltip: '위로',
                 onPressed: i == 0
                     ? null
-                    : () => s.setTabOrder(_swap(s.tabOrder, vis[i], vis[i - 1])),
+                    : () =>
+                          s.setTabOrder(_swap(s.tabOrder, vis[i], vis[i - 1])),
               ),
               IconButton(
                 icon: const Icon(Icons.arrow_downward, size: 20),
                 tooltip: '아래로',
                 onPressed: i == vis.length - 1
                     ? null
-                    : () => s.setTabOrder(_swap(s.tabOrder, vis[i], vis[i + 1])),
+                    : () =>
+                          s.setTabOrder(_swap(s.tabOrder, vis[i], vis[i + 1])),
               ),
             ],
           ),
@@ -127,10 +140,12 @@ class SettingsScreen extends StatelessWidget {
                   if (v != null) s.setStartTabId(v);
                 },
           items: startOptions
-              .map((String id) => DropdownMenuItem<String>(
-                    value: id,
-                    child: Text(_tabLabel(id)),
-                  ))
+              .map(
+                (String id) => DropdownMenuItem<String>(
+                  value: id,
+                  child: Text(_tabLabel(id)),
+                ),
+              )
               .toList(),
         ),
       ),
@@ -155,11 +170,17 @@ class SettingsScreen extends StatelessWidget {
                 showSelectedIcon: false,
                 segments: const <ButtonSegment<ThemeMode>>[
                   ButtonSegment<ThemeMode>(
-                      value: ThemeMode.system, label: Text('자동')),
+                    value: ThemeMode.system,
+                    label: Text('자동'),
+                  ),
                   ButtonSegment<ThemeMode>(
-                      value: ThemeMode.light, label: Text('라이트')),
+                    value: ThemeMode.light,
+                    label: Text('라이트'),
+                  ),
                   ButtonSegment<ThemeMode>(
-                      value: ThemeMode.dark, label: Text('다크')),
+                    value: ThemeMode.dark,
+                    label: Text('다크'),
+                  ),
                 ],
                 selected: <ThemeMode>{s.themeMode},
                 onSelectionChanged: (Set<ThemeMode> v) =>
@@ -186,11 +207,13 @@ class SettingsScreen extends StatelessWidget {
                   if (v != null) s.setExplorerRootMode(v);
                 },
                 items: ExplorerRootMode.values
-                    .map((ExplorerRootMode e) =>
-                        DropdownMenuItem<ExplorerRootMode>(
-                          value: e,
-                          child: Text(_explorerRootLabel(e)),
-                        ))
+                    .map(
+                      (ExplorerRootMode e) =>
+                          DropdownMenuItem<ExplorerRootMode>(
+                            value: e,
+                            child: Text(_explorerRootLabel(e)),
+                          ),
+                    )
                     .toList(),
               ),
             ),
@@ -214,19 +237,20 @@ class SettingsScreen extends StatelessWidget {
                       s.setTileView(staggered: false);
                     case 'staggered-h':
                       s.setTileView(
-                          staggered: true, kind: StaggerKind.horizontal);
+                        staggered: true,
+                        kind: StaggerKind.horizontal,
+                      );
                     case 'staggered-v':
                       s.setTileView(
-                          staggered: true, kind: StaggerKind.vertical);
+                        staggered: true,
+                        kind: StaggerKind.vertical,
+                      );
                     case 'staggered-b':
                       s.setTileView(staggered: true, kind: StaggerKind.both);
                   }
                 },
                 items: const <DropdownMenuItem<String>>[
-                  DropdownMenuItem<String>(
-                    value: 'grid',
-                    child: Text('그리드'),
-                  ),
+                  DropdownMenuItem<String>(value: 'grid', child: Text('그리드')),
                   DropdownMenuItem<String>(
                     value: 'staggered-h',
                     child: Text('엇갈림 가로'),
@@ -272,7 +296,8 @@ class SettingsScreen extends StatelessWidget {
               max: 8,
               divisions: 6,
               sliderLabel: '${s.entryColumns}열',
-              onChanged: (s.entryViewMode == EntryViewMode.detail ||
+              onChanged:
+                  (s.entryViewMode == EntryViewMode.detail ||
                       s.entryViewMode == EntryViewMode.compact)
                   ? null
                   : (double v) => s.setEntryColumns(v.round()),
@@ -287,10 +312,10 @@ class SettingsScreen extends StatelessWidget {
                   if (v != null) s.setGalleryColumns(v);
                 },
                 items: SettingsStore.galleryColumnOptions
-                    .map((int v) => DropdownMenuItem<int>(
-                          value: v,
-                          child: Text('$v열'),
-                        ))
+                    .map(
+                      (int v) =>
+                          DropdownMenuItem<int>(value: v, child: Text('$v열')),
+                    )
                     .toList(),
               ),
             ),
@@ -315,9 +340,11 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
             ListTile(
-              leading: Icon(s.galleryAxis == GalleryAxis.vertical
-                  ? Icons.swap_vert
-                  : Icons.swap_horiz),
+              leading: Icon(
+                s.galleryAxis == GalleryAxis.vertical
+                    ? Icons.swap_vert
+                    : Icons.swap_horiz,
+              ),
               title: const Text('스크롤 방향'),
               trailing: DropdownButton<GalleryAxis>(
                 value: s.galleryAxis,
@@ -346,10 +373,12 @@ class SettingsScreen extends StatelessWidget {
                   if (v != null) s.setPhotoSort(v);
                 },
                 items: PhotoSort.values
-                    .map((PhotoSort e) => DropdownMenuItem<PhotoSort>(
-                          value: e,
-                          child: Text(photoSortLabel(e)),
-                        ))
+                    .map(
+                      (PhotoSort e) => DropdownMenuItem<PhotoSort>(
+                        value: e,
+                        child: Text(photoSortLabel(e)),
+                      ),
+                    )
                     .toList(),
               ),
             ),
@@ -389,8 +418,7 @@ class SettingsScreen extends StatelessWidget {
               max: 24,
               divisions: 24,
               sliderLabel: _limitText(s.labelMinColumnsFolder),
-              onChanged: (double v) =>
-                  s.setLabelMinColumnsFolder(v.round()),
+              onChanged: (double v) => s.setLabelMinColumnsFolder(v.round()),
             ),
             _SliderRow(
               icon: Icons.menu_book_outlined,
@@ -413,8 +441,7 @@ class SettingsScreen extends StatelessWidget {
               divisions: 24,
               sliderLabel: _limitText(s.labelMinColumnsSupported),
               hint: '사진·동영상 등 앱에서 바로 열리는 파일입니다.',
-              onChanged: (double v) =>
-                  s.setLabelMinColumnsSupported(v.round()),
+              onChanged: (double v) => s.setLabelMinColumnsSupported(v.round()),
             ),
             _SliderRow(
               icon: Icons.insert_drive_file_outlined,
@@ -443,14 +470,8 @@ class SettingsScreen extends StatelessWidget {
                     value: PhotoLabel.none,
                     child: Text('표시 안 함'),
                   ),
-                  DropdownMenuItem(
-                    value: PhotoLabel.time,
-                    child: Text('시간'),
-                  ),
-                  DropdownMenuItem(
-                    value: PhotoLabel.name,
-                    child: Text('이름'),
-                  ),
+                  DropdownMenuItem(value: PhotoLabel.time, child: Text('시간')),
+                  DropdownMenuItem(value: PhotoLabel.name, child: Text('이름')),
                 ],
               ),
             ),
@@ -466,44 +487,58 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (double v) => s.setPhotoLabelSeconds(v.round()),
             ),
             _SliderRow(
-              icon: Icons.visibility_off_outlined,
-              title: '사진 갤러리 라벨 숨김 열',
+              icon: Icons.visibility_outlined,
+              title: '사진 갤러리 라벨 표시 시작 열',
               valueText: s.photoLabelMinColumns == 0
-                  ? '제한 없음'
+                  ? '모든 열'
                   : '${s.photoLabelMinColumns}열 이상',
               value: s.photoLabelMinColumns.toDouble(),
               min: 0,
               max: 24,
               divisions: 24,
               sliderLabel: s.photoLabelMinColumns == 0
-                  ? '제한 없음'
-                  : '${s.photoLabelMinColumns}열',
-              hint: '메인갤러리(기기 사진)에만 적용됩니다.',
+                  ? '모든 열'
+                  : '${s.photoLabelMinColumns}열 이상',
+              hint:
+                  '0 = 모든 밀도에서 표시하고, 설정한 열 수 이상부터 표시합니다. 메인갤러리(기기 사진)에만 적용됩니다.',
               onChanged: (double v) => s.setPhotoLabelMinColumns(v.round()),
             ),
             _SliderRow(
               icon: Icons.drag_indicator,
-              title: '스크러버 핸들 표시',
+              title: '스크러버 표시 시간',
               valueText: '${s.scrubberHandleSeconds}초',
               value: s.scrubberHandleSeconds.toDouble(),
               min: 0,
               max: 10,
               divisions: 10,
               sliderLabel: '${s.scrubberHandleSeconds}초',
+              hint: '0초는 스크롤이 움직이는 동안만 표시하고 멈추면 바로 숨김',
               onChanged: (double v) => s.setScrubberHandleSeconds(v.round()),
             ),
             _SliderRow(
+              icon: Icons.width_normal_outlined,
+              title: '가장자리 감도 구간',
+              valueText: '양 끝 각각 ${s.scrubberEdgeZonePercent}%',
+              value: s.scrubberEdgeZonePercent.toDouble(),
+              min: 0,
+              max: 45,
+              divisions: 45,
+              sliderLabel: '${s.scrubberEdgeZonePercent}%',
+              hint: '세로 스크롤: 왼쪽 최저·오른쪽 최대, 가로 스크롤: 위쪽 최저·아래쪽 최대',
+              onChanged: (double v) => s.setScrubberEdgeZonePercent(v.round()),
+            ),
+            _SliderRow(
               icon: Icons.tune,
-              title: '스크러버 최소 감도',
-              valueText:
-                  '${s.scrubberMinSensitivity}% (좌측 15% 구간 · 낮을수록 초 단위 정밀)',
-              value: s.scrubberMinSensitivity.toDouble(),
-              min: 1,
-              max: 100,
-              divisions: 99,
-              sliderLabel: '${s.scrubberMinSensitivity}%',
+              title: '최저 감도',
+              valueText: _sensitivityLabel(s.scrubberMinSensitivityPercent),
+              value: _sensitivitySliderValue(s.scrubberMinSensitivityPercent),
+              min: 0,
+              max: 1,
+              divisions: null,
+              sliderLabel: _sensitivityLabel(s.scrubberMinSensitivityPercent),
+              hint: '0.01%~100% 로그 조정, 가운데 구간은 선형 변화',
               onChanged: (double v) =>
-                  s.setScrubberMinSensitivity(v.round()),
+                  s.setScrubberMinSensitivityPercent(_sensitivityFromSlider(v)),
             ),
             const Divider(),
             const _SectionHeader('리딩(리더)'),
@@ -552,7 +587,9 @@ class SettingsScreen extends StatelessWidget {
             const ListTile(
               leading: Icon(Icons.info_outline),
               title: Text('LAF Gallery'),
-              subtitle: Text('사진·동영상 갤러리 + 만화/PDF 뷰어\n버전 1.4.8 (build 18) · SMB3 암호화 지원'),
+              subtitle: Text(
+                '사진·동영상 갤러리 + 만화/PDF 뷰어\n버전 1.4.8 (build 18) · SMB3 암호화 지원',
+              ),
             ),
           ],
         ),
@@ -569,7 +606,7 @@ class _SliderRow extends StatelessWidget {
   final double value;
   final double min;
   final double max;
-  final int divisions;
+  final int? divisions;
   final String sliderLabel;
   final String? hint;
   final ValueChanged<double>? onChanged;
@@ -600,17 +637,11 @@ class _SliderRow extends StatelessWidget {
               Icon(icon, color: scheme.onSurfaceVariant),
               const SizedBox(width: 12),
               Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(fontSize: 14),
-                ),
+                child: Text(title, style: const TextStyle(fontSize: 14)),
               ),
               Text(
                 valueText,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: scheme.onSurfaceVariant,
-                ),
+                style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
               ),
             ],
           ),

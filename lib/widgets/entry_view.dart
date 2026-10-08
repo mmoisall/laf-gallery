@@ -622,6 +622,273 @@ class EntryView extends StatelessWidget {
   }
 }
 
+/// One item and its main-axis geometry in an [EntryView] scroll view.
+class EntryViewScrollPosition {
+  final String id;
+  final double offset;
+  final double extent;
+
+  const EntryViewScrollPosition(this.id, this.offset, this.extent);
+}
+
+/// Sorted item positions and the measured scrollable content extents.
+class EntryViewScrollMetrics {
+  final List<EntryViewScrollPosition> items;
+  final double contentExtent;
+  final double viewportExtent;
+
+  const EntryViewScrollMetrics({
+    required this.items,
+    required this.contentExtent,
+    required this.viewportExtent,
+  });
+
+  double get maxScrollExtent =>
+      (contentExtent - viewportExtent).clamp(0.0, double.infinity).toDouble();
+
+  double offsetForId(String id, {double fallback = 0}) {
+    for (final EntryViewScrollPosition item in items) {
+      if (item.id == id) return item.offset;
+    }
+    return fallback;
+  }
+
+  EntryViewScrollPosition? itemAtOffset(double offset) {
+    if (items.isEmpty) return null;
+    final double target = offset.isFinite ? offset : 0;
+    EntryViewScrollPosition nearest = items.first;
+    double distance = (nearest.offset - target).abs();
+    for (int i = 1; i < items.length; i++) {
+      final EntryViewScrollPosition candidate = items[i];
+      final double candidateDistance = (candidate.offset - target).abs();
+      if (candidateDistance < distance) {
+        nearest = candidate;
+        distance = candidateDistance;
+      }
+    }
+    return nearest;
+  }
+
+  EntryViewScrollPosition? itemAtFraction(double fraction) {
+    final double value = fraction.isFinite ? fraction.clamp(0.0, 1.0) : 0;
+    return itemAtOffset(value * contentExtent);
+  }
+}
+
+/// Measures item positions for the supplied visible (already sorted) order.
+///
+/// The index follows the active EntryView layout, including group headers,
+/// sliver band packing, and scroll padding. It creates no item widgets.
+EntryViewScrollMetrics measureEntryViewScroll({
+  required List<EntryItem> items,
+  required EntryViewMode mode,
+  required int columns,
+  required StaggerKind staggerKind,
+  required Axis axis,
+  required Size viewportSize,
+  required EdgeInsets scrollPadding,
+}) {
+  final bool vertical = axis == Axis.vertical;
+  final double viewportExtent = _nonNegativeFinite(
+    vertical ? viewportSize.height : viewportSize.width,
+  );
+  if (items.isEmpty) {
+    return EntryViewScrollMetrics(
+      items: const <EntryViewScrollPosition>[],
+      contentExtent: 0,
+      viewportExtent: viewportExtent,
+    );
+  }
+
+  final double viewportCrossExtent = _nonNegativeFinite(
+    vertical ? viewportSize.width : viewportSize.height,
+  );
+  final double padStart = _nonNegativeFinite(
+    vertical ? scrollPadding.top : scrollPadding.left,
+  );
+  final double padEnd = _nonNegativeFinite(
+    vertical ? scrollPadding.bottom : scrollPadding.right,
+  );
+  final List<double> offsets = List<double>.filled(items.length, 0);
+  final List<double> extents = List<double>.filled(items.length, 0);
+  double contentExtent;
+
+  if (mode == EntryViewMode.detail || mode == EntryViewMode.compact) {
+    double cursor = padStart;
+    final double horizontalRowExtent = viewportExtent;
+    String? lastGroup;
+    bool first = true;
+    for (int i = 0; i < items.length; i++) {
+      final EntryItem item = items[i];
+      if (first || item.group != lastGroup) {
+        first = false;
+        lastGroup = item.group;
+        if (item.group != null) {
+          cursor = _safeExtentAdd(
+            cursor,
+            vertical
+                ? _entryHeaderExtent(item.group!, axis)
+                : horizontalRowExtent,
+          );
+        }
+      }
+      offsets[i] = cursor;
+      final double rowExtent = mode == EntryViewMode.compact
+          ? (vertical ? 40 : horizontalRowExtent)
+          : (vertical
+              ? 48 + (item.subtitle == null ? 0 : 16) +
+                  (item.detail == null ? 0 : 16)
+              : horizontalRowExtent);
+      extents[i] = rowExtent;
+      cursor = _safeExtentAdd(cursor, rowExtent);
+    }
+    contentExtent = _safeExtentAdd(cursor, padEnd);
+  } else if (mode == EntryViewMode.grid) {
+    final int cols = columns.clamp(2, 8);
+    final bool grouped = items.any((EntryItem item) => item.group != null);
+    final double crossPadding = grouped
+        ? 0
+        : _nonNegativeFinite(
+            vertical
+                ? scrollPadding.horizontal + _kGridPadding.horizontal
+                : scrollPadding.vertical + _kGridPadding.vertical,
+          );
+    final double crossExtent =
+        (viewportCrossExtent - crossPadding).clamp(0.0, double.infinity);
+    final double cellExtent =
+        ((crossExtent - _kGap * (cols - 1)) / cols).clamp(0.0, double.infinity);
+    double cursor = grouped ? padStart : _safeExtentAdd(padStart, 3);
+    int runStart = 0;
+    while (runStart < items.length) {
+      int runEnd = runStart + 1;
+      while (runEnd < items.length &&
+          items[runEnd].group == items[runStart].group) {
+        runEnd++;
+      }
+      final String? group = items[runStart].group;
+      if (group != null) {
+        cursor = _safeExtentAdd(cursor, _entryHeaderExtent(group, axis));
+      }
+      final int runLength = runEnd - runStart;
+      final int rowCount = (runLength + cols - 1) ~/ cols;
+      for (int i = runStart; i < runEnd; i++) {
+        final int row = (i - runStart) ~/ cols;
+        offsets[i] = _safeExtentAdd(cursor, row * (cellExtent + _kGap));
+        extents[i] = cellExtent;
+      }
+      final double runExtent = rowCount == 0
+          ? 0
+          : rowCount * cellExtent + (rowCount - 1) * _kGap;
+      cursor = _safeExtentAdd(cursor, runExtent);
+      runStart = runEnd;
+    }
+    contentExtent = grouped
+        ? _safeExtentAdd(cursor, padEnd)
+        : _safeExtentAdd(_safeExtentAdd(cursor, padEnd), 3);
+  } else {
+    final int cols = columns.clamp(2, 8);
+    final bool grouped = items.any((EntryItem item) => item.group != null);
+    final double flowWidth =
+        (viewportCrossExtent - _kGridPadding.horizontal).clamp(1.0, double.infinity);
+    double cursor = grouped ? padStart : _safeExtentAdd(padStart, 3);
+    int runStart = 0;
+    while (runStart < items.length) {
+      int runEnd = runStart + 1;
+      while (runEnd < items.length &&
+          items[runEnd].group == items[runStart].group) {
+        runEnd++;
+      }
+      final String? group = items[runStart].group;
+      if (group != null) {
+        cursor = _safeExtentAdd(cursor, _entryHeaderExtent(group, axis));
+      }
+      if (grouped) cursor = _safeExtentAdd(cursor, _kGridPadding.top);
+
+      final List<EntryItem> run = items.sublist(runStart, runEnd);
+      final List<PlacedTile> placed = layoutFlow(
+        run,
+        kind: staggerKind,
+        columns: cols,
+        width: flowWidth,
+      );
+      final List<TileBand> bands = bandTiles(placed);
+      final Map<PlacedTile, int> placedIndexes =
+          Map<PlacedTile, int>.identity();
+      for (int i = 0; i < placed.length; i++) {
+        placedIndexes[placed[i]] = i;
+      }
+      final List<double> runOffsets = List<double>.filled(run.length, 0);
+      final List<double> runExtents = List<double>.filled(run.length, 0);
+      double bandCursor = 0;
+      for (int bandIndex = 0; bandIndex < bands.length; bandIndex++) {
+        final TileBand band = bands[bandIndex];
+        for (final PlacedTile tile in band.tiles) {
+          final int localIndex = placedIndexes[tile]!;
+          final PlacedTile axisTile = vertical ? tile : transpose(tile);
+          final double itemStart = vertical ? axisTile.top : axisTile.left;
+          final double itemExtent = vertical ? axisTile.height : axisTile.width;
+          runOffsets[localIndex] = _safeExtentAdd(
+            bandCursor,
+            _nonNegativeFinite(itemStart - band.top),
+          );
+          runExtents[localIndex] = _nonNegativeFinite(itemExtent);
+        }
+        bandCursor = _safeExtentAdd(bandCursor, band.extent);
+        if (bandIndex + 1 < bands.length) {
+          bandCursor = _safeExtentAdd(
+            bandCursor,
+            (bands[bandIndex + 1].top - band.bottom).clamp(0.0, double.infinity),
+          );
+        }
+      }
+      for (int i = 0; i < run.length; i++) {
+        offsets[runStart + i] = _safeExtentAdd(cursor, runOffsets[i]);
+        extents[runStart + i] = runExtents[i];
+      }
+      cursor = _safeExtentAdd(cursor, bandCursor);
+      if (grouped) cursor = _safeExtentAdd(cursor, _kGridPadding.bottom);
+      runStart = runEnd;
+    }
+    contentExtent = grouped
+        ? _safeExtentAdd(cursor, padEnd)
+        : _safeExtentAdd(_safeExtentAdd(cursor, padEnd), 3);
+  }
+
+  final List<EntryViewScrollPosition> positions = <EntryViewScrollPosition>[
+    for (int i = 0; i < items.length; i++)
+      EntryViewScrollPosition(
+        items[i].id,
+        _nonNegativeFinite(offsets[i]),
+        _nonNegativeFinite(extents[i]),
+      ),
+  ];
+  return EntryViewScrollMetrics(
+    items: positions,
+    contentExtent: _nonNegativeFinite(contentExtent),
+    viewportExtent: viewportExtent,
+  );
+}
+
+double _nonNegativeFinite(double value) =>
+    value.isFinite && value > 0 ? value : 0;
+
+double _safeExtentAdd(double a, double b) {
+  final double sum = a + b;
+  return sum.isFinite ? _nonNegativeFinite(sum) : double.maxFinite;
+}
+
+double _entryHeaderExtent(String label, Axis axis) {
+  if (axis == Axis.vertical) return 30;
+  final TextPainter painter = TextPainter(
+    text: TextSpan(
+      text: label,
+      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+    ),
+    textDirection: TextDirection.ltr,
+  )..layout();
+  return _nonNegativeFinite(painter.width + 4);
+}
+
 class _GroupRun {
   final String? label;
   final List<EntryItem> items;
@@ -944,9 +1211,13 @@ class _StaggeredSliver extends StatelessWidget {
       delegate: SliverChildBuilderDelegate(
         (BuildContext context, int i) {
           final TileBand band = bands[i];
+          final double gap = i + 1 < bands.length
+              ? (bands[i + 1].top - band.bottom).clamp(0.0, double.infinity)
+              : 0;
+          final double bandExtent = band.extent + gap;
           return SizedBox(
-            width: horizontal ? band.extent : null,
-            height: horizontal ? null : band.extent,
+            width: horizontal ? bandExtent : null,
+            height: horizontal ? null : bandExtent,
             child: Stack(
               clipBehavior: Clip.none,
               children: <Widget>[

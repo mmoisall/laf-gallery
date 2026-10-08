@@ -201,7 +201,6 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   // 진행도/미리보기
   bool _scrubbing = false;
   double _scrubValue = 0;
-  String? _previewLabel;
   Uint8List? _previewBytes;
   int _previewToken = 0;
   final LinkedHashMap<String, Uint8List?> _thumbCache =
@@ -876,7 +875,6 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       _bookPage = 0;
       _scrubbing = false;
       _scrubValue = 0;
-      _previewLabel = null;
       _previewBytes = null;
       _previewToken++;
       _thumbCache.clear();
@@ -1533,7 +1531,6 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     setState(() {
       _scrubbing = true;
       _scrubValue = v;
-      _previewLabel = _previewLabelFor(v);
     });
     _loadPreviewThumb(v);
   }
@@ -1543,7 +1540,6 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     setState(() {
       _scrubbing = true;
       _scrubValue = v;
-      _previewLabel = _previewLabelFor(v);
     });
     _loadPreviewThumb(v);
   }
@@ -1553,7 +1549,6 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     setState(() {
       _scrubbing = false;
       _scrubValue = v;
-      _previewLabel = null;
       _previewBytes = null;
     });
     _previewToken++;
@@ -1605,49 +1600,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     }
   }
 
-  String _previewLabelFor(double t) {
-    switch (_current.kind) {
-      case ReadingItemKind.image:
-        final int idx = _indexForProgress(t, _imageItems.length);
-        return '${idx + 1} / ${_imageItems.length} · ${_imageItems[idx].name}';
-      case ReadingItemKind.video:
-        final int idx = _indexForProgress(t, _videoItems.length);
-        final String base =
-            '${idx + 1} / ${_videoItems.length} · ${_videoItems[idx].name}';
-        final VideoPlayerController? v = _video;
-        if (idx == _videoIndex && v != null && v.value.isInitialized) {
-          return '$base · ${_stamp(v.value.position)} / ${_stamp(v.value.duration)}';
-        }
-        return base;
-      case ReadingItemKind.book:
-        final BookDocument? doc = _book;
-        if (doc == null) return '-';
-        final int page = _indexForProgress(t, doc.pageCount);
-        return '${page + 1} / ${doc.pageCount}';
-      case ReadingItemKind.text:
-        final int pct = (t.clamp(0, 1) * 100).round();
-        final String line = _lineAt(t);
-        return line.isEmpty ? '$pct%' : '$pct% · $line';
-    }
-  }
 
-  String _stamp(Duration d) {
-    final int total = d.inSeconds;
-    final int m = total ~/ 60;
-    final int s = total % 60;
-    return '$m:${s.toString().padLeft(2, '0')}';
-  }
 
-  /// 텍스트에서 진행도 [t] 위치의 첫 줄.
-  String _lineAt(double t) {
-    final String? text = _text;
-    if (text == null || text.isEmpty) return '';
-    final int start = (t.clamp(0, 1) * text.length).floor().clamp(0, text.length - 1);
-    final int end = text.indexOf('\n', start);
-    final String line =
-        (end < 0 ? text.substring(start) : text.substring(start, end)).trim();
-    return line.length > 40 ? '${line.substring(0, 40)}…' : line;
-  }
+
+
 
   Future<Uint8List?> _thumbFor(
     String key,
@@ -2888,16 +2844,34 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     );
   }
 
+  /// 스크러버 미리보기: 가운데 = 지금 위치(현재 크기, 잘리지 않음),
+  /// 좌우로 이전·다음 두 장씩 폴더 미리보기처럼 작아지고 옅어진다.
+  /// 각 장 아래에 몇 페이지인지, 가운데 아래에는 반투명 배경으로 이름을 띄운다.
   Widget _buildScrubPreview() {
-    final bool thumbKind = _current.kind == ReadingItemKind.book ||
-        _current.kind == ReadingItemKind.image;
+    final int? center = _scrubTargetIndex(_scrubValue);
+    final int total = _pageCountOfCurrentKind();
+    final List<Widget> cards = <Widget>[];
+    for (int off = -2; off <= 2; off++) {
+      final int? idx = center == null ? null : center + off;
+      final bool valid = idx != null && idx >= 0 && idx < total;
+      cards.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          child: _scrubCard(
+            index: valid ? idx : null,
+            center: off == 0,
+            distance: off.abs(),
+          ),
+        ),
+      );
+    }
     return Container(
       key: const Key('rd_scrub_preview'),
-      margin: const EdgeInsets.all(24),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       decoration: BoxDecoration(
         color: const Color(0xE6101010),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         boxShadow: <BoxShadow>[
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.45),
@@ -2907,40 +2881,173 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         ],
       ),
       child: Row(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
-        children: <Widget>[
-          if (_previewBytes != null)
-            ClipRRect(
-              borderRadius: BorderRadius.circular(4),
-              child: Image.memory(
-                _previewBytes!,
-                width: 144,
-                height: 192,
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                errorBuilder: (BuildContext c, Object e, StackTrace? s) =>
-                    const SizedBox(width: 144, height: 192),
-              ),
-            )
-          else if (thumbKind)
-            const SizedBox(
-              width: 144,
-              height: 192,
-              child: Icon(Icons.image_outlined, color: Colors.white38),
-            ),
-          const SizedBox(width: 10),
-          Flexible(
-            child: Text(
-              _previewLabel ?? '',
-              style: const TextStyle(color: Colors.white, fontSize: 12),
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ),
-        ],
+        children: cards,
       ),
     );
   }
+
+  /// 미리보기 한 장. [index]가 null이면 빈 자리.
+  Widget _scrubCard({
+    required int? index,
+    required bool center,
+    required int distance,
+  }) {
+    const double w = 144;
+    const double h = 192;
+    final Widget box;
+    if (index == null) {
+      box = const SizedBox(width: w, height: h);
+    } else if (center && _previewBytes != null) {
+      box = Image.memory(
+        _previewBytes!,
+        width: w,
+        height: h,
+        // 가운데: 현재 크기 그대로, 잘리지 않게 담는다.
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: (BuildContext c, Object e, StackTrace? s) =>
+            const SizedBox(width: w, height: h),
+      );
+    } else {
+      box = SizedBox(width: w, height: h, child: _scrubNeighborThumb(index));
+    }
+    return Opacity(
+      opacity: center ? 1 : (distance == 1 ? 0.72 : 0.45),
+      child: Transform.scale(
+        scale: center ? 1 : (distance == 1 ? 0.62 : 0.42),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            SizedBox(
+              width: w,
+              height: h,
+              child: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  box,
+                  // 가운데 아래: 반투명 배경으로 이름.
+                  if (center && index != null)
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 4),
+                        color: Colors.black.withValues(alpha: 0.55),
+                        child: Text(
+                          _scrubNameAt(index),
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            // 각 장 아래: 몇 페이지(항목)인지.
+            Text(
+              index == null ? '' : '${index + 1}',
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: center ? 0.95 : 0.7),
+                fontSize: center ? 13 : 12,
+                fontWeight: center ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 좌우 이웃 썸네일(가운데와 같은 규칙으로 읽는다).
+  Widget _scrubNeighborThumb(int index) {
+    switch (_current.kind) {
+      case ReadingItemKind.book:
+        final BookDocument? doc = _book;
+        if (doc == null || index >= doc.pageCount) return const SizedBox();
+        return FutureBuilder<Uint8List?>(
+          future: _thumbFor('book:$index', () => doc.pageBytes(index)),
+          builder: (BuildContext c, AsyncSnapshot<Uint8List?> snap) =>
+              _scrubNeighborImage(snap.data),
+        );
+      case ReadingItemKind.image:
+        if (index >= _imageItems.length) return const SizedBox();
+        final ReadingItem item = _imageItems[index];
+        return FutureBuilder<String?>(
+          future: _pathFor(item),
+          builder: (BuildContext c, AsyncSnapshot<String?> snap) {
+            final String? path = snap.data;
+            if (path == null || path.isEmpty) {
+              return const Center(
+                child: Icon(Icons.image_outlined, color: Colors.white24),
+              );
+            }
+            return FutureBuilder<Uint8List?>(
+              future: _thumbFor('img:$path', () async {
+                final File f = File(path);
+                return f.existsSync() ? f.readAsBytes() : null;
+              }),
+              builder: (BuildContext cc, AsyncSnapshot<Uint8List?> s2) =>
+                  _scrubNeighborImage(s2.data),
+            );
+          },
+        );
+      case ReadingItemKind.video:
+        return const Center(
+          child: Icon(Icons.play_circle_outline, color: Colors.white38),
+        );
+      case ReadingItemKind.text:
+        return const SizedBox();
+    }
+  }
+
+  Widget _scrubNeighborImage(Uint8List? bytes) {
+    if (bytes == null) {
+      return const Center(
+        child: Icon(Icons.image_outlined, color: Colors.white24),
+      );
+    }
+    return Image.memory(
+      bytes,
+      fit: BoxFit.contain,
+      gaplessPlayback: true,
+      errorBuilder: (BuildContext c, Object e, StackTrace? s) =>
+          const Center(
+        child: Icon(Icons.image_outlined, color: Colors.white24),
+      ),
+    );
+  }
+
+  /// 스크럽 위치가 가리키는 항목/페이지 번호(0부터). 없으면 null.
+  int? _scrubTargetIndex(double t) => switch (_current.kind) {
+        ReadingItemKind.book =>
+          _book == null ? null : _indexForProgress(t, _book!.pageCount),
+        ReadingItemKind.image =>
+          _imageItems.isEmpty ? null : _indexForProgress(t, _imageItems.length),
+        ReadingItemKind.video => _videoItems.isEmpty
+            ? null
+            : _indexForProgress(t, _videoItems.length),
+        ReadingItemKind.text => null,
+      };
+
+  /// 미리보기 가운데에 띄울 이름.
+  String _scrubNameAt(int index) => switch (_current.kind) {
+        ReadingItemKind.book => _current.name,
+        ReadingItemKind.image =>
+          index < _imageItems.length ? _imageItems[index].name : _current.name,
+        ReadingItemKind.video =>
+          index < _videoItems.length ? _videoItems[index].name : _current.name,
+        ReadingItemKind.text => _current.name,
+      };
 
   /// 툴바 버튼. 툴바를 만진 직후에는 아이콘 아래에 이름이 잠깐 보인다.
   Widget _iconButton({

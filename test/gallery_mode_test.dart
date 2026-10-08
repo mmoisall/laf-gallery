@@ -52,22 +52,22 @@ GalleryModeScreen _screen({
   Future<void> Function(BuildContext, GalleryEntry)? onOpenOther,
   bool mediaOnly = false,
   String? highlightPath,
-}) =>
-    GalleryModeScreen(
-      chrome: ScrollChromeController(),
-      startPath: startPath,
-      onOpenItem: onOpenItem,
-      onOpenOther: onOpenOther,
-      mediaOnly: mediaOnly,
-      highlightPath: highlightPath,
-    );
+}) => GalleryModeScreen(
+  chrome: ScrollChromeController(),
+  startPath: startPath,
+  onOpenItem: onOpenItem,
+  onOpenOther: onOpenOther,
+  mediaOnly: mediaOnly,
+  highlightPath: highlightPath,
+);
 
 /// 타일을 꾹 눌러 선택모드로 들어간다(플러터 기본 꾹 누르기 = 0.5초).
 ///
 /// 실제 파일 IO가 필요 없는 경로라 [WidgetTester.runAsync] 없이 돌린다.
 Future<void> _longPressTile(WidgetTester tester, String label) async {
-  final TestGesture g =
-      await tester.startGesture(tester.getCenter(find.text(label)));
+  final TestGesture g = await tester.startGesture(
+    tester.getCenter(find.text(label)),
+  );
   await tester.pump(const Duration(milliseconds: 600));
   await g.up();
   await tester.pump();
@@ -85,14 +85,17 @@ int _selectionCount(WidgetTester tester) {
   final Finder f = find.textContaining('개 선택');
   if (f.evaluate().isEmpty) return 0;
   return int.parse(
-      tester.widget<Text>(f).data!.replaceAll(RegExp(r'[^0-9]'), ''));
+    tester.widget<Text>(f).data!.replaceAll(RegExp(r'[^0-9]'), ''),
+  );
 }
 
 void main() {
   late Directory root;
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues(<String, Object>{'fsMode': 'direct'});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'fsMode': 'direct',
+    });
     await SettingsStore.init();
     SettingsStore.instance.setFsSource('direct');
     // 선택모드의 즐겨찾기, 책 미리보기가 쓰는 저장소를 준비한다.
@@ -121,7 +124,9 @@ void main() {
     }
   });
 
-  testWidgets('renders a tile for every file kind', (WidgetTester tester) async {
+  testWidgets('renders a tile for every file kind', (
+    WidgetTester tester,
+  ) async {
     await _boot(tester, _screen(startPath: root.path));
 
     expect(find.text('sub'), findsOneWidget);
@@ -136,7 +141,9 @@ void main() {
     expect(find.text('TXT'), findsWidgets);
   });
 
-  testWidgets('taps into a folder and back up again', (WidgetTester tester) async {
+  testWidgets('taps into a folder and back up again', (
+    WidgetTester tester,
+  ) async {
     await _boot(tester, _screen(startPath: root.path));
 
     await _act(tester, () => tester.tap(find.text('sub')));
@@ -152,7 +159,9 @@ void main() {
     expect(find.text('inner.txt'), findsNothing);
   });
 
-  testWidgets('other file delegates to onOpenOther', (WidgetTester tester) async {
+  testWidgets('other file delegates to onOpenOther', (
+    WidgetTester tester,
+  ) async {
     GalleryEntry? opened;
     await _boot(
       tester,
@@ -182,8 +191,7 @@ void main() {
     expect(find.byType(BookGalleryScreen), findsNothing);
   });
 
-  testWidgets('꾹 누르면 선택모드에 들어가고 탭이 고르기로 바뀐다',
-      (WidgetTester tester) async {
+  testWidgets('꾹 누르면 선택모드에 들어가고 탭이 고르기로 바뀐다', (WidgetTester tester) async {
     await _boot(tester, _screen(startPath: root.path));
 
     await _longPressTile(tester, 'a.png');
@@ -208,8 +216,7 @@ void main() {
     expect(find.byTooltip('검색'), findsOneWidget);
   });
 
-  testWidgets('전체 선택 후 전체 해제하면 선택모드가 끝난다',
-      (WidgetTester tester) async {
+  testWidgets('전체 선택 후 전체 해제하면 선택모드가 끝난다', (WidgetTester tester) async {
     await _boot(tester, _screen(startPath: root.path));
     await _longPressTile(tester, 'a.png');
 
@@ -239,12 +246,14 @@ void main() {
   testWidgets('선택한 항목을 홈 화면 바로가기로 추가한다', (WidgetTester tester) async {
     final List<MethodCall> calls = <MethodCall>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(ExternalOpen.channel, (MethodCall call) async {
-      calls.add(call);
-      if (call.method == 'canPinShortcut') return true;
-      if (call.method == 'pinShortcut') return true;
-      return null;
-    });
+        .setMockMethodCallHandler(ExternalOpen.channel, (
+          MethodCall call,
+        ) async {
+          calls.add(call);
+          if (call.method == 'canPinShortcut') return true;
+          if (call.method == 'pinShortcut') return true;
+          return null;
+        });
     addTearDown(() {
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .setMockMethodCallHandler(ExternalOpen.channel, null);
@@ -254,8 +263,9 @@ void main() {
     await _longPressTile(tester, 'a.png');
     await _act(tester, () => tester.tap(find.byTooltip('홈 화면에 바로가기')));
 
-    final MethodCall pin =
-        calls.firstWhere((MethodCall c) => c.method == 'pinShortcut');
+    final MethodCall pin = calls.firstWhere(
+      (MethodCall c) => c.method == 'pinShortcut',
+    );
     final Map<Object?, Object?> args = pin.arguments as Map<Object?, Object?>;
     expect(args['filePath'], '${root.path}${_sep}a.png');
     expect(args['target'], 'laf');
@@ -283,7 +293,9 @@ void main() {
     await _act(tester, () => tester.tap(find.byTooltip('삭제')));
     // 확인 대화상자에서 삭제를 누른다.
     await _act(
-        tester, () => tester.tap(find.widgetWithText(FilledButton, '삭제')));
+      tester,
+      () => tester.tap(find.widgetWithText(FilledButton, '삭제')),
+    );
 
     expect(target.existsSync(), isFalse);
     expect(find.text('blob.bin'), findsNothing);
@@ -304,12 +316,14 @@ void main() {
     expect(find.text('sub'), findsNothing);
   });
 
-  testWidgets('1.7초 넘게 누른 채 드래그하면 지나간 항목이 차례로 선택된다',
-      (WidgetTester tester) async {
+  testWidgets('1.7초 넘게 누른 채 드래그하면 지나간 항목이 차례로 선택된다', (
+    WidgetTester tester,
+  ) async {
     await _boot(tester, _screen(startPath: root.path));
 
-    final TestGesture g =
-        await tester.startGesture(tester.getCenter(find.text('a.png')));
+    final TestGesture g = await tester.startGesture(
+      tester.getCenter(find.text('a.png')),
+    );
     // 기본 꾹 누르기(0.5초)만으로 선택모드에 들어간다.
     await tester.pump(const Duration(milliseconds: 600));
     expect(_selectionCount(tester), 1);
@@ -334,10 +348,14 @@ void main() {
 
     // 지나간 타일이 실제로 선택됐는지 즐겨찾기로 확인한다.
     await _act(tester, () => tester.tap(find.byTooltip('즐겨찾기')));
-    expect(FavoritesStore.instance.hasShortcut('${root.path}${_sep}note.txt'),
-        isTrue);
     expect(
-        FavoritesStore.instance.hasShortcut('${root.path}${_sep}sub'), isTrue);
+      FavoritesStore.instance.hasShortcut('${root.path}${_sep}note.txt'),
+      isTrue,
+    );
+    expect(
+      FavoritesStore.instance.hasShortcut('${root.path}${_sep}sub'),
+      isTrue,
+    );
   });
 
   testWidgets('미디어만 보기에서는 사진과 폴더만 남는다', (WidgetTester tester) async {
@@ -355,24 +373,20 @@ void main() {
   testWidgets('highlightPath로 연 항목이 화면에 보인다', (WidgetTester tester) async {
     await _boot(
       tester,
-      _screen(
-        startPath: root.path,
-        highlightPath: '${root.path}${_sep}a.png',
-      ),
+      _screen(startPath: root.path, highlightPath: '${root.path}${_sep}a.png'),
     );
 
     expect(find.text('a.png'), findsOneWidget);
     expect(find.textContaining('개 선택'), findsNothing); // 선택 표시는 없다
   });
 
-  testWidgets('레일 탭은 점프하지 않고 정렬 기준 눈금을 보여준다',
-      (WidgetTester tester) async {
+  testWidgets('레일 탭은 점프하지 않고 정렬 기준 눈금을 보여준다', (WidgetTester tester) async {
     final Directory many = Directory('${root.path}${_sep}many2')..createSync();
     for (int i = 0; i < 60; i++) {
       File('${many.path}${_sep}f${i.toString().padLeft(3, '0')}.png')
           .writeAsBytesSync(_png);
     }
-    SettingsStore.instance.setScrubberHandleSeconds(0);
+    SettingsStore.instance.setScrubberHandleSeconds(2);
     bool opened = false;
     await _boot(
       tester,
@@ -384,16 +398,31 @@ void main() {
       ),
     );
     final ScrollPosition position = tester
-        .state<ScrollableState>(find.descendant(
-          of: find.byType(EntryView),
-          matching: find.byType(Scrollable),
-        ).first)
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(EntryView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
         .position;
     expect(position.maxScrollExtent, greaterThan(0));
-    final GalleryScrubber scrubber =
-        tester.widget<GalleryScrubber>(find.byType(GalleryScrubber));
-    expect(scrubber.minSpan,
-        closeTo(position.viewportDimension / (position.viewportDimension + position.maxScrollExtent), 0.000001));
+    expect(find.byKey(const Key('gallery_scrubber_track')), findsNothing);
+    await tester.drag(find.byType(EntryView), const Offset(0, -60));
+    await tester.pump();
+    expect(find.byKey(const Key('gallery_scrubber_track')), findsOneWidget);
+    final GalleryScrubber scrubber = tester.widget<GalleryScrubber>(
+      find.byType(GalleryScrubber),
+    );
+    expect(
+      scrubber.minSpan,
+      closeTo(
+        position.viewportDimension /
+            (position.viewportDimension + position.maxScrollExtent),
+        0.000001,
+      ),
+    );
 
     final double before = position.pixels;
     await tester.tap(find.byKey(const Key('gallery_scrubber_track')));
@@ -413,22 +442,46 @@ void main() {
     );
   });
 
-  testWidgets('레일 스와이프는 목록을 스크롤하고 핸들만 빠른 위치 이동한다',
-      (WidgetTester tester) async {
-    final Directory many = Directory('${root.path}${_sep}many3')..createSync();
+  testWidgets('표시 시간 0초면 스크롤 중 보이고 멈춘 뒤 숨는다', (WidgetTester tester) async {
+    final Directory many = Directory('${root.path}${_sep}many_idle')
+      ..createSync();
     for (int i = 0; i < 60; i++) {
       File('${many.path}${_sep}f${i.toString().padLeft(3, '0')}.png')
           .writeAsBytesSync(_png);
     }
     SettingsStore.instance.setScrubberHandleSeconds(0);
     await _boot(tester, _screen(startPath: many.path));
+    expect(find.byKey(const Key('gallery_scrubber_track')), findsNothing);
+    await tester.drag(find.byType(EntryView), const Offset(0, -80));
+    await tester.pump();
+    expect(find.byKey(const Key('gallery_scrubber_track')), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 250));
+    expect(find.byKey(const Key('gallery_scrubber_track')), findsNothing);
+    expect(find.byKey(const Key('gallery_scrubber_handle')), findsNothing);
+  });
+
+  testWidgets('레일 스와이프는 목록을 스크롤하고 핸들만 빠른 위치 이동한다', (WidgetTester tester) async {
+    final Directory many = Directory('${root.path}${_sep}many3')..createSync();
+    for (int i = 0; i < 60; i++) {
+      File('${many.path}${_sep}f${i.toString().padLeft(3, '0')}.png')
+          .writeAsBytesSync(_png);
+    }
+    SettingsStore.instance.setScrubberHandleSeconds(2);
+    await _boot(tester, _screen(startPath: many.path));
     final ScrollPosition position = tester
-        .state<ScrollableState>(find.descendant(
-          of: find.byType(EntryView),
-          matching: find.byType(Scrollable),
-        ).first)
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(EntryView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
         .position;
     expect(position.maxScrollExtent, greaterThan(0));
+    await tester.drag(find.byType(EntryView), const Offset(0, -60));
+    await tester.pump();
+    expect(find.byKey(const Key('gallery_scrubber_track')), findsOneWidget);
 
     await tester.drag(
       find.byKey(const Key('gallery_scrubber_track')),
@@ -461,11 +514,17 @@ void main() {
     }
     await _boot(tester, _screen(startPath: many.path));
     final ScrollPosition position = tester
-        .state<ScrollableState>(find.descendant(
-          of: find.byType(EntryView),
-          matching: find.byType(Scrollable),
-        ).first)
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(EntryView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
         .position;
+    await tester.drag(find.byType(EntryView), const Offset(0, -60));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('gallery_scrubber_track')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('scrubber_step_forward')));
@@ -473,8 +532,7 @@ void main() {
     expect(position.pixels, greaterThan(0));
   });
 
-  testWidgets('가로 스크롤에서도 레일은 목록을 스크롤한다',
-      (WidgetTester tester) async {
+  testWidgets('가로 스크롤에서도 레일은 목록을 스크롤한다', (WidgetTester tester) async {
     final Directory many = Directory('${root.path}${_sep}many_horizontal')
       ..createSync();
     for (int i = 0; i < 60; i++) {
@@ -482,15 +540,21 @@ void main() {
           .writeAsBytesSync(_png);
     }
     SettingsStore.instance.setGalleryAxis(GalleryAxis.horizontal);
-    SettingsStore.instance.setScrubberHandleSeconds(0);
+    SettingsStore.instance.setScrubberHandleSeconds(2);
     await _boot(tester, _screen(startPath: many.path));
     final ScrollPosition position = tester
-        .state<ScrollableState>(find.descendant(
-          of: find.byType(EntryView),
-          matching: find.byType(Scrollable),
-        ).first)
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(EntryView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
         .position;
     expect(position.axisDirection, AxisDirection.right);
+    await tester.drag(find.byType(EntryView), const Offset(-60, 0));
+    await tester.pump();
     await tester.drag(
       find.byKey(const Key('gallery_scrubber_track')),
       const Offset(-140, 0),
@@ -499,8 +563,9 @@ void main() {
     expect(position.pixels, greaterThan(0));
   });
 
-  testWidgets('highlightPath가 화면 밖 멀리 있으면 스크롤해 보여준다',
-      (WidgetTester tester) async {
+  testWidgets('highlightPath가 화면 밖 멀리 있으면 스크롤해 보여준다', (
+    WidgetTester tester,
+  ) async {
     // 항목이 많아 지연 생성되는 폴더(맨 위에는 대상이 없다).
     final Directory many = Directory('${root.path}${_sep}many')..createSync();
     for (int i = 0; i < 80; i++) {
@@ -529,7 +594,9 @@ void main() {
     expect(r.bottom, lessThanOrEqualTo(h));
   });
 
-  testWidgets('onOpenItem receives scope and index', (WidgetTester tester) async {
+  testWidgets('onOpenItem receives scope and index', (
+    WidgetTester tester,
+  ) async {
     List<GalleryEntry>? scope;
     int? index;
     await _boot(
@@ -552,8 +619,9 @@ void main() {
     expect(scope!.length, 5); // sub, a.png, book.zip, note.txt, blob.bin
   });
 
-  testWidgets('folder/file split toggle shows and hides group headers',
-      (WidgetTester tester) async {
+  testWidgets('folder/file split toggle shows and hides group headers', (
+    WidgetTester tester,
+  ) async {
     await _boot(tester, _screen(startPath: root.path));
 
     expect(find.text('폴더'), findsOneWidget);
@@ -570,16 +638,16 @@ void main() {
 
     await _act(tester, () => tester.tap(find.byTooltip('검색')));
 
-    await _act(
-        tester, () => tester.enterText(find.byType(TextField), 'note'));
+    await _act(tester, () => tester.enterText(find.byType(TextField), 'note'));
 
     expect(find.text('note.txt'), findsOneWidget);
     expect(find.text('a.png'), findsNothing);
     expect(find.text('blob.bin'), findsNothing);
   });
 
-  testWidgets('shows connection setup when no source is configured',
-      (WidgetTester tester) async {
+  testWidgets('shows connection setup when no source is configured', (
+    WidgetTester tester,
+  ) async {
     SettingsStore.instance.setFsSource('');
     await _boot(tester, _screen(startPath: root.path));
 
@@ -587,8 +655,7 @@ void main() {
     expect(find.text('폴더 선택'), findsOneWidget);
   });
 
-  testWidgets('하단바 라벨 토글이 사진 라벨을 껐다 켠다',
-      (WidgetTester tester) async {
+  testWidgets('하단바 라벨 토글이 사진 라벨을 껐다 켠다', (WidgetTester tester) async {
     await _boot(tester, _screen(startPath: root.path));
     // 처음에는 사진 타일 이름이 보인다.
     expect(find.text('a.png'), findsOneWidget);
@@ -602,8 +669,7 @@ void main() {
     expect(find.text('a.png'), findsOneWidget);
   });
 
-  testWidgets('스크롤로 상단 바가 숨으면 경로(브레드크럼)도 함께 사라진다',
-      (WidgetTester tester) async {
+  testWidgets('스크롤로 상단 바가 숨으면 경로(브레드크럼)도 함께 사라진다', (WidgetTester tester) async {
     final ScrollChromeController chrome = ScrollChromeController();
     await _boot(
       tester,
@@ -650,16 +716,20 @@ void main() {
     expect(find.byIcon(Icons.view_quilt), findsOneWidget);
 
     // 설정(메뉴에서 고른 것과 같은 경로)이 바뀌면 버튼 아이콘도 즉시 따라간다.
-    SettingsStore.instance
-        .setTileView(staggered: true, kind: StaggerKind.vertical);
+    SettingsStore.instance.setTileView(
+      staggered: true,
+      kind: StaggerKind.vertical,
+    );
     await tester.pumpAndSettle();
     expect(
       find.descendant(of: button, matching: find.byIcon(Icons.view_week)),
       findsOneWidget,
     );
 
-    SettingsStore.instance
-        .setTileView(staggered: true, kind: StaggerKind.horizontal);
+    SettingsStore.instance.setTileView(
+      staggered: true,
+      kind: StaggerKind.horizontal,
+    );
     await tester.pumpAndSettle();
     expect(
       find.descendant(of: button, matching: find.byIcon(Icons.view_day)),

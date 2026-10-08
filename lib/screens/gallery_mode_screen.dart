@@ -46,12 +46,19 @@ class GalleryEntry {
   FileKind get kind => fileKindOf(name, isDir: isDir);
 
   static GalleryEntry fromLocal(LocalEntry e) => GalleryEntry(
-        name: e.name,
-        path: e.id,
-        isDir: e.isDir,
-        size: e.size,
-        mtimeMs: e.mtimeMs ?? 0,
-      );
+    name: e.name,
+    path: e.id,
+    isDir: e.isDir,
+    size: e.size,
+    mtimeMs: e.mtimeMs ?? 0,
+  );
+}
+
+class _ScrubberEntry {
+  final GalleryEntry entry;
+  final double offset;
+
+  const _ScrubberEntry(this.entry, this.offset);
 }
 
 /// 탐색기 탭의 기본 화면. 로컬 저장소를 그리드로 보여주고 폴더를 타고 들어간다.
@@ -79,11 +86,15 @@ class GalleryModeScreen extends StatefulWidget {
   final String? highlightPath;
 
   /// 테스트/외부 연결용 오버라이드(기본 구현을 대체).
-  final void Function(BuildContext context, List<GalleryEntry> scope, int index)?
-      onOpenItem;
+  final void Function(
+    BuildContext context,
+    List<GalleryEntry> scope,
+    int index,
+  )?
+  onOpenItem;
 
   final Future<void> Function(BuildContext context, GalleryEntry entry)?
-      onOpenOther;
+  onOpenOther;
 
   const GalleryModeScreen({
     super.key,
@@ -166,92 +177,186 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     if (max <= 0) return 0;
     return (_scroll.offset / max).clamp(0.0, 1.0);
   }
+
   double get _scrollViewSpan {
     if (!_scroll.hasClients) return 1;
     final ScrollPosition p = _scroll.position;
-    if (!p.hasContentDimensions || p.maxScrollExtent <= 0) return 1;
+    if (!p.hasViewportDimension ||
+        !p.hasContentDimensions ||
+        p.maxScrollExtent <= 0) {
+      return 1;
+    }
     return (p.viewportDimension / (p.viewportDimension + p.maxScrollExtent))
         .clamp(0.000001, 1.0);
   }
 
-  void _scrollByRailDelta(double delta) {
-    if (!_scroll.hasClients) return;
-    final ScrollPosition p = _scroll.position;
-    if (!p.hasContentDimensions) return;
-    _scroll.jumpTo((p.pixels + delta).clamp(0.0, p.maxScrollExtent));
-  }
-
   /// 스크러버 단위(현재 정렬 기준에 맞춘다).
   List<String> get _scrubUnits => switch (_sortBy) {
-        LocalSortBy.date => const <String>['연', '월', '일'],
-        LocalSortBy.size => const <String>['크기'],
-        LocalSortBy.type => const <String>['형식'],
-        LocalSortBy.name => const <String>['이름'],
-      };
+    LocalSortBy.date => const <String>['연', '월', '일'],
+    LocalSortBy.size => const <String>['크기'],
+    LocalSortBy.type => const <String>['형식'],
+    LocalSortBy.name => const <String>['이름'],
+  };
 
   int _unitForSpan(double span, double center) {
-    final int last = _scrubUnits.length - 1;
-    if (last <= 0) return 0;
-    return (span * (last + 1) * 0.9).floor().clamp(0, last);
+    if (_sortBy != LocalSortBy.date) return 0;
+    final double half = span / 2;
+    final GalleryEntry? first = _entryAtFraction(
+      (center - half).clamp(0.0, 1.0),
+    );
+    final GalleryEntry? last = _entryAtFraction(
+      (center + half).clamp(0.0, 1.0),
+    );
+    if (first == null || last == null) return 0;
+    final DateTime a = DateTime.fromMillisecondsSinceEpoch(first.mtimeMs);
+    final DateTime b = DateTime.fromMillisecondsSinceEpoch(last.mtimeMs);
+    final int days = a.difference(b).inDays.abs();
+    return days >= 365 ? 0 : (days >= 60 ? 1 : 2);
   }
 
-  double _spanForUnit(int unit, double center) =>
-      _scrubUnits.length <= 1 ? 1 : 1 / (unit + 1.6);
-
-  GalleryEntry? _entryAtFraction(double f) {
-    final List<GalleryEntry> list = _visibleEntries;
-    if (list.isEmpty) return null;
-    final int i = (f * (list.length - 1)).round().clamp(0, list.length - 1);
-    return list[i];
+  GalleryEntry? _entryAtFraction(double fraction) {
+    final EntryViewScrollMetrics? index = _entryScrollMetrics;
+    final List<_ScrubberEntry> ordered = _scrubberEntries;
+    if (index == null || index.contentExtent <= 0 || ordered.isEmpty) {
+      return null;
+    }
+    final double value = fraction.isFinite ? fraction.clamp(0.0, 1.0) : 0.0;
+    final double target = value * index.contentExtent;
+    int low = 0;
+    int high = ordered.length;
+    while (low < high) {
+      final int mid = (low + high) >> 1;
+      if (ordered[mid].offset < target) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    if (low == 0) return ordered.first.entry;
+    if (low == ordered.length) return ordered.last.entry;
+    final _ScrubberEntry before = ordered[low - 1];
+    final _ScrubberEntry after = ordered[low];
+    return target - before.offset <= after.offset - target
+        ? before.entry
+        : after.entry;
   }
 
-  String _scrubLabel(double fraction, int unit) {
-    final GalleryEntry? e = _entryAtFraction(fraction);
-    if (e == null) return '';
-    final DateTime d = DateTime.fromMillisecondsSinceEpoch(e.mtimeMs);
-    final IndexUnit u =
+  String _tickKey(GalleryEntry entry, int unit) {
+    final DateTime date = DateTime.fromMillisecondsSinceEpoch(entry.mtimeMs);
+    final IndexUnit dateUnit =
         IndexUnit.values[unit.clamp(0, IndexUnit.values.length - 1)];
     return switch (_sortBy) {
-      LocalSortBy.date => switch (u) {
-          IndexUnit.year => '${d.year}년',
-          IndexUnit.month => '${d.year}.${d.month}',
-          IndexUnit.day => '${d.month}/${d.day} · ${e.name}',
-        },
-      LocalSortBy.size => _fmtSize(e.size),
-      LocalSortBy.type => '${fileExtLabel(e.name)} · ${e.name}',
-      LocalSortBy.name => e.name,
+      LocalSortBy.date => switch (dateUnit) {
+        IndexUnit.year => '${date.year}',
+        IndexUnit.month => '${date.year}.${date.month}',
+        IndexUnit.day => '${date.month}/${date.day}',
+      },
+      LocalSortBy.size => _fmtSize(entry.size),
+      LocalSortBy.type => fileExtLabel(entry.name),
+      LocalSortBy.name =>
+        entry.name.isEmpty ? '' : entry.name.substring(0, 1).toUpperCase(),
     };
   }
 
-  /// 이름 첫 글자/날짜 등이 바뀌는 자리에 눈금을 찍는다.
+  String _scrubLabel(double contentFraction, int unit) {
+    final GalleryEntry? entry = _entryAtFraction(contentFraction);
+    if (entry == null) return '';
+    final DateTime date = DateTime.fromMillisecondsSinceEpoch(entry.mtimeMs);
+    final IndexUnit dateUnit =
+        IndexUnit.values[unit.clamp(0, IndexUnit.values.length - 1)];
+    return switch (_sortBy) {
+      LocalSortBy.date => switch (dateUnit) {
+        IndexUnit.year => '${date.year}년',
+        IndexUnit.month => '${date.year}.${date.month}',
+        IndexUnit.day => '${date.month}/${date.day} · ${entry.name}',
+      },
+      LocalSortBy.size => '${_fmtSize(entry.size)} · ${entry.name}',
+      LocalSortBy.type => '${fileExtLabel(entry.name)} · ${entry.name}',
+      LocalSortBy.name => entry.name,
+    };
+  }
+
+  /// 실제 화면 배치 오프셋을 사용해 보이는 범위의 눈금만 만든다.
   List<ScrubberMark> _scrubTicks(int unit, double from, double to) {
-    final List<GalleryEntry> list = _visibleEntries;
-    if (list.length < 2) return const <ScrubberMark>[];
-    final List<ScrubberMark> out = <ScrubberMark>[];
-    String last = '';
-    for (int i = 0; i < list.length; i++) {
-      final GalleryEntry e = list[i];
-      final DateTime d = DateTime.fromMillisecondsSinceEpoch(e.mtimeMs);
-      final IndexUnit u =
-          IndexUnit.values[unit.clamp(0, IndexUnit.values.length - 1)];
-      final String key = switch (_sortBy) {
-        LocalSortBy.date => switch (u) {
-            IndexUnit.year => '${d.year}',
-            IndexUnit.month => '${d.year}.${d.month}',
-            IndexUnit.day => '${d.month}/${d.day}',
-          },
-        LocalSortBy.size => _fmtSize(e.size),
-        LocalSortBy.type => fileExtLabel(e.name),
-        LocalSortBy.name => e.name.isEmpty
-            ? ''
-            : e.name.substring(0, 1).toUpperCase(),
-      };
-      if (key != last) {
-        last = key;
-        out.add(ScrubberMark(i / (list.length - 1), key));
+    final EntryViewScrollMetrics? index = _entryScrollMetrics;
+    final List<_ScrubberEntry> ordered = _scrubberEntries;
+    if (index == null || index.contentExtent <= 0 || ordered.length < 2) {
+      return const <ScrubberMark>[];
+    }
+    final double start = from.clamp(0.0, 1.0) * index.contentExtent;
+    final double end = to.clamp(0.0, 1.0) * index.contentExtent;
+    int low = 0;
+    int high = ordered.length;
+    while (low < high) {
+      final int mid = (low + high) >> 1;
+      if (ordered[mid].offset < start) {
+        low = mid + 1;
+      } else {
+        high = mid;
       }
     }
-    return out;
+    final int first = low;
+    high = ordered.length;
+    while (low < high) {
+      final int mid = (low + high) >> 1;
+      if (ordered[mid].offset <= end) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    final int afterLast = low;
+    if (first >= afterLast) return const <ScrubberMark>[];
+
+    final int stride = ((afterLast - first) / 72).ceil().clamp(1, 1 << 30);
+    String previous = first > 0 ? _tickKey(ordered[first - 1].entry, unit) : '';
+    final List<ScrubberMark> marks = <ScrubberMark>[];
+    for (int i = first; i < afterLast; i += stride) {
+      final _ScrubberEntry value = ordered[i];
+      final String key = _tickKey(value.entry, unit);
+      if (key == previous) continue;
+      previous = key;
+      marks.add(
+        ScrubberMark((value.offset / index.contentExtent).clamp(0.0, 1.0), key),
+      );
+    }
+    return marks;
+  }
+
+  void _captureScrubberIndex({
+    required List<GalleryEntry> entries,
+    required List<EntryItem> items,
+    required EntryViewMode mode,
+    required int columns,
+    required StaggerKind staggerKind,
+    required Axis axis,
+    required Size viewportSize,
+    required EdgeInsets scrollPadding,
+  }) {
+    final EntryViewScrollMetrics metrics = measureEntryViewScroll(
+      items: items,
+      mode: mode,
+      columns: columns,
+      staggerKind: staggerKind,
+      axis: axis,
+      viewportSize: viewportSize,
+      scrollPadding: scrollPadding,
+    );
+    final Map<String, GalleryEntry> byId = <String, GalleryEntry>{
+      for (final GalleryEntry entry in entries) entry.path: entry,
+    };
+    _entryScrollMetrics = metrics;
+    _scrubberEntries =
+        <_ScrubberEntry>[
+          for (final EntryViewScrollPosition position in metrics.items)
+            if (byId[position.id] != null)
+              _ScrubberEntry(byId[position.id]!, position.offset),
+        ]..sort((_ScrubberEntry a, _ScrubberEntry b) {
+          final int offsetOrder = a.offset.compareTo(b.offset);
+          return offsetOrder != 0
+              ? offsetOrder
+              : a.entry.name.compareTo(b.entry.name);
+        });
   }
 
   void _jumpToFraction(double f) {
@@ -261,7 +366,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   }
 
   void _stepScreen(int direction) {
-    if (!_scroll.hasClients || !_scroll.position.hasContentDimensions) return;
+    if (!_scroll.hasClients ||
+        !_scroll.position.hasViewportDimension ||
+        !_scroll.position.hasContentDimensions) {
+      return;
+    }
     final double max = _scrollMax;
     if (max <= 0) return;
     final double step = _scroll.position.viewportDimension * 0.9;
@@ -277,6 +386,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   /// 스크롤할 내용이 있는가(스크러버 표시 여부).
   bool _canScrub = false;
+  EntryViewScrollMetrics? _entryScrollMetrics;
+  List<_ScrubberEntry> _scrubberEntries = <_ScrubberEntry>[];
   bool _scrubberSyncQueued = false;
 
   void _queueScrubberSync() {
@@ -285,7 +396,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     WidgetsBinding.instance.addPostFrameCallback((Duration _) {
       _scrubberSyncQueued = false;
       if (!mounted) return;
-      final bool can = _scroll.hasClients &&
+      final bool can =
+          _scroll.hasClients &&
           _scroll.position.hasContentDimensions &&
           _scroll.position.maxScrollExtent > 1;
       if (can != _canScrub) setState(() => _canScrub = can);
@@ -296,7 +408,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   final Map<String, Future<String?>> _covers = <String, Future<String?>>{};
   final Map<String, Future<TextPreviewData?>> _texts =
       <String, Future<TextPreviewData?>>{};
-  final Map<String, Future<String?>> _folderCovers = <String, Future<String?>>{};
+  final Map<String, Future<String?>> _folderCovers =
+      <String, Future<String?>>{};
 
   TabStack? _tabStack;
 
@@ -515,8 +628,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     try {
       final LocalEntry? result = await SafFsSource.open();
       if (result == null) return;
-      SettingsStore.instance
-          .setFsSource('saf', uri: result.id, name: result.name);
+      SettingsStore.instance.setFsSource(
+        'saf',
+        uri: result.id,
+        name: result.name,
+      );
       if (!mounted) return;
       setState(_restoreSource);
     } finally {
@@ -560,8 +676,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final List<GalleryEntry> filtered = q.isEmpty
         ? <GalleryEntry>[...base]
         : base
-            .where((GalleryEntry e) => e.name.toLowerCase().contains(q))
-            .toList();
+              .where((GalleryEntry e) => e.name.toLowerCase().contains(q))
+              .toList();
     final List<LocalEntry> sorted = sortEntries(
       <LocalEntry>[
         for (final GalleryEntry e in filtered)
@@ -648,9 +764,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       stack.push(screen);
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (BuildContext _) => screen),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (BuildContext _) => screen));
   }
 
   Future<String?> _localPathOf(String path, String name) {
@@ -682,27 +797,35 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       // 항목이 빠져도 누른 항목의 위치가 어긋나지 않게 여기서 센다.
       if (identical(e, tapped) || e.path == tapped.path) start = items.length;
       if (direct) {
-        items.add(e.kind == FileKind.video
-            ? ReadingItem.video(e.name, e.path, id: e.path)
-            : ReadingItem.image(e.name, e.path, id: e.path));
+        items.add(
+          e.kind == FileKind.video
+              ? ReadingItem.video(e.name, e.path, id: e.path)
+              : ReadingItem.image(e.name, e.path, id: e.path),
+        );
         continue;
       }
       final String name = e.name;
       final String path = e.path;
-      items.add(ReadingItem.lazy(
-        name,
-        e.kind == FileKind.video ? ReadingItemKind.video : ReadingItemKind.image,
-        () => _localPathOf(path, name),
-        id: path,
-      ));
+      items.add(
+        ReadingItem.lazy(
+          name,
+          e.kind == FileKind.video
+              ? ReadingItemKind.video
+              : ReadingItemKind.image,
+          () => _localPathOf(path, name),
+          id: path,
+        ),
+      );
     }
     if (items.isEmpty || !mounted) return;
-    _push(ReadingModeScreen(
-      items: items,
-      start: start.clamp(0, items.length - 1),
-      startId: tapped.path,
-      title: _current.name,
-    ));
+    _push(
+      ReadingModeScreen(
+        items: items,
+        start: start.clamp(0, items.length - 1),
+        startId: tapped.path,
+        title: _current.name,
+      ),
+    );
   }
 
   /// 책 파일은 미리보기 화면으로 연다(거기서 리딩/갤러리모드로 이어진다).
@@ -724,11 +847,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       return;
     }
     if (!mounted) return;
-    _push(ReadingModeScreen(
-      items: <ReadingItem>[ReadingItem.text(entry.name, local)],
-      start: 0,
-      title: entry.name,
-    ));
+    _push(
+      ReadingModeScreen(
+        items: <ReadingItem>[ReadingItem.text(entry.name, local)],
+        start: 0,
+        title: entry.name,
+      ),
+    );
   }
 
   Future<void> _openOther(GalleryEntry entry) async {
@@ -752,15 +877,16 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   // --- 썸네일 -------------------------------------------------------------
 
-  Future<String?> _coverOf(GalleryEntry entry) => _covers.putIfAbsent(
-        entry.path,
-        () async {
-          final String? local = await _localPathOf(entry.path, entry.name);
-          if (local == null) return null;
-          return CoverCache.instance
-              .coverFor(local, mtimeMs: entry.mtimeMs, sizeBytes: entry.size);
-        },
-      );
+  Future<String?> _coverOf(GalleryEntry entry) =>
+      _covers.putIfAbsent(entry.path, () async {
+        final String? local = await _localPathOf(entry.path, entry.name);
+        if (local == null) return null;
+        return CoverCache.instance.coverFor(
+          local,
+          mtimeMs: entry.mtimeMs,
+          sizeBytes: entry.size,
+        );
+      });
 
   Future<TextPreviewData?> _textOf(GalleryEntry entry) =>
       _texts.putIfAbsent(entry.path, () async {
@@ -786,8 +912,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
             if (k == FileKind.book) {
               final String? local = await _localPathOf(f.id, f.name);
               if (local == null) return null;
-              final String? cover = await CoverCache.instance
-                  .coverFor(local, mtimeMs: 0, sizeBytes: f.size);
+              final String? cover = await CoverCache.instance.coverFor(
+                local,
+                mtimeMs: 0,
+                sizeBytes: f.size,
+              );
               if (cover != null) return cover;
             }
           }
@@ -810,8 +939,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         return _ImageThumb(
           path: _localPathOf(e.path, e.name),
           isVideo: !e.isDir && isVideoName(e.name),
-          // 사진/동영상은 모서리를 깎지 않고 잘리지 않게 담는다.
-          radius: 0,
+          // 사진/동영상은 원본을 담고 작은 라운딩만 적용한다.
+          radius: 4,
           extent: extent,
           icon: e.kind == FileKind.video
               ? Icons.play_circle_outline
@@ -866,16 +995,17 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   /// 지금 폴더에서 고른 항목들(즐겨찾기·이름변경·삭제 대상).
   List<GalleryEntry> _selectedEntries() => <GalleryEntry>[
-        for (final GalleryEntry e in _visibleEntries)
-          if (_selected.contains(e.path)) e,
-      ];
+    for (final GalleryEntry e in _visibleEntries)
+      if (_selected.contains(e.path)) e,
+  ];
 
   /// 이름 변경·삭제가 되는 소스인지(네트워크 저장공간은 지원하지 않는다).
   bool get _canMutate => _source != null && _source!.kind != 'net';
 
   void _toggleSelectAll() {
     final List<GalleryEntry> visible = _visibleEntries;
-    final bool all = visible.isNotEmpty &&
+    final bool all =
+        visible.isNotEmpty &&
         visible.every((GalleryEntry e) => _selected.contains(e.path));
     setState(() {
       if (all) {
@@ -895,7 +1025,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final List<GalleryEntry> list = _selectedEntries();
     if (list.isEmpty) return;
     final bool add = !list.every(
-        (GalleryEntry e) => FavoritesStore.instance.hasShortcut(e.path));
+      (GalleryEntry e) => FavoritesStore.instance.hasShortcut(e.path),
+    );
     for (final GalleryEntry e in list) {
       if (FavoritesStore.instance.hasShortcut(e.path) == add) continue;
       FavoritesStore.instance.toggleShortcut(
@@ -942,9 +1073,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       if (pinned) ok++;
     }
     if (!mounted) return;
-    _toast(ok > 0
-        ? '홈 화면에 바로가기 $ok개를 추가했습니다'
-        : '바로가기를 추가하지 못했습니다');
+    _toast(ok > 0 ? '홈 화면에 바로가기 $ok개를 추가했습니다' : '바로가기를 추가하지 못했습니다');
     _exitSelect();
   }
 
@@ -977,11 +1106,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         content: Text('선택한 ${list.length}개 항목을 삭제할까요?'),
         actions: <Widget>[
           TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('취소')),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('취소'),
+          ),
           FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: const Text('삭제')),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('삭제'),
+          ),
         ],
       ),
     );
@@ -1157,8 +1288,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     // 위/아래 바에 가리지 않도록 그만큼 내려 잡는다(맨 윗줄이면 안 움직인다).
     final double inset = _barInsets(context).top;
     final double height = MediaQuery.sizeOf(context).height;
-    final double alignment =
-        height > 0 ? (inset / height).clamp(0.0, 0.4) : 0.2;
+    final double alignment = height > 0
+        ? (inset / height).clamp(0.0, 0.4)
+        : 0.2;
     Scrollable.ensureVisible(ctx, alignment: alignment);
   }
 
@@ -1168,8 +1300,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 어림한다. 몇 줄 안쪽으로만 들어가면 다음 단계(ensureVisible)가 정확히 맞춘다.
   /// 실제로 이동했으면 true(아직 목록이 비었으면 false).
   bool _jumpNearHighlight(String target) {
-    final int index =
-        _visibleEntries.indexWhere((GalleryEntry e) => e.path == target);
+    final int index = _visibleEntries.indexWhere(
+      (GalleryEntry e) => e.path == target,
+    );
     if (index < 0) return false;
     final ScrollController c = _scroll;
     if (!c.hasClients) return false;
@@ -1238,114 +1371,160 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                 }
                 return false;
               },
-            child: !hasSource
-                ? _Setup(
-                    busy: _setupBusy,
-                    onDirect: _enableDirect,
-                    onSaf: _pickSafFolder,
-                  )
-                : Column(
-                    children: <Widget>[
-                      if (_loading) const LinearProgressIndicator(minHeight: 2),
-                      if (_error != null)
-                        Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: Text(
-                            _error!,
-                            style: TextStyle(
-                                color: Theme.of(context).colorScheme.error),
-                          ),
-                        ),
-                      Expanded(
-                        // 빈 곳 탭으로 선택모드를 끝내는 일은 [Listener]가 직접
-                        // 판정한다(겉도는 TapGestureRecognizer는 핀치 인식기에
-                        // 아레나를 뺏겨 아예 불리지 않는다).
-                        child: Stack(
-                          children: <Widget>[
-                            Positioned.fill(
-                              child: RawGestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          gestures: _holdGestures(),
-                          child: Listener(
-                            behavior: HitTestBehavior.translucent,
-                            onPointerDown: _onPointerDown,
-                            onPointerMove: _onPointerMove,
-                            onPointerUp: _onPointerUp,
-                            onPointerCancel: _onPointerUp,
-                            child: EntryView(
-                              controller: _scroll,
-                              // 바가 덮는 만큼 스크롤 내용에 여백을 준다(스크롤과 함께 사라짐).
-                              scrollPadding: _barInsets(context),
-                              mode: SettingsStore.instance.entryViewMode,
-                              columns: SettingsStore.instance.entryColumns,
-                              // 스크롤 방향과 엇갈림 방식은 각각 따로 고른다.
-                              axis: SettingsStore.instance.galleryAxis ==
-                                      GalleryAxis.horizontal
-                                  ? Axis.horizontal
-                                  : Axis.vertical,
-                              staggerKind:
-                                  SettingsStore.instance.entryStaggerKind,
-                              onZoomIn: SettingsStore.instance.zoomInEntries,
-                              onZoomOut: SettingsStore.instance.zoomOutEntries,
-                              empty: Center(
-                                child: Text(widget.mediaOnly
-                                    ? '미디어가 없습니다'
-                                    : '항목이 없습니다'),
+              child: !hasSource
+                  ? _Setup(
+                      busy: _setupBusy,
+                      onDirect: _enableDirect,
+                      onSaf: _pickSafFolder,
+                    )
+                  : Column(
+                      children: <Widget>[
+                        if (_loading)
+                          const LinearProgressIndicator(minHeight: 2),
+                        if (_error != null)
+                          Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Text(
+                              _error!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
                               ),
-                              // 사진은 잘리지 않게, 모서리 라운딩 없이 보여준다.
-                              tileRadius: 0,
-                              // 드래그 연속선택의 히트테스트·특정 항목 스크롤용 키.
-                              tileKey: _tileKeyOf,
-                              // 배경이 밝으면 라벨 글자색을 뒤집는다(옵션).
-                              invertLabelOnBright:
-                                  SettingsStore.instance.invertLabelOnBright,
-                              thumbBuilder: (EntryItem item, double extent) {
-                                final GalleryEntry e = byId[item.id] ??
-                                    GalleryEntry(
-                                      name: item.title,
-                                      path: item.id,
-                                      isDir: false,
-                                    );
-                                return _thumb(context, e, extent);
-                              },
-                              items: _entryItems(visible),
                             ),
                           ),
-                        ),
-                              ),
-                            // 빠른 이동용 스크러버(스크롤할 것이 있을 때만).
-                            if (_canScrub && !_selecting)
-                              Builder(builder: (BuildContext context) {
-                                final bool horizontal =
-                                    SettingsStore.instance.galleryAxis ==
-                                        GalleryAxis.horizontal;
-                                return scrubberHost(
-                                  axis: horizontal ? Axis.horizontal : Axis.vertical,
-                                  context: context,
-                                  child: AnimatedBuilder(
-                                    animation: _scroll,
-                                    builder: (BuildContext context, Widget? _) =>
-                                        GalleryScrubber(
-                                      axis: horizontal ? Axis.horizontal : Axis.vertical,
-                                      position: _scrollFraction,
-                                      minSpan: _scrollViewSpan,
-                                      unitLabels: _scrubUnits,
-                                      unitForSpan: _unitForSpan,
-                                      spanForUnit: _spanForUnit,
-                                      labelFor: _scrubLabel,
-                                      ticksFor: _scrubTicks,
-                                      onJump: _jumpToFraction,
-                                      onStep: _stepScreen,
-                                      onRailScrollDelta: _scrollByRailDelta,
+                        Expanded(
+                          // 빈 곳 탭으로 선택모드를 끝내는 일은 [Listener]가 직접
+                          // 판정한다(겉도는 TapGestureRecognizer는 핀치 인식기에
+                          // 아레나를 뺏겨 아예 불리지 않는다).
+                          child: Stack(
+                            children: <Widget>[
+                              Positioned.fill(
+                                child: RawGestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  gestures: _holdGestures(),
+                                  child: Listener(
+                                    behavior: HitTestBehavior.translucent,
+                                    onPointerDown: _onPointerDown,
+                                    onPointerMove: _onPointerMove,
+                                    onPointerUp: _onPointerUp,
+                                    onPointerCancel: _onPointerUp,
+                                    child: LayoutBuilder(
+                                      builder:
+                                          (
+                                            BuildContext viewContext,
+                                            BoxConstraints constraints,
+                                          ) {
+                                            final SettingsStore settings =
+                                                SettingsStore.instance;
+                                            final EntryViewMode mode =
+                                                settings.entryViewMode;
+                                            final int columns =
+                                                settings.entryColumns;
+                                            final Axis axis =
+                                                settings.galleryAxis ==
+                                                    GalleryAxis.horizontal
+                                                ? Axis.horizontal
+                                                : Axis.vertical;
+                                            final StaggerKind kind =
+                                                settings.entryStaggerKind;
+                                            final EdgeInsets padding =
+                                                _barInsets(viewContext);
+                                            final List<EntryItem> items =
+                                                _entryItems(visible);
+                                            _captureScrubberIndex(
+                                              entries: visible,
+                                              items: items,
+                                              mode: mode,
+                                              columns: columns,
+                                              staggerKind: kind,
+                                              axis: axis,
+                                              viewportSize: constraints.biggest,
+                                              scrollPadding: padding,
+                                            );
+                                            return EntryView(
+                                              controller: _scroll,
+                                              scrollPadding: padding,
+                                              mode: mode,
+                                              columns: columns,
+                                              axis: axis,
+                                              staggerKind: kind,
+                                              onZoomIn: settings.zoomInEntries,
+                                              onZoomOut:
+                                                  settings.zoomOutEntries,
+                                              empty: Center(
+                                                child: Text(
+                                                  widget.mediaOnly
+                                                      ? '미디어가 없습니다'
+                                                      : '항목이 없습니다',
+                                                ),
+                                              ),
+                                              tileRadius: 0,
+                                              tileKey: _tileKeyOf,
+                                              invertLabelOnBright:
+                                                  settings.invertLabelOnBright,
+                                              thumbBuilder:
+                                                  (
+                                                    EntryItem item,
+                                                    double extent,
+                                                  ) {
+                                                    final GalleryEntry e =
+                                                        byId[item.id] ??
+                                                        GalleryEntry(
+                                                          name: item.title,
+                                                          path: item.id,
+                                                          isDir: false,
+                                                        );
+                                                    return _thumb(
+                                                      viewContext,
+                                                      e,
+                                                      extent,
+                                                    );
+                                                  },
+                                              items: items,
+                                            );
+                                          },
                                     ),
                                   ),
-                                );
-                              }),
-                          ],
+                                ),
+                              ),
+                              // 빠른 이동용 스크러버(스크롤할 것이 있을 때만).
+                              if (_canScrub && !_selecting)
+                                Builder(
+                                  builder: (BuildContext context) {
+                                    final bool horizontal =
+                                        SettingsStore.instance.galleryAxis ==
+                                        GalleryAxis.horizontal;
+                                    return scrubberHost(
+                                      axis: horizontal
+                                          ? Axis.horizontal
+                                          : Axis.vertical,
+                                      context: context,
+                                      child: AnimatedBuilder(
+                                        animation: _scroll,
+                                        builder:
+                                            (BuildContext context, Widget? _) =>
+                                                GalleryScrubber(
+                                                  axis: horizontal
+                                                      ? Axis.horizontal
+                                                      : Axis.vertical,
+                                                  position: _scrollFraction,
+                                                  minSpan: _scrollViewSpan,
+                                                  unitLabels: _scrubUnits,
+                                                  unitForSpan: _unitForSpan,
+                                                  labelFor: _scrubLabel,
+                                                  ticksFor: _scrubTicks,
+                                                  onJump: _jumpToFraction,
+                                                  onStep: _stepScreen,
+                                                  railScrollController: _scroll,
+                                                ),
+                                      ),
+                                    );
+                                  },
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
             ),
           ),
           bottomNavigationBar: hasSource && !_selecting
@@ -1366,15 +1545,15 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       <Type, GestureRecognizerFactory>{
         _SelectHoldRecognizer:
             GestureRecognizerFactoryWithHandlers<_SelectHoldRecognizer>(
-          () => _SelectHoldRecognizer(
-            duration: _holdDelay,
-            canStart: () => _selecting,
-          ),
-          (_SelectHoldRecognizer r) {
-            r.onLongPressStart =
-                (LongPressStartDetails _) => _activateDragSelect();
-          },
-        ),
+              () => _SelectHoldRecognizer(
+                duration: _holdDelay,
+                canStart: () => _selecting,
+              ),
+              (_SelectHoldRecognizer r) {
+                r.onLongPressStart = (LongPressStartDetails _) =>
+                    _activateDragSelect();
+              },
+            ),
       };
 
   List<EntryItem> _entryItems(List<GalleryEntry> visible) {
@@ -1405,11 +1584,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   /// 위/아래 바가 덮는 만큼의 스크롤 여백(바가 숨겨도 값은 그대로).
   EdgeInsets _barInsets(BuildContext context) {
-    final double top = ShellInsets.stripOf(context) +
-        MediaQuery.paddingOf(context).top +
+    final EdgeInsets viewPadding = MediaQuery.viewPaddingOf(context);
+    final double top =
+        ShellInsets.stripOf(context) +
+        viewPadding.top +
         kToolbarHeight +
         (_navStack.isNotEmpty ? 36 : 0);
-    final double bottom = MediaQuery.paddingOf(context).bottom + 48;
+    final double bottom = viewPadding.bottom + 48;
     return EdgeInsets.only(top: top, bottom: bottom);
   }
 
@@ -1421,9 +1602,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final List<GalleryEntry> list = _selectedEntries();
     final bool touchable = _canMutate;
     // 하나라도 빠져 있으면 채워진 별, 전부 들어 있으면 빈 별(누르면 해제).
-    final bool allFavorite = list.isNotEmpty &&
-        list.every((GalleryEntry e) => FavoritesStore.instance.hasShortcut(e.path));
-    final bool allSelected = visible.isNotEmpty &&
+    final bool allFavorite =
+        list.isNotEmpty &&
+        list.every(
+          (GalleryEntry e) => FavoritesStore.instance.hasShortcut(e.path),
+        );
+    final bool allSelected =
+        visible.isNotEmpty &&
         visible.every((GalleryEntry e) => _selected.contains(e.path));
     return AppBar(
       leading: IconButton(
@@ -1546,6 +1731,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       ),
     );
   }
+
   ///
   /// 종류별로 설정값이 다르다(설정 > 탐색기 정보 라벨).
   int _labelLimitOf(FileKind kind) {
@@ -1613,9 +1799,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   /// 자세히 목록에 붙는 수정/생성 시각 줄.
   String _detailLine(GalleryEntry e) => formatTimesLine(
-        modifiedMs: e.mtimeMs > 0 ? e.mtimeMs : null,
-        createdMs: _createdMs[e.path],
-      );
+    modifiedMs: e.mtimeMs > 0 ? e.mtimeMs : null,
+    createdMs: _createdMs[e.path],
+  );
 
   /// 스크롤로 숨겨질 때 아래로 내려가는 하단 툴바(레이아웃은 그대로).
   Widget _chromeToolbar(BuildContext context, int count) {
@@ -1637,7 +1823,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     // 설정(보기 방식/스크롤 방향/정렬)이 바뀌면 아이콘도 바로 따라 바뀌어야 한다.
     return ListenableBuilder(
       listenable: SettingsStore.instance,
-      builder: (BuildContext context, Widget? _) => _toolbarContent(context, count),
+      builder: (BuildContext context, Widget? _) =>
+          _toolbarContent(context, count),
     );
   }
 
@@ -1691,101 +1878,109 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                               });
                             },
                           ),
-                  tileViewButton(s),
-                  IconButton(
-                    icon: Icon(s.galleryAxis == GalleryAxis.vertical
-                        ? Icons.swap_vert
-                        : Icons.swap_horiz),
-                    tooltip: s.galleryAxis == GalleryAxis.vertical
-                        ? '스크롤 방향: 세로 (누르면 가로)'
-                        : '스크롤 방향: 가로 (누르면 세로)',
-                    onPressed: () => s.setGalleryAxis(
-                      s.galleryAxis == GalleryAxis.vertical
-                          ? GalleryAxis.horizontal
-                          : GalleryAxis.vertical,
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.sort),
-                    tooltip: '정렬',
-                    onSelected: (String v) {
-                      setState(() {
-                        if (v == 'asc' || v == 'desc') {
-                          _sortAsc = v == 'asc';
-                        } else if (v == 'name') {
-                          _sortBy = LocalSortBy.name;
-                        } else if (v == 'size') {
-                          _sortBy = LocalSortBy.size;
-                        } else if (v == 'type') {
-                          _sortBy = LocalSortBy.type;
-                        } else if (v == 'date') {
-                          _sortBy = LocalSortBy.date;
-                        }
-                      });
-                    },
-                    itemBuilder: (BuildContext context) =>
-                        <PopupMenuEntry<String>>[
-                      CheckedPopupMenuItem<String>(
-                        value: 'name',
-                        checked: _sortBy == LocalSortBy.name,
-                        child: const Text('이름'),
-                      ),
-                      CheckedPopupMenuItem<String>(
-                        value: 'size',
-                        checked: _sortBy == LocalSortBy.size,
-                        child: const Text('크기'),
-                      ),
-                      CheckedPopupMenuItem<String>(
-                        value: 'type',
-                        checked: _sortBy == LocalSortBy.type,
-                        child: const Text('종류'),
-                      ),
-                      CheckedPopupMenuItem<String>(
-                        value: 'date',
-                        checked: _sortBy == LocalSortBy.date,
-                        child: const Text('날짜'),
-                      ),
-                      const PopupMenuDivider(),
-                      CheckedPopupMenuItem<String>(
-                        value: 'asc',
-                        checked: _sortAsc,
-                        child: const Text('오름차순'),
-                      ),
-                      CheckedPopupMenuItem<String>(
-                        value: 'desc',
-                        checked: !_sortAsc,
-                        child: const Text('내림차순'),
-                      ),
-                    ],
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.zoom_out),
-                    tooltip: '줌 아웃',
-                    onPressed: s.zoomOutEntries,
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.zoom_in),
-                    tooltip: '줌 인',
-                    onPressed: s.zoomInEntries,
-                  ),
-                  IconButton(
-                    icon: Icon(s.galleryContentLabels
-                        ? Icons.label
-                        : Icons.label_off_outlined),
-                    tooltip: s.galleryContentLabels
-                        ? '사진·동영상 라벨 끄기'
-                        : '사진·동영상 라벨 켜기',
-                    onPressed: () =>
-                        s.setGalleryContentLabels(!s.galleryContentLabels),
-                  ),
-                  IconButton(
-                    icon: Icon(s.gallerySplitFolders
-                        ? Icons.folder_copy
-                        : Icons.folder_copy_outlined),
-                    tooltip: '폴더/파일 분리',
-                    onPressed: () =>
-                        s.setGallerySplitFolders(!s.gallerySplitFolders),
-                  ),
+                          tileViewButton(s),
+                          IconButton(
+                            icon: Icon(
+                              s.galleryAxis == GalleryAxis.vertical
+                                  ? Icons.swap_vert
+                                  : Icons.swap_horiz,
+                            ),
+                            tooltip: s.galleryAxis == GalleryAxis.vertical
+                                ? '스크롤 방향: 세로 (누르면 가로)'
+                                : '스크롤 방향: 가로 (누르면 세로)',
+                            onPressed: () => s.setGalleryAxis(
+                              s.galleryAxis == GalleryAxis.vertical
+                                  ? GalleryAxis.horizontal
+                                  : GalleryAxis.vertical,
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            icon: const Icon(Icons.sort),
+                            tooltip: '정렬',
+                            onSelected: (String v) {
+                              setState(() {
+                                if (v == 'asc' || v == 'desc') {
+                                  _sortAsc = v == 'asc';
+                                } else if (v == 'name') {
+                                  _sortBy = LocalSortBy.name;
+                                } else if (v == 'size') {
+                                  _sortBy = LocalSortBy.size;
+                                } else if (v == 'type') {
+                                  _sortBy = LocalSortBy.type;
+                                } else if (v == 'date') {
+                                  _sortBy = LocalSortBy.date;
+                                }
+                              });
+                            },
+                            itemBuilder: (BuildContext context) =>
+                                <PopupMenuEntry<String>>[
+                                  CheckedPopupMenuItem<String>(
+                                    value: 'name',
+                                    checked: _sortBy == LocalSortBy.name,
+                                    child: const Text('이름'),
+                                  ),
+                                  CheckedPopupMenuItem<String>(
+                                    value: 'size',
+                                    checked: _sortBy == LocalSortBy.size,
+                                    child: const Text('크기'),
+                                  ),
+                                  CheckedPopupMenuItem<String>(
+                                    value: 'type',
+                                    checked: _sortBy == LocalSortBy.type,
+                                    child: const Text('종류'),
+                                  ),
+                                  CheckedPopupMenuItem<String>(
+                                    value: 'date',
+                                    checked: _sortBy == LocalSortBy.date,
+                                    child: const Text('날짜'),
+                                  ),
+                                  const PopupMenuDivider(),
+                                  CheckedPopupMenuItem<String>(
+                                    value: 'asc',
+                                    checked: _sortAsc,
+                                    child: const Text('오름차순'),
+                                  ),
+                                  CheckedPopupMenuItem<String>(
+                                    value: 'desc',
+                                    checked: !_sortAsc,
+                                    child: const Text('내림차순'),
+                                  ),
+                                ],
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.zoom_out),
+                            tooltip: '줌 아웃',
+                            onPressed: s.zoomOutEntries,
+                          ),
+                          IconButton(
+                            icon: const Icon(Icons.zoom_in),
+                            tooltip: '줌 인',
+                            onPressed: s.zoomInEntries,
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              s.galleryContentLabels
+                                  ? Icons.label
+                                  : Icons.label_off_outlined,
+                            ),
+                            tooltip: s.galleryContentLabels
+                                ? '사진·동영상 라벨 끄기'
+                                : '사진·동영상 라벨 켜기',
+                            onPressed: () => s.setGalleryContentLabels(
+                              !s.galleryContentLabels,
+                            ),
+                          ),
+                          IconButton(
+                            icon: Icon(
+                              s.gallerySplitFolders
+                                  ? Icons.folder_copy
+                                  : Icons.folder_copy_outlined,
+                            ),
+                            tooltip: '폴더/파일 분리',
+                            onPressed: () => s.setGallerySplitFolders(
+                              !s.gallerySplitFolders,
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -1828,10 +2023,7 @@ class _TileRect {
 /// 이 인식기가 아레나를 가져가면 그 포인터로는 스크롤(드래그)이 밀려
 /// 끌리지 않는다. 선택모드가 아니면 아예 참가하지 않는다.
 class _SelectHoldRecognizer extends LongPressGestureRecognizer {
-  _SelectHoldRecognizer({
-    required this.canStart,
-    super.duration,
-  });
+  _SelectHoldRecognizer({required this.canStart, super.duration});
 
   /// 지금 아레나에 참가해도 되는지(선택모드인지).
   final bool Function() canStart;
@@ -1850,7 +2042,9 @@ String _fmtSize(int bytes) {
     v /= 1024;
     i++;
   }
-  final String num = v >= 100 || i == 0 ? v.round().toString() : v.toStringAsFixed(1);
+  final String num = v >= 100 || i == 0
+      ? v.round().toString()
+      : v.toStringAsFixed(1);
   return '$num ${units[i]}';
 }
 
@@ -1897,8 +2091,9 @@ class _Setup extends StatelessWidget {
           onPressed: busy ? null : onSaf,
           icon: const Icon(Icons.folder_open),
           label: const Text('폴더 선택'),
-          style:
-              OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size.fromHeight(48),
+          ),
         ),
         if (busy)
           const Padding(
@@ -1930,31 +2125,37 @@ class _Breadcrumb extends StatelessWidget {
     final List<Widget> children = <Widget>[];
     for (int i = 0; i < stack.length; i++) {
       if (i > 0) {
-        children.add(Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          child: Text('▸',
-              style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
-        ));
+        children.add(
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Text(
+              '▸',
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ),
+        );
       }
       final bool current = i == index;
       final ValueChanged<int>? goTo = onGoTo;
-      children.add(InkWell(
-        borderRadius: BorderRadius.circular(6),
-        onTap: goTo == null ? null : () => goTo(i),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-          child: Text(
-            stack[i].name,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: current ? FontWeight.w700 : FontWeight.w400,
-              color: current
-                  ? theme.colorScheme.primary
-                  : theme.colorScheme.onSurfaceVariant,
+      children.add(
+        InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: goTo == null ? null : () => goTo(i),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            child: Text(
+              stack[i].name,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: current ? FontWeight.w700 : FontWeight.w400,
+                color: current
+                    ? theme.colorScheme.primary
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
         ),
-      ));
+      );
     }
     return Align(
       alignment: Alignment.centerLeft,
@@ -1994,7 +2195,11 @@ class _FolderThumb extends StatelessWidget {
             return Container(
               color: scheme.surfaceContainerHighest,
               alignment: Alignment.center,
-              child: const Icon(Icons.folder, size: 44, color: Color(0xFFFFB300)),
+              child: const Icon(
+                Icons.folder,
+                size: 44,
+                color: Color(0xFFFFB300),
+              ),
             );
           }
           return Stack(
@@ -2007,8 +2212,11 @@ class _FolderThumb extends StatelessWidget {
                 fallback: Container(
                   color: scheme.surfaceContainerHighest,
                   alignment: Alignment.center,
-                  child: const Icon(Icons.folder,
-                      size: 44, color: Color(0xFFFFB300)),
+                  child: const Icon(
+                    Icons.folder,
+                    size: 44,
+                    color: Color(0xFFFFB300),
+                  ),
                 ),
               ),
               const Positioned(
@@ -2045,36 +2253,42 @@ class _ImageThumb extends StatelessWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: FutureBuilder<String?>(
-        future: path,
-        builder: (BuildContext context, AsyncSnapshot<String?> snap) {
-          final String? p = snap.data;
-          if (p == null) return _placeholder(scheme);
-          // 일반 사진은 [FileThumb]가 버킷 크기로 디코드하고,
-          // GIF/WebP는 [FileThumb]가 AnimatedThumb에 위임해 재생 정책을 그대로 쓴다.
-          return FileThumb(
-            path: p,
-            extent: extent,
-            // 잘림 없이 원본 전체가 보이게.
-            fit: BoxFit.contain,
-            fallback: _placeholder(scheme),
-            overlay: isVideo
-                ? const Center(
-                    child: Icon(Icons.play_circle_outline,
-                        size: 40, color: Colors.white),
-                  )
-                : null,
-          );
-        },
+      child: ColoredBox(
+        color: scheme.surfaceContainerHighest,
+        child: FutureBuilder<String?>(
+          future: path,
+          builder: (BuildContext context, AsyncSnapshot<String?> snap) {
+            final String? p = snap.data;
+            if (p == null) return _placeholder(scheme);
+            // 일반 사진은 [FileThumb]가 버킷 크기로 디코드하고,
+            // GIF/WebP는 [FileThumb]가 AnimatedThumb에 위임해 재생 정책을 그대로 쓴다.
+            return FileThumb(
+              path: p,
+              extent: extent,
+              // 잘림 없이 원본 전체가 보이게.
+              fit: BoxFit.contain,
+              fallback: _placeholder(scheme),
+              overlay: isVideo
+                  ? const Center(
+                      child: Icon(
+                        Icons.play_circle_outline,
+                        size: 40,
+                        color: Colors.white,
+                      ),
+                    )
+                  : null,
+            );
+          },
+        ),
       ),
     );
   }
 
   Widget _placeholder(ColorScheme scheme) => Container(
-        color: scheme.surfaceContainerHighest,
-        alignment: Alignment.center,
-        child: Icon(icon, size: 32, color: scheme.onSurfaceVariant),
-      );
+    color: scheme.surfaceContainerHighest,
+    alignment: Alignment.center,
+    child: Icon(icon, size: 32, color: scheme.onSurfaceVariant),
+  );
 }
 
 /// 책파일 타일: 첫장 표지 + 우하단 형식 라벨.
@@ -2125,11 +2339,7 @@ class _CoverThumb extends StatelessWidget {
             },
           ),
           if (label.isNotEmpty)
-            Positioned(
-              right: 4,
-              bottom: 24,
-              child: _LabelChip(text: label),
-            ),
+            Positioned(right: 4, bottom: 24, child: _LabelChip(text: label)),
         ],
       ),
     );
@@ -2163,36 +2373,39 @@ class _TextThumb extends StatelessWidget {
               child: FutureBuilder<TextPreviewData?>(
                 future: text,
                 builder:
-                    (BuildContext context, AsyncSnapshot<TextPreviewData?> snap) {
-                  final String body = snap.data?.text ?? '';
-                  if (body.trim().isEmpty) {
-                    return Align(
-                      alignment: Alignment.topLeft,
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color: scheme.onSurfaceVariant,
+                    (
+                      BuildContext context,
+                      AsyncSnapshot<TextPreviewData?> snap,
+                    ) {
+                      final String body = snap.data?.text ?? '';
+                      if (body.trim().isEmpty) {
+                        return Align(
+                          alignment: Alignment.topLeft,
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        );
+                      }
+                      return Align(
+                        alignment: Alignment.topLeft,
+                        child: Text(
+                          body,
+                          maxLines: 12,
+                          overflow: TextOverflow.clip,
+                          style: TextStyle(
+                            fontSize: 8,
+                            height: 1.2,
+                            fontFamily: 'monospace',
+                            color: scheme.onSurfaceVariant,
+                          ),
                         ),
-                      ),
-                    );
-                  }
-                  return Align(
-                    alignment: Alignment.topLeft,
-                    child: Text(
-                      body,
-                      maxLines: 12,
-                      overflow: TextOverflow.clip,
-                      style: TextStyle(
-                        fontSize: 8,
-                        height: 1.2,
-                        fontFamily: 'monospace',
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  );
-                },
+                      );
+                    },
               ),
             ),
             if (label.isNotEmpty)

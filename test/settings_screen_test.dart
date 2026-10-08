@@ -7,9 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// 섹션 헤더(_SectionHeader)만 골라낸다. 굵은 글씨(w700)가 헤더 표식이다.
 Finder _header(String label) => find.byWidgetPredicate(
-      (Widget w) =>
-          w is Text && w.data == label && w.style?.fontWeight == FontWeight.w700,
-    );
+  (Widget w) =>
+      w is Text && w.data == label && w.style?.fontWeight == FontWeight.w700,
+);
 
 /// 설정 화면은 세로로 길어 기본 800x600 창에는 다 그려지지 않는다.
 Future<void> _pump(WidgetTester tester) async {
@@ -51,8 +51,11 @@ void main() {
       for (final String label in order) tester.getTopLeft(_header(label)).dy,
     ];
     for (int i = 1; i < ys.length; i++) {
-      expect(ys[i], greaterThan(ys[i - 1]),
-          reason: '${order[i - 1]} 다음에 ${order[i]}가 와야 한다');
+      expect(
+        ys[i],
+        greaterThan(ys[i - 1]),
+        reason: '${order[i - 1]} 다음에 ${order[i]}가 와야 한다',
+      );
     }
   });
 
@@ -97,9 +100,10 @@ void main() {
     expect(find.text('지원되지 않는 파일 라벨 숨김 열'), findsOneWidget);
     expect(find.text('사진 라벨'), findsOneWidget);
     expect(find.text('라벨 사라짐 시간'), findsOneWidget);
-    expect(find.text('사진 갤러리 라벨 숨김 열'), findsOneWidget);
-    expect(find.text('스크러버 핸들 표시'), findsOneWidget);
-    expect(find.text('스크러버 최소 감도'), findsOneWidget);
+    expect(find.text('사진 갤러리 라벨 표시 시작 열'), findsOneWidget);
+    expect(find.text('스크러버 표시 시간'), findsOneWidget);
+    expect(find.text('가장자리 감도 구간'), findsOneWidget);
+    expect(find.text('최저 감도'), findsOneWidget);
 
     // 리딩(리더) / 미리보기.
     expect(find.text('기본 2페이지 보기'), findsOneWidget);
@@ -115,12 +119,10 @@ void main() {
   testWidgets('항목 개수와 갤러리모드 묶음이 유지된다', (WidgetTester tester) async {
     await _pump(tester);
 
-    // 슬라이더 조정바 10개(목록 열 개수 + 라벨 5 + 라벨 사라짐 + 스크러버 2 + 미리보기 장수).
-    expect(find.byType(Slider), findsNWidgets(10));
-
+    // 슬라이더: 갤러리 보기/열 수, 라벨 옵션, 스크러버 3종, 미리보기 장수.
+    expect(find.byType(Slider), findsNWidgets(11));
     // 스위치 항목 6개(밝은 배경 반전·폴더/파일 구분·2페이지·여백 자르기·기록·마지막 탭).
-    expect(find.byType(SwitchListTile, skipOffstage: false),
-        findsNWidgets(6));
+    expect(find.byType(SwitchListTile, skipOffstage: false), findsNWidgets(6));
 
     // 갤러리모드에 관한 항목은 한 섹션 안에 모여 있다:
     // '탐색기(갤러리모드)' 헤더 아래에 목록 보기·라벨·스크러버가 모두 온다.
@@ -130,8 +132,10 @@ void main() {
       '목록 보기',
       '사진 정렬',
       '사진 라벨',
-      '스크러버 핸들 표시',
+      '스크러버 표시 시간',
+      '가장자리 감도 구간',
       '폴더·파일 영역 구분',
+      '최저 감도',
     ]) {
       final double y = tester.getTopLeft(find.text(item)).dy;
       expect(y, greaterThan(galleryTop), reason: '$item 위치');

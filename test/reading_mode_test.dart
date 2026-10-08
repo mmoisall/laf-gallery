@@ -436,16 +436,21 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const Key('rd_scrub_preview')), findsOneWidget);
-    expect(find.textContaining('· b'), findsOneWidget);
+    // 가운데 이름(반투명 배경) + 각 장 아래 페이지 번호.
+    expect(find.text('a'), findsWidgets);
+    expect(find.text('1'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
 
-    // 썸네일은 2배 크기(144x192)로, 미리보기 카드는 화면 가운데에 뜬다.
+    // 가운데 썸네일은 현재 크기(144x192)로, 미리보기 카드는 화면 가운데에 뜬다.
     final Finder box = find.descendant(
       of: find.byKey(const Key('rd_scrub_preview')),
       matching: find.byWidgetPredicate(
-        (Widget w) => w is SizedBox && w.width == 144 && w.height == 192,
+        (Widget w) =>
+            (w is SizedBox && w.width == 144 && w.height == 192) ||
+            (w is Image && w.width == 144 && w.height == 192),
       ),
     );
-    expect(box, findsOneWidget);
+    expect(box, findsWidgets);
     final Size screen = tester.view.physicalSize / tester.view.devicePixelRatio;
     final Offset card = tester.getCenter(
       find.byKey(const Key('rd_scrub_preview')),

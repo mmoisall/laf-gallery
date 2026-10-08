@@ -64,7 +64,17 @@ class SettingsStore extends ChangeNotifier {
   SettingsStore._();
 
   /// 갤러리에서 선택할 수 있는 열 개수 후보.
-  static const List<int> galleryColumnOptions = <int>[1, 2, 3, 4, 5, 6, 7, 12, 24];
+  static const List<int> galleryColumnOptions = <int>[
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    12,
+    24,
+  ];
 
   static SettingsStore? _instance;
 
@@ -96,9 +106,11 @@ class SettingsStore extends ChangeNotifier {
   PhotoLabel _photoLabel = PhotoLabel.time;
   PhotoLabel _photoLabelLast = PhotoLabel.time;
   int _photoLabelSeconds = 2;
-  int _photoLabelMinColumns = 0; // 0 = 제한 없음, N = N열 이상이면 라벨 숨김
+  int _photoLabelMinColumns =
+      0; // 0 = every density, N = show at N columns and above
   int _scrubberHandleSeconds = 2;
-  int _scrubberMinSensitivity = 8;
+  int _scrubberEdgeZonePercent = 15;
+  double _scrubberMinSensitivityPercent = 0.01;
   DenseTapAction _denseTapAction = DenseTapAction.zoomIn;
   EntryViewMode _entryViewMode = EntryViewMode.grid;
   int _entryColumns = 4;
@@ -161,9 +173,12 @@ class SettingsStore extends ChangeNotifier {
 
   PhotoLabel get photoLabel => _photoLabel;
   int get photoLabelSeconds => _photoLabelSeconds;
+
+  /// Minimum gallery columns at which photo labels appear. 0 shows them at all densities.
   int get photoLabelMinColumns => _photoLabelMinColumns;
   int get scrubberHandleSeconds => _scrubberHandleSeconds;
-  int get scrubberMinSensitivity => _scrubberMinSensitivity;
+  int get scrubberEdgeZonePercent => _scrubberEdgeZonePercent;
+  double get scrubberMinSensitivityPercent => _scrubberMinSensitivityPercent;
   DenseTapAction get denseTapAction => _denseTapAction;
   EntryViewMode get entryViewMode => _entryViewMode;
   int get entryColumns => _entryColumns;
@@ -238,39 +253,73 @@ class SettingsStore extends ChangeNotifier {
   static Future<void> init() async {
     final SharedPreferences p = await SharedPreferences.getInstance();
     final SettingsStore s = SettingsStore._();
-    s._themeMode =
-        ThemeMode.values[(p.getInt('themeMode') ?? 0).clamp(0, 2)];
+    s._themeMode = ThemeMode.values[(p.getInt('themeMode') ?? 0).clamp(0, 2)];
     s._galleryColumns = snapColumns(p.getInt('galleryColumns') ?? 4);
-    s._galleryLayout = GalleryLayout.values[
-        (p.getInt('galleryLayout') ?? 0).clamp(0, GalleryLayout.values.length - 1)];
-    s._galleryAxis = GalleryAxis.values[
-        (p.getInt('galleryAxis') ?? 0).clamp(0, GalleryAxis.values.length - 1)];
+    s._galleryLayout =
+        GalleryLayout.values[(p.getInt('galleryLayout') ?? 0).clamp(
+          0,
+          GalleryLayout.values.length - 1,
+        )];
+    s._galleryAxis =
+        GalleryAxis.values[(p.getInt('galleryAxis') ?? 0).clamp(
+          0,
+          GalleryAxis.values.length - 1,
+        )];
     s._readerTwoPage = p.getBool('readerTwoPage') ?? false;
     s._readerCrop = p.getBool('readerCrop') ?? false;
     s._bookPreviewCount = (p.getInt('bookPreviewCount') ?? 3).clamp(1, 8);
     s._recordOtherFiles = p.getBool('recordOtherFiles') ?? false;
     s._photoSort =
-        PhotoSort.values[(p.getInt('photoSort') ?? 0).clamp(0, PhotoSort.values.length - 1)];
-    s._galleryAlbumIds = (p.getStringList('galleryAlbumIds') ?? const <String>[]).toSet();
+        PhotoSort.values[(p.getInt('photoSort') ?? 0).clamp(
+          0,
+          PhotoSort.values.length - 1,
+        )];
+    s._galleryAlbumIds =
+        (p.getStringList('galleryAlbumIds') ?? const <String>[]).toSet();
     s._fsMode = p.getString('fsMode') ?? '';
     s._safUri = p.getString('safUri') ?? '';
     s._safName = p.getString('safName') ?? '';
-    s._photoLabel = PhotoLabel.values[
-        (p.getInt('photoLabel') ?? 0).clamp(0, PhotoLabel.values.length - 1)];
+    s._photoLabel =
+        PhotoLabel.values[(p.getInt('photoLabel') ?? 0).clamp(
+          0,
+          PhotoLabel.values.length - 1,
+        )];
     s._photoLabelSeconds = (p.getInt('photoLabelSeconds') ?? 2).clamp(0, 10);
-    s._photoLabelMinColumns = (p.getInt('photoLabelMinColumns') ?? 0).clamp(0, 24);
-    s._scrubberHandleSeconds = (p.getInt('scrubberHandleSeconds') ?? 2).clamp(0, 10);
-    s._scrubberMinSensitivity = (p.getInt('scrubberMinSensitivity') ?? 8).clamp(1, 100);
-    s._denseTapAction = DenseTapAction.values[
-        (p.getInt('denseTapAction') ?? 0).clamp(0, DenseTapAction.values.length - 1)];
-    s._entryViewMode = EntryViewMode.values[
-        (p.getInt('entryViewMode') ?? 0).clamp(0, EntryViewMode.values.length - 1)];
+    s._photoLabelMinColumns = (p.getInt('photoLabelMinColumns') ?? 0).clamp(
+      0,
+      24,
+    );
+    s._scrubberHandleSeconds = (p.getInt('scrubberHandleSeconds') ?? 2).clamp(
+      0,
+      10,
+    );
+    s._scrubberEdgeZonePercent = (p.getInt('scrubberEdgeZonePercent') ?? 15)
+        .clamp(0, 45);
+    final Object? storedSensitivity =
+        p.get('scrubberMinSensitivityPercent') ??
+        p.get('scrubberMinSensitivity');
+    s._scrubberMinSensitivityPercent =
+        (storedSensitivity is num ? storedSensitivity.toDouble() : 0.01)
+            .clamp(0.01, 100.0)
+            .toDouble();
+    s._denseTapAction =
+        DenseTapAction.values[(p.getInt('denseTapAction') ?? 0).clamp(
+          0,
+          DenseTapAction.values.length - 1,
+        )];
+    s._entryViewMode =
+        EntryViewMode.values[(p.getInt('entryViewMode') ?? 0).clamp(
+          0,
+          EntryViewMode.values.length - 1,
+        )];
     s._entryColumns = (p.getInt('entryColumns') ?? 4).clamp(2, 8);
-    s._entryStaggerKind = StaggerKind.values[
-        (p.getInt('entryStaggerKind') ?? StaggerKind.vertical.index)
+    s._entryStaggerKind =
+        StaggerKind.values[(p.getInt('entryStaggerKind') ??
+                StaggerKind.vertical.index)
             .clamp(0, StaggerKind.values.length - 1)];
-    final EntryViewMode storedMode = EntryViewMode.values[
-        (p.getInt('lastTileMode') ?? EntryViewMode.grid.index)
+    final EntryViewMode storedMode =
+        EntryViewMode.values[(p.getInt('lastTileMode') ??
+                EntryViewMode.grid.index)
             .clamp(0, EntryViewMode.values.length - 1)];
     s._lastTileMode = (storedMode == EntryViewMode.staggered)
         ? EntryViewMode.staggered
@@ -279,36 +328,42 @@ class SettingsStore extends ChangeNotifier {
         p.getStringList('explorerLastPathIds') ?? const <String>[];
     final List<String> lastNames =
         p.getStringList('explorerLastPathNames') ?? const <String>[];
-    final int lastLen =
-        lastIds.length < lastNames.length ? lastIds.length : lastNames.length;
+    final int lastLen = lastIds.length < lastNames.length
+        ? lastIds.length
+        : lastNames.length;
     s._explorerLastPathIds = lastIds.sublist(0, lastLen);
     s._explorerLastPathNames = lastNames.sublist(0, lastLen);
     s._explorerLastRootId = p.getString('explorerLastRootId') ?? '';
     s._explorerLastScroll = p.getDouble('explorerLastScroll') ?? 0;
-    s._explorerRootMode = ExplorerRootMode.values[
-        (p.getInt('explorerRootMode') ?? ExplorerRootMode.localRoot.index)
+    s._explorerRootMode =
+        ExplorerRootMode.values[(p.getInt('explorerRootMode') ??
+                ExplorerRootMode.localRoot.index)
             .clamp(0, ExplorerRootMode.values.length - 1)];
     s._gallerySplitFolders = p.getBool('gallerySplitFolders') ?? true;
     s._galleryContentLabels = p.getBool('galleryContentLabels') ?? true;
     s._invertLabelOnBright = p.getBool('invertLabelOnBright') ?? false;
-    s._labelMinColumnsFolder =
-        (p.getInt('labelMinColumnsFolder') ?? 0).clamp(0, 24);
-    s._labelMinColumnsBook =
-        (p.getInt('labelMinColumnsBook') ?? 0).clamp(0, 24);
-    s._labelMinColumnsSupported =
-        (p.getInt('labelMinColumnsSupported') ?? 0).clamp(0, 24);
+    s._labelMinColumnsFolder = (p.getInt('labelMinColumnsFolder') ?? 0).clamp(
+      0,
+      24,
+    );
+    s._labelMinColumnsBook = (p.getInt('labelMinColumnsBook') ?? 0).clamp(
+      0,
+      24,
+    );
+    s._labelMinColumnsSupported = (p.getInt('labelMinColumnsSupported') ?? 0)
+        .clamp(0, 24);
     s._labelMinColumnsUnsupported =
         (p.getInt('labelMinColumnsUnsupported') ?? 0).clamp(0, 24);
-    s._photoLabelLast = PhotoLabel.values[
-        (p.getInt('photoLabelLast') ?? PhotoLabel.time.index)
+    s._photoLabelLast =
+        PhotoLabel.values[(p.getInt('photoLabelLast') ?? PhotoLabel.time.index)
             .clamp(0, PhotoLabel.values.length - 1)];
-    final List<String> storedOrder = p.getStringList('tabOrder') ?? const <String>[];
+    final List<String> storedOrder =
+        p.getStringList('tabOrder') ?? const <String>[];
     s._tabOrder = storedOrder.isEmpty
         ? <String>[...AppTab.all]
         : normalizeTabOrder(storedOrder);
-    s._hiddenTabs =
-        (p.getStringList('hiddenTabs') ?? const <String>[]).toSet()
-          ..remove(AppTab.home);
+    s._hiddenTabs = (p.getStringList('hiddenTabs') ?? const <String>[]).toSet()
+      ..remove(AppTab.home);
     final String startId = p.getString('startTabId') ?? AppTab.home;
     s._startTabId = AppTab.all.contains(startId) ? startId : AppTab.home;
     s._startWithLastTab = p.getBool('startWithLastTab') ?? false;
@@ -345,18 +400,26 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setLabelMinColumnsFolder(int v) =>
-      _setLabelMin(v, () => _labelMinColumnsFolder,
-          (int n) => _labelMinColumnsFolder = n);
-  void setLabelMinColumnsBook(int v) =>
-      _setLabelMin(v, () => _labelMinColumnsBook,
-          (int n) => _labelMinColumnsBook = n);
-  void setLabelMinColumnsSupported(int v) =>
-      _setLabelMin(v, () => _labelMinColumnsSupported,
-          (int n) => _labelMinColumnsSupported = n);
-  void setLabelMinColumnsUnsupported(int v) =>
-      _setLabelMin(v, () => _labelMinColumnsUnsupported,
-          (int n) => _labelMinColumnsUnsupported = n);
+  void setLabelMinColumnsFolder(int v) => _setLabelMin(
+    v,
+    () => _labelMinColumnsFolder,
+    (int n) => _labelMinColumnsFolder = n,
+  );
+  void setLabelMinColumnsBook(int v) => _setLabelMin(
+    v,
+    () => _labelMinColumnsBook,
+    (int n) => _labelMinColumnsBook = n,
+  );
+  void setLabelMinColumnsSupported(int v) => _setLabelMin(
+    v,
+    () => _labelMinColumnsSupported,
+    (int n) => _labelMinColumnsSupported = n,
+  );
+  void setLabelMinColumnsUnsupported(int v) => _setLabelMin(
+    v,
+    () => _labelMinColumnsUnsupported,
+    (int n) => _labelMinColumnsUnsupported = n,
+  );
 
   void _setLabelMin(int v, int Function() read, void Function(int) apply) {
     final int next = v.clamp(0, 24);
@@ -479,8 +542,9 @@ class SettingsStore extends ChangeNotifier {
   /// 사용자가 고를 수 있는 보기(그리드/엇갈림 가로·세로·양방)를 한 번에 지정한다.
   void setTileView({required bool staggered, StaggerKind? kind}) {
     if (kind != null) _entryStaggerKind = kind;
-    final EntryViewMode mode =
-        staggered ? EntryViewMode.staggered : EntryViewMode.grid;
+    final EntryViewMode mode = staggered
+        ? EntryViewMode.staggered
+        : EntryViewMode.grid;
     _lastTileMode = mode;
     _entryViewMode = mode;
     _persist();
@@ -573,10 +637,18 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setScrubberMinSensitivity(int v) {
-    final int c = v.clamp(1, 100);
-    if (_scrubberMinSensitivity == c) return;
-    _scrubberMinSensitivity = c;
+  void setScrubberEdgeZonePercent(int v) {
+    final int value = v.clamp(0, 45);
+    if (_scrubberEdgeZonePercent == value) return;
+    _scrubberEdgeZonePercent = value;
+    _persist();
+    notifyListeners();
+  }
+
+  void setScrubberMinSensitivityPercent(double v) {
+    final double value = v.clamp(0.01, 100.0).toDouble();
+    if (_scrubberMinSensitivityPercent == value) return;
+    _scrubberMinSensitivityPercent = value;
     _persist();
     notifyListeners();
   }
@@ -672,7 +744,12 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('photoLabelSeconds', _photoLabelSeconds);
       p.setInt('photoLabelMinColumns', _photoLabelMinColumns);
       p.setInt('scrubberHandleSeconds', _scrubberHandleSeconds);
-      p.setInt('scrubberMinSensitivity', _scrubberMinSensitivity);
+      p.setInt('scrubberEdgeZonePercent', _scrubberEdgeZonePercent);
+      p.setDouble(
+        'scrubberMinSensitivityPercent',
+        _scrubberMinSensitivityPercent,
+      );
+      p.remove('scrubberMinSensitivity');
       p.setInt('denseTapAction', _denseTapAction.index);
       p.setInt('entryViewMode', _entryViewMode.index);
       p.setInt('entryColumns', _entryColumns);
