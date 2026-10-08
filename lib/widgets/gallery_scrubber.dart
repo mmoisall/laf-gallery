@@ -317,7 +317,6 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
     // 탭은 아래(그리드 항목)로 통과시키고, 끌기만 여기서 받는다.
     behavior: HitTestBehavior.translucent,
     key: const Key('gallery_scrubber_track'),
-    onTap: () => _showRailSoon(force: true),
     onVerticalDragStart: widget.axis == Axis.vertical ? _startRailDrag : null,
     onVerticalDragUpdate: widget.axis == Axis.vertical ? _updateRailDrag : null,
     onVerticalDragEnd: widget.axis == Axis.vertical ? _endRailDrag : null,

@@ -538,52 +538,34 @@ void main() {
     ]);
   }
 
-  testWidgets('좌우 스크롤에서는 어느 쪽으로 밀어도 상하단 바가 사라진다',
+  testWidgets('좌우 스크롤에서 바는 화면 탭으로만 여닫힌다',
       (WidgetTester tester) async {
     final ReadingModeScreenState state = await pumpMany(
       tester,
       axis: ReadingAxis.horizontal,
       flow: ReadingFlow.scroll,
     );
+    expect(state.showChrome, isFalse);
     await openToolbar(tester);
     expect(state.showChrome, isTrue);
 
-    // 왼쪽(다음)으로 밀면 사라진다.
-    await tester.drag(
-      find.byKey(const Key('rd_scroller')),
+    // 좌우로 밀거나 되돌려도 바는 그대로 열려 있다.
+    for (final Offset delta in <Offset>[
       const Offset(-300, 0),
-    );
-    await tester.pump();
-    expect(state.showChrome, isFalse);
-
-    // 다시 띄운 뒤 오른쪽(이전)으로 밀어도 사라진다.
-    await openToolbar(tester);
-    expect(state.showChrome, isTrue);
-    await tester.drag(
-      find.byKey(const Key('rd_scroller')),
       const Offset(300, 0),
-    );
-    await tester.pump();
+      const Offset(0, -300),
+      const Offset(0, 300),
+    ]) {
+      await tester.drag(find.byKey(const Key('rd_scroller')), delta);
+      await tester.pump();
+      expect(state.showChrome, isTrue, reason: '스크롤로는 바가 닫히지 않는다');
+    }
+
+    await openToolbar(tester);
     expect(state.showChrome, isFalse);
   });
 
-  testWidgets('좌우 스크롤에서는 세로로 쓸어내리면 바가 나온다',
-      (WidgetTester tester) async {
-    final ReadingModeScreenState state = await pumpMany(
-      tester,
-      axis: ReadingAxis.horizontal,
-      flow: ReadingFlow.scroll,
-    );
-    expect(state.showChrome, isFalse);
-    await tester.drag(
-      find.byKey(const Key('rd_scroller')),
-      const Offset(0, 80),
-    );
-    await tester.pump();
-    expect(state.showChrome, isTrue);
-  });
-
-  testWidgets('좌우 넘김(페이지)에서도 밀면 바가 사라지고, 쓸어내리면 나온다',
+  testWidgets('좌우 넘김(페이지)에서도 바는 화면 탭으로만 여닫힌다',
       (WidgetTester tester) async {
     final ReadingModeScreenState state = await pumpMany(
       tester,
@@ -595,14 +577,17 @@ void main() {
 
     await tester.drag(find.byKey(const Key('rd_pager')), const Offset(-300, 0));
     await tester.pumpAndSettle();
-    expect(state.showChrome, isFalse);
+    expect(state.showChrome, isTrue, reason: '페이지를 넘겨도 바는 그대로');
 
     await tester.drag(find.byKey(const Key('rd_pager')), const Offset(0, 80));
     await tester.pump();
-    expect(state.showChrome, isTrue);
+    expect(state.showChrome, isTrue, reason: '쓸어내려도 바는 그대로');
+
+    await openToolbar(tester);
+    expect(state.showChrome, isFalse);
   });
 
-  testWidgets('상하 스크롤은 내려가면 숨고 되돌리면 나온다',
+  testWidgets('상하 스크롤에서도 바는 화면 탭으로만 여닫힌다',
       (WidgetTester tester) async {
     final ReadingModeScreenState state = await pumpMany(
       tester,
@@ -617,14 +602,17 @@ void main() {
       const Offset(0, -300),
     );
     await tester.pump();
-    expect(state.showChrome, isFalse);
+    expect(state.showChrome, isTrue, reason: '내려가도 바는 그대로');
 
     await tester.drag(
       find.byKey(const Key('rd_scroller')),
       const Offset(0, 300),
     );
     await tester.pump();
-    expect(state.showChrome, isTrue);
+    expect(state.showChrome, isTrue, reason: '되돌려도 바는 그대로');
+
+    await openToolbar(tester);
+    expect(state.showChrome, isFalse);
   });
 
   // -------------------------------------------------------- 히스토리 기록

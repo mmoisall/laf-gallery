@@ -380,7 +380,7 @@ void main() {
     expect(find.textContaining('개 선택'), findsNothing); // 선택 표시는 없다
   });
 
-  testWidgets('레일 탭은 점프하지 않고 정렬 기준 눈금을 보여준다', (WidgetTester tester) async {
+  testWidgets('레일 위 탭은 목록을 움직이지 않고 아래 항목으로 전달된다', (WidgetTester tester) async {
     final Directory many = Directory('${root.path}${_sep}many2')..createSync();
     for (int i = 0; i < 60; i++) {
       File('${many.path}${_sep}f${i.toString().padLeft(3, '0')}.png')
@@ -425,10 +425,11 @@ void main() {
     );
 
     final double before = position.pixels;
+    // 레일 위를 눌러도 목록은 움직이지 않고, 막히지 않고 아래 항목이 열린다.
     await tester.tap(find.byKey(const Key('gallery_scrubber_track')));
     await tester.pump();
     expect(position.pixels, before);
-    expect(opened, isFalse);
+    expect(opened, isTrue);
     expect(find.byKey(const Key('gallery_scrubber_handle')), findsOneWidget);
     expect(find.byKey(const Key('scrubber_step_forward')), findsOneWidget);
 
@@ -490,8 +491,6 @@ void main() {
     await tester.pump();
     expect(position.pixels, greaterThan(0));
 
-    await tester.tap(find.byKey(const Key('gallery_scrubber_track')));
-    await tester.pump();
     final double beforeHandleDrag = position.pixels;
     final TestGesture gesture = await tester.startGesture(
       tester.getCenter(find.byKey(const Key('gallery_scrubber_handle'))),
@@ -524,8 +523,6 @@ void main() {
         )
         .position;
     await tester.drag(find.byType(EntryView), const Offset(0, -60));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('gallery_scrubber_track')));
     await tester.pump();
     await tester.tap(find.byKey(const Key('scrubber_step_forward')));
     await tester.pump();

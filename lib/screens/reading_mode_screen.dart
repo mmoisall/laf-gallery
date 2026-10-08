@@ -1660,11 +1660,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
               onNotification: _onScrollNotify,
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
+                // 바는 화면 탭으로만 여닫는다(스크롤/끌기로는 건드리지 않는다).
                 onTap: _toggleChrome,
-                // 좌우 스크롤에서는 세로 끌기가 비어 있다. 쓸어내리면 바를 보여 준다.
-                onVerticalDragUpdate: _onVerticalPull,
-                onVerticalDragEnd: (DragEndDetails _) => _verticalPull = 0,
-                onVerticalDragCancel: () => _verticalPull = 0,
                 // 화면 전체를 한 번에 확대한다(항목별이 아님). 두 손가락 확대도 된다.
                 child: Listener(
                   onPointerDown: _onZoomPointerDown,
@@ -1963,9 +1960,6 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   /// 다시 그리기 예약(프레임당 한 번만).
   bool _relayoutScheduled = false;
 
-  /// 세로로 쓸어내린 양(바를 보여 줄지 판단).
-  double _verticalPull = 0;
-
   /// 사용자가 직접 스크롤했는지(그 뒤에는 자동 이동을 하지 않는다).
   bool _userScrolled = false;
 
@@ -2187,51 +2181,11 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       if (n.direction != ScrollDirection.idle) _userScrolled = true;
     } else if (n is ScrollStartNotification) {
       if (n.dragDetails != null) _dragging = true;
-    } else if (n is ScrollUpdateNotification) {
-      if (n.dragDetails != null) _onUserDrag(n);
     } else if (n is ScrollEndNotification) {
       _dragging = false;
       _reanchor();
     }
     return false;
-  }
-
-  /// 사용자가 민 방향에 따라 바를 여닫는다.
-  void _onUserDrag(ScrollUpdateNotification n) {
-    final double delta = n.scrollDelta ?? 0;
-    if (delta == 0) return;
-    if (n.metrics.axis == Axis.horizontal) {
-      // 좌우로 넘기거나 스크롤하면(어느 쪽이든) 바를 감춘다.
-      _setChrome(false);
-      return;
-    }
-    if (delta > 0) {
-      // 아래로 내려가면 감춘다(맨 위에서는 감추지 않는다).
-      if (n.metrics.pixels > 0) _setChrome(false);
-    } else {
-      // 위로 되돌리면 보여 준다.
-      _setChrome(true);
-    }
-  }
-
-  /// 세로로 쓸어내리면 바를 보여 준다.
-  ///
-  /// 좌우 스크롤(넘김)에서는 세로 끌기가 놀고 있으므로 여기에 붙인다.
-  /// 상하 스크롤에서는 스크롤이 먼저 가져가므로(되돌리기 = 표시) 겹치지 않는다.
-  void _onVerticalPull(DragUpdateDetails d) {
-    if (d.delta.dy <= 0) {
-      _verticalPull = 0;
-      return;
-    }
-    _verticalPull += d.delta.dy;
-    if (_verticalPull < 24) return;
-    _verticalPull = 0;
-    _setChrome(true);
-  }
-
-  void _setChrome(bool show) {
-    if (_showChrome == show) return;
-    setState(() => _showChrome = show);
   }
 
   /// 앞쪽 항목 크기가 바뀌어도 화면에 보이는 내용이 밀리지 않게 다시 붙인다.
