@@ -387,43 +387,59 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 스크롤할 내용이 있는가(스크러버 표시 여부).
   bool _canScrub = false;
 
-  /// 툴바 버튼 이름(만진 직후 2.6초간 표시).
-  String? _toolName;
-  Timer? _toolNameTimer;
-  final GlobalKey _toolbarKey = GlobalKey();
+  /// 툴바 버튼 이름(만진 직후 2.6초간 아이콘 아래에 표시).
+  bool _toolLabels = false;
+  Timer? _toolLabelTimer;
 
-  void _flashToolNameAt(Offset global) {
-    final String? name = _toolNameAt(global);
-    if (name == null || name.isEmpty) return;
-    _toolNameTimer?.cancel();
-    setState(() => _toolName = name);
-    _toolNameTimer = Timer(const Duration(milliseconds: 2600), () {
-      if (mounted) setState(() => _toolName = null);
+  /// 툴바를 만지면 아이콘 이름을 잠깐 보여준다(리딩모드와 동일).
+  ///
+  /// 누르는 도중에 다시 그리면 그 탭이 취소될 수 있어 다음 프레임으로 미룬다.
+  void _revealToolLabels() {
+    _toolLabelTimer?.cancel();
+    if (!_toolLabels) {
+      WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+        if (mounted && !_toolLabels) setState(() => _toolLabels = true);
+      });
+    }
+    _toolLabelTimer = Timer(const Duration(milliseconds: 2600), () {
+      if (mounted) setState(() => _toolLabels = false);
     });
   }
 
-  /// 그 지점에 있는 툴바 버튼의 툴팁 문구를 찾는다(위젯 트리를 훑는다).
-  String? _toolNameAt(Offset global) {
-    final Element? root = _toolbarKey.currentContext as Element?;
-    if (root == null) return null;
-    String? found;
-    void visit(Element el) {
-      if (found != null) return;
-      final Widget w = el.widget;
-      if (w is Tooltip) {
-        final RenderObject? ro = el.findRenderObject();
-        if (ro is RenderBox && ro.hasSize && ro.attached) {
-          final Rect r = ro.localToGlobal(Offset.zero) & ro.size;
-          if (r.contains(global)) {
-            found = w.message;
-            return;
-          }
-        }
-      }
-      el.visitChildren(visit);
-    }
-    root.visitChildren(visit);
-    return found;
+  /// 아이콘 아래에 작게 이름을 붙이는 툴바 버튼(리딩모드 툴바와 같은 모양).
+  Widget _toolIcon({
+    required String label,
+    required IconData icon,
+    required VoidCallback? onPressed,
+    String? tooltip,
+  }) {
+    return IconButton(
+      tooltip: tooltip ?? label,
+      onPressed: onPressed,
+      icon: _toolLabels
+          ? _toolLabelColumn(Icon(icon), label)
+          : Icon(icon),
+    );
+  }
+
+  /// 아이콘 + (이름이 보이는 동안) 작은 이름.
+  ///
+  /// 툴바 높이(52) 안에 들어가도록 이름이 보일 때는 아이콘을 조금 줄인다.
+  Widget _toolLabelColumn(Widget icon, String label) {
+    final Widget small = icon is Icon ? Icon(icon.icon, size: 20) : icon;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: <Widget>[
+        small,
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 9),
+        ),
+      ],
+    );
   }
   EntryViewScrollMetrics? _entryScrollMetrics;
   List<_ScrubberEntry> _scrubberEntries = <_ScrubberEntry>[];
@@ -500,7 +516,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final LocalFsSource? src = _source;
     if (src is NetFsSource) src.dispose();
     _holdTimer?.cancel();
-    _toolNameTimer?.cancel();
+    _toolLabelTimer?.cancel();
     _searchCtrl.dispose();
     _scroll.dispose();
     super.dispose();
@@ -1895,28 +1911,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                   ),
                 ),
               ),
-            if (_toolName != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 4),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .onSurface
-                        .withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    _toolName!,
-                    style: const TextStyle(
-                        fontSize: 12, fontWeight: FontWeight.w600),
-                  ),
-                ),
-              ),
             SizedBox(
-              height: 48,
+              height: 52,
               child: Row(
                 children: <Widget>[
                   // 버튼이 많아 좁은 화면에서 넘치므로 가로 스크롤로 둔다.
@@ -1924,15 +1920,14 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                     child: SingleChildScrollView(
                       scrollDirection: Axis.horizontal,
                       child: Listener(
-                        // 툴바를 만지면 그 버튼 이름을 잠깐 띄운다(리딩모드와 같은 방식).
-                        onPointerDown: (PointerDownEvent e) =>
-                            _flashToolNameAt(e.position),
+                        // 툴바를 만지면 아이콘 아래 이름이 잠깐 보인다(리딩모드와 동일).
+                        onPointerDown: (PointerDownEvent _) =>
+                            _revealToolLabels(),
                         child: Row(
-                        key: _toolbarKey,
                         children: <Widget>[
-                          IconButton(
-                            icon: Icon(_searching ? Icons.close : Icons.search),
-                            tooltip: '검색',
+                          _toolIcon(
+                            label: '검색',
+                            icon: _searching ? Icons.close : Icons.search,
                             onPressed: () {
                               setState(() {
                                 _searching = !_searching;
@@ -1944,12 +1939,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                             },
                           ),
                           tileViewButton(s),
-                          IconButton(
-                            icon: Icon(
-                              s.galleryAxis == GalleryAxis.vertical
-                                  ? Icons.swap_vert
-                                  : Icons.swap_horiz,
-                            ),
+                          _toolIcon(
+                            label: s.galleryAxis == GalleryAxis.vertical
+                                ? '세로 스크롤'
+                                : '가로 스크롤',
+                            icon: s.galleryAxis == GalleryAxis.vertical
+                                ? Icons.swap_vert
+                                : Icons.swap_horiz,
                             tooltip: s.galleryAxis == GalleryAxis.vertical
                                 ? '스크롤 방향: 세로 (누르면 가로)'
                                 : '스크롤 방향: 가로 (누르면 세로)',
@@ -1960,8 +1956,12 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                             ),
                           ),
                           PopupMenuButton<String>(
-                            icon: const Icon(Icons.sort),
+                            icon: _toolLabels ? null : const Icon(Icons.sort),
                             tooltip: '정렬',
+                            child: _toolLabels
+                                ? _toolLabelColumn(
+                                    const Icon(Icons.sort), '정렬')
+                                : null,
                             onSelected: (String v) {
                               setState(() {
                                 if (v == 'asc' || v == 'desc') {
@@ -2012,22 +2012,21 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                   ),
                                 ],
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.zoom_out),
-                            tooltip: '줌 아웃',
+                          _toolIcon(
+                            label: '줌 아웃',
+                            icon: Icons.zoom_out,
                             onPressed: s.zoomOutEntries,
                           ),
-                          IconButton(
-                            icon: const Icon(Icons.zoom_in),
-                            tooltip: '줌 인',
+                          _toolIcon(
+                            label: '줌 인',
+                            icon: Icons.zoom_in,
                             onPressed: s.zoomInEntries,
                           ),
-                          IconButton(
-                            icon: Icon(
-                              s.galleryContentLabels
-                                  ? Icons.label
-                                  : Icons.label_off_outlined,
-                            ),
+                          _toolIcon(
+                            label: s.galleryContentLabels ? '라벨 끄기' : '라벨 켜기',
+                            icon: s.galleryContentLabels
+                                ? Icons.label
+                                : Icons.label_off_outlined,
                             tooltip: s.galleryContentLabels
                                 ? '사진·동영상 라벨 끄기'
                                 : '사진·동영상 라벨 켜기',
@@ -2035,13 +2034,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                               !s.galleryContentLabels,
                             ),
                           ),
-                          IconButton(
-                            icon: Icon(
-                              s.gallerySplitFolders
-                                  ? Icons.folder_copy
-                                  : Icons.folder_copy_outlined,
-                            ),
-                            tooltip: '폴더/파일 분리',
+                          _toolIcon(
+                            label: '폴더/파일 분리',
+                            icon: s.gallerySplitFolders
+                                ? Icons.folder_copy
+                                : Icons.folder_copy_outlined,
                             onPressed: () => s.setGallerySplitFolders(
                               !s.gallerySplitFolders,
                             ),
