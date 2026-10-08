@@ -109,10 +109,17 @@ void main() {
     await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
     await _settleIO(tester);
 
-    // 페이지 스트립(가운데 = 보던/첫 페이지)이 그려진다.
-    expect(find.byType(PageView), findsOneWidget);
+    // 페이지 겹침 스트립(가운데 = 보던/첫 페이지)이 그려진다.
+    expect(find.byType(PageView), findsNothing);
     expect(find.byType(Image), findsWidgets);
-    expect(find.textContaining('/ 5'), findsOneWidget);
+    final Stack stack = tester.widget<Stack>(
+      find.byKey(const Key('book_preview_stack')),
+    );
+    expect(stack.children.last.key, const ValueKey<String>('book_preview_center'));
+    final List<Positioned> cards = stack.children.cast<Positioned>().toList();
+    final Positioned center = cards.last;
+    // 모든 카드의 기준 상단이 같아 우측 카드가 위로 뜨지 않는다.
+    expect(cards.every((Positioned card) => card.top == center.top), isTrue);
 
     expect(find.text('처음부터'), findsOneWidget);
     expect(find.text('이어보기'), findsNothing);
@@ -123,16 +130,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('미리보기 장수 설정(1~8)을 그대로 따른다', (WidgetTester tester) async {
+  testWidgets('미리보기 장수 설정(1~8)을 책 스트립의 양옆 장수로 쓴다',
+      (WidgetTester tester) async {
     final File book = writeZip('book.cbz', 8);
     SettingsStore.instance.setBookPreviewCount(5);
 
     await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
     await _settleIO(tester);
 
-    // 책은 페이지 수 제한 없이 이어 보이도록 배율이 고정된다(가운데가 크게).
-    final PageView pager = tester.widget<PageView>(find.byType(PageView));
-    expect(pager.controller!.viewportFraction, 0.5);
+    // 가운데 1페이지 + 양옆 5장씩(오른쪽 2~6페이지)이 스택에 생성된다.
+    expect(find.text('6'), findsOneWidget);
+    expect(find.text('7'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

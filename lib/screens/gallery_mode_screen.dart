@@ -584,6 +584,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   Future<void> _load() async {
     _autoShownChrome = false;
+    _canScrub = false;
     final LocalFsSource? src = _source;
     if (src == null) return;
     final int token = ++_loadToken;
@@ -1454,11 +1455,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                                 _barInsets(viewContext);
                                             // 스크롤할 것이 없으면(항목 적은 폴더) 내용 시작점을
                                             // 바 아래로 붙여 경로 줄이 내용을 가리지 않게 한다.
-                                            final bool canScroll = _scroll.hasClients &&
-                                                _scroll.position.maxScrollExtent > 0;
-                                            final EdgeInsets padding = canScroll
-                                                ? bars
-                                                : EdgeInsets.zero;
+                                            final bool canScroll = _canScrub;
+                                            final EdgeInsets padding =
+                                                canScroll ? bars : EdgeInsets.zero;
                                             final List<EntryItem> items =
                                                 _entryItems(visible);
                                             _captureScrubberIndex(

@@ -112,8 +112,16 @@ void main() {
     expect(find.text('처음부터'), findsOneWidget);
     expect(find.text('이어보기'), findsOneWidget);
     expect(find.text('갤러리모드로 열기'), findsOneWidget);
-  });
 
+    final Stack stack = tester.widget<Stack>(
+      find.byKey(const Key('folder_preview_stack')),
+    );
+    expect(stack.children.last.key, const ValueKey<String>('folder_preview_center'));
+    final List<Positioned> cards = stack.children.cast<Positioned>().toList();
+    final Positioned center = cards.last;
+    // 중앙 카드가 맨 위에 그려지고, 모든 카드의 윗선은 맞는다.
+    expect(cards.every((Positioned card) => card.top == center.top), isTrue);
+  });
   testWidgets('이어보기 -> 보던 항목부터 리딩모드가 열린다', (WidgetTester tester) async {
     final String folder = await writeFolder(tester);
     await pump(tester, folder, '$folder${Platform.pathSeparator}p5.png');

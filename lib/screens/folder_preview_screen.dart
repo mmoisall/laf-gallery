@@ -10,7 +10,6 @@ import '../data/external_open.dart';
 import '../data/favorites_store.dart';
 import '../data/file_kinds.dart';
 import '../data/local_fs.dart';
-import '../data/settings_store.dart';
 import '../data/thumb_cache.dart';
 import '../widgets.dart';
 import '../widgets/tab_stack.dart';
@@ -77,10 +76,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
   bool _loading = true;
   List<ReadingItem> _items = <ReadingItem>[];
   int _index = 0;
-  PageController? _controller;
-
-  /// 스트립 한 칸의 화면 대비 폭(겹침 계산에 쓴다).
-  double _fraction = 0.46;
+  double _dragDistance = 0;
 
   /// 지연(SAF/네트워크) 항목의 실제 경로 캐시.
   final Map<String, Future<String?>> _paths = <String, Future<String?>>{};
@@ -93,7 +89,6 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
 
   @override
   void dispose() {
-    _controller?.dispose();
     super.dispose();
   }
 
@@ -111,13 +106,6 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
       _items = items;
       _index = index;
       _loading = false;
-      final int side = SettingsStore.instance.bookPreviewCount.clamp(1, 8);
-      _fraction = (1 / (2 * side + 1) + 0.2).clamp(0.34, 0.6);
-      _controller = PageController(
-        initialPage: index,
-        // 가운데가 크게 보이되, 설정한 장수만큼 양옆이 보이도록 배율을 정한다.
-        viewportFraction: _fraction,
-      );
     });
   }
 
@@ -166,14 +154,15 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
   void _close() => Navigator.of(context).maybePop();
 
   /// 리딩모드로 연다(폴더 세션이라 기록도 그대로 이어진다).
-  void _openReading({required bool fromStart}) {
+  void _openReading({required bool fromStart, int? index}) {
     if (_items.isEmpty) return;
+    final int start = fromStart ? 0 : (index ?? _index);
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext _) => ReadingModeScreen(
           items: _items,
-          start: fromStart ? 0 : _index,
-          startId: fromStart ? null : _items[_index].id,
+          start: start,
+          startId: fromStart ? null : _items[start].id,
           title: widget.name,
         ),
       ),
@@ -330,45 +319,161 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
     );
   }
 
-  /// 가운데 항목 + 양옆 이전/다음 항목(멀수록 작고 옅다).
+  /// 책 미리보기와 같은 카드형 겹침 스트립. 가운데를 마지막에 그려 항상 위에 둔다.
   Widget _strip() {
-    final PageController? controller = _controller;
-    if (controller == null) return const SizedBox.shrink();
-    return PageView.builder(
-      controller: controller,
-      itemCount: _items.length,
-      onPageChanged: (int i) => setState(() => _index = i),
-      itemBuilder: (BuildContext context, int i) => _stripItem(controller, i),
-    );
-  }
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double width = constraints.maxWidth;
+        final double height = constraints.maxHeight;
+        final double cardWidth = math.min(width * 0.58, 420);
+        final double cardHeight = math.min(height * 0.72, cardWidth * 1.5);
+        final double step = cardWidth * 0.48;
+        final double top = (height - cardHeight - 34) / 2;
+        final List<Widget> cards = <Widget>[];
 
-  Widget _stripItem(PageController controller, int i) {
-    return AnimatedBuilder(
-      animation: controller,
-      builder: (BuildContext context, Widget? child) {
-        double page = controller.initialPage.toDouble();
-        if (controller.hasClients && controller.position.haveDimensions) {
-          page = controller.page ?? page;
+        // 이웃은 먼저 그리고, 가운데 카드는 마지막에 그려 항상 위에 둔다.
+        for (final int distance in <int>[2, 1]) {
+          for (final int direction in <int>[-1, 1]) {
+            final int index = _index + distance * direction;
+            if (index < 0 || index >= _items.length) continue;
+            final double scale = distance == 1 ? 0.46 : 0.30;
+            cards.add(_folderCardAt(
+              index: index,
+              left: width / 2 + direction * distance * step - cardWidth / 2,
+              top: top,
+              width: cardWidth,
+              height: cardHeight,
+              scale: scale,
+              opacity: distance == 1 ? 0.72 : 0.40,
+              center: false,
+            ));
+          }
         }
-        final double delta = i - page;
-        final double shrink = math.min(delta.abs(), 4);
-        // 이웃을 가운데 쪽으로 당겨 서로 겹치게 한다(가운데가 가장 크게 보인다).
-        final double slot = MediaQuery.sizeOf(context).width * _fraction;
-        final double pull = -delta * slot * 0.5;
-        // 가운데 1.0, 이웃은 그 절반 이하로 작아지고 옅어진다.
-        final double scale = 1 - shrink * 0.26;
-        final double opacity = (1 - shrink * 0.3).clamp(0.12, 1.0);
-        return Transform.translate(
-          offset: Offset(pull, 0),
-          child: Opacity(
-            opacity: opacity,
-            child: Transform.scale(scale: scale, child: child),
+        if (_index >= 0 && _index < _items.length) {
+          cards.add(_folderCardAt(
+            index: _index,
+            left: width / 2 - cardWidth / 2,
+            top: top,
+            width: cardWidth,
+            height: cardHeight,
+            scale: 1.12,
+            opacity: 1,
+            center: true,
+          ));
+        }
+
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) => _dragDistance = 0,
+          onHorizontalDragUpdate: (DragUpdateDetails d) =>
+              _dragDistance += d.delta.dx,
+          onHorizontalDragEnd: (DragEndDetails d) {
+            final double delta = _dragDistance.abs() > cardWidth * 0.15
+                ? _dragDistance
+                : (d.primaryVelocity ?? 0);
+            if (delta.abs() < 120 || _items.isEmpty) return;
+            final int steps = math.max(
+              1,
+              (delta.abs() / (cardWidth * 0.45)).round(),
+            );
+            setState(() => _index = (_index + (delta < 0 ? steps : -steps))
+                .clamp(0, _items.length - 1));
+          },
+          child: Stack(
+            key: const Key('folder_preview_stack'),
+            clipBehavior: Clip.none,
+            children: cards,
           ),
         );
       },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-        child: _thumbOf(_items[i]),
+    );
+  }
+
+  Widget _folderCardAt({
+    required int index,
+    required double left,
+    required double top,
+    required double width,
+    required double height,
+    required double scale,
+    required double opacity,
+    required bool center,
+  }) {
+    final ReadingItem item = _items[index];
+    return Positioned(
+      key: ValueKey<String>(center ? 'folder_preview_center' : 'folder_preview_$index'),
+      left: left,
+      top: top,
+      width: width,
+      height: height + 34,
+      child: Opacity(
+        opacity: opacity,
+        child: Transform.scale(
+          alignment: Alignment.topCenter,
+          scale: scale,
+          child: GestureDetector(
+            onTap: () => _openReading(fromStart: false, index: index),
+            child: Column(
+              children: <Widget>[
+                Expanded(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(14),
+                      boxShadow: <BoxShadow>[
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.35),
+                          blurRadius: 24,
+                          spreadRadius: -8,
+                          offset: const Offset(0, 10),
+                        ),
+                      ],
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: <Widget>[
+                          _thumbOf(item),
+                          if (center)
+                            Align(
+                              alignment: Alignment.bottomCenter,
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 8, vertical: 6),
+                                color: Colors.black.withValues(alpha: 0.55),
+                                child: Text(
+                                  item.name,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '${index + 1}',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: center ? 0.95 : 0.7),
+                    fontSize: center ? 13 : 11,
+                    fontWeight: center ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

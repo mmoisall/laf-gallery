@@ -695,6 +695,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(tester.getTopLeft(crumb).dy, closeTo(y0, 1));
   });
+  testWidgets('항목 적은 폴더 콘텐츠는 브레드크럼 아래에서 시작한다',
+      (WidgetTester tester) async {
+    await _boot(tester, _screen(startPath: root.path));
+    await _act(tester, () => tester.tap(find.text('sub')));
+
+    final Finder crumb = find.byKey(const Key('gm_breadcrumb'));
+    expect(crumb, findsOneWidget);
+    expect(find.text('inner.txt'), findsOneWidget);
+    final double crumbBottom = tester.getBottomRight(crumb).dy;
+    final double contentTop = tester.getTopLeft(find.byType(EntryView)).dy;
+    expect(contentTop, greaterThanOrEqualTo(crumbBottom));
+  });
 
   testWidgets('보기 방식 메뉴 아이콘이 배치와 맞는다', (WidgetTester tester) async {
     await _boot(tester, _screen(startPath: root.path));

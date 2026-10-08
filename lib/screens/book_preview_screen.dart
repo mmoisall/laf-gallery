@@ -101,31 +101,24 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
   final Queue<int> _queue = Queue<int>();
   int _active = 0;
 
-  /// 페이지 스트립(가운데 크게, 양옆은 작아지고 옅어짐).
-  PageController? _pager;
-
   /// 스트립 가운데에 놓인 페이지(0부터).
   int _index = 0;
-
-  /// 스트립 한 칸의 화면 대비 폭(겹침 계산에 쓴다).
-  double _fraction = 0.5;
-
-  /// 현재 연 문서(테스트/연결용). dispose 후에는 null.
-  @visibleForTesting
-  BookDocument? get document => _doc;
-
+  double _dragDistance = 0;
   @override
   void initState() {
     super.initState();
     _openDocument();
   }
+  /// 현재 연 문서(테스트/연결용). dispose 후에는 null.
+  @visibleForTesting
+  BookDocument? get document => _doc;
+
 
   @override
   void dispose() {
     final BookDocument? doc = _doc;
     _doc = null;
     if (doc != null) unawaited(doc.dispose());
-    _pager?.dispose();
     super.dispose();
   }
 
@@ -177,13 +170,6 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
               ? HistoryStore.instance.byId(widget.path)!.lastPage - 1
               : 0);
       _index = want.clamp(0, doc.pageCount - 1);
-      _pager?.dispose();
-      // 책은 페이지 수 제한 없이 이어 보이도록 배율을 고정한다(가운데가 크게).
-      _fraction = 0.5;
-      _pager = PageController(
-        initialPage: _index,
-        viewportFraction: _fraction,
-      );
     });
   }
 
@@ -445,46 +431,114 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
         child: Text('페이지가 없습니다', style: TextStyle(color: Colors.white70)),
       );
     }
-    final PageController? pager = _pager;
-    if (pager == null) return const SizedBox.shrink();
-    return PageView.builder(
-      controller: pager,
-      itemCount: _pageCount,
-      onPageChanged: (int i) => setState(() => _index = i),
-      itemBuilder: (BuildContext context, int i) => _stripItem(pager, i),
-    );
-  }
-
-  Widget _stripItem(PageController pager, int i) {
-    return AnimatedBuilder(
-      animation: pager,
-      builder: (BuildContext context, Widget? child) {
-        double page = pager.initialPage.toDouble();
-        if (pager.hasClients && pager.position.haveDimensions) {
-          page = pager.page ?? page;
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double width = constraints.maxWidth;
+        final double height = constraints.maxHeight;
+        final int side = SettingsStore.instance.bookPreviewCount.clamp(1, 8);
+        final double cardWidth = math.min(width * 0.58, 420);
+        final double cardHeight = math.min(height * 0.72, cardWidth * 1.5);
+        final double step = cardWidth * 0.48;
+        // 모든 카드의 기준 상단을 고정해 우측 카드가 위아래로 어긋나지 않게 한다.
+        final double top = (height - cardHeight - 34) / 2;
+        final List<Widget> cards = <Widget>[];
+        // 책은 모든 페이지를 계속 탐색 가능. 먼 이웃을 뒤에 그려 중앙을 보존한다.
+        for (int distance = side; distance >= 1; distance--) {
+          for (final int direction in <int>[-1, 1]) {
+            final int index = _index + distance * direction;
+            if (index < 0 || index >= _pageCount) continue;
+            final double scale = distance == 1 ? 0.46 : 0.30;
+            cards.add(_pageCardAt(
+              index: index,
+              left: width / 2 + direction * distance * step - cardWidth / 2,
+              top: top,
+              width: cardWidth,
+              height: cardHeight,
+              scale: scale,
+              opacity: distance == 1 ? 0.72 : 0.40,
+              center: false,
+            ));
+          }
         }
-        final double delta = i - page;
-        final double shrink = math.min(delta.abs(), 4);
-        // 이웃을 가운데로 당겨 겹치게 한다(책은 페이지 수 제한 없이 이어진다).
-        final double slot = MediaQuery.sizeOf(context).width * _fraction;
-        final double pull = -delta * slot * 0.5;
-        return Transform.translate(
-          offset: Offset(pull, 0),
-          child: Opacity(
-            opacity: (1 - shrink * 0.3).clamp(0.12, 1.0),
-            child: Transform.scale(scale: 1 - shrink * 0.26, child: child),
+        cards.add(_pageCardAt(
+          index: _index,
+          left: width / 2 - cardWidth / 2,
+          top: top,
+          width: cardWidth,
+          height: cardHeight,
+          scale: 1.12,
+          opacity: 1,
+          center: true,
+        ));
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onHorizontalDragStart: (_) => _dragDistance = 0,
+          onHorizontalDragUpdate: (DragUpdateDetails d) =>
+              _dragDistance += d.delta.dx,
+          onHorizontalDragEnd: (DragEndDetails d) {
+            final double delta = _dragDistance.abs() > cardWidth * 0.15
+                ? _dragDistance
+                : (d.primaryVelocity ?? 0);
+            if (delta.abs() < 120) return;
+            final int steps = math.max(
+              1,
+              (delta.abs() / (cardWidth * 0.45)).round(),
+            );
+            setState(() => _index =
+                (_index + (delta < 0 ? steps : -steps)).clamp(0, _pageCount - 1));
+            _requestThumb(_index);
+          },
+          child: Stack(
+            key: const Key('book_preview_stack'),
+            clipBehavior: Clip.none,
+            children: cards,
           ),
         );
       },
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
-        child: GestureDetector(
-          onTap: () => _openReading(i),
-          child: _pageBox(i),
-        ),
-      ),
     );
   }
+
+  Widget _pageCardAt({
+    required int index,
+    required double left,
+    required double top,
+    required double width,
+    required double height,
+    required double scale,
+    required double opacity,
+    required bool center,
+  }) =>
+      Positioned(
+        key: ValueKey<String>(center ? 'book_preview_center' : 'book_preview_$index'),
+        left: left,
+        top: top,
+        width: width,
+        height: height + 34,
+        child: Opacity(
+          opacity: opacity,
+          child: Transform.scale(
+            alignment: Alignment.topCenter,
+            scale: scale,
+            child: GestureDetector(
+              onTap: () => _openReading(index),
+              child: Column(
+                children: <Widget>[
+                  Expanded(child: _pageBox(index)),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${index + 1}',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: center ? 0.95 : 0.7),
+                      fontSize: center ? 13 : 11,
+                      fontWeight: center ? FontWeight.w700 : FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 
   /// 페이지 한 장(둥근 모서리 + 그림자).
   Widget _pageBox(int index) {
