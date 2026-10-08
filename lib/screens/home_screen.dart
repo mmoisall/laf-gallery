@@ -72,8 +72,18 @@ class HomeScreen extends StatelessWidget {
                     icon: Icons.photo_library_outlined,
                     label: '메인갤러리',
                     subtitle: '기기 사진 전체',
+                    // 예전처럼 MediaStore 기반 기기 사진 갤러리를 연다.
                     onTap: () => onOpenInExplorer(
                       const GalleryRequest.devicePhotos(),
+                    ),
+                  ),
+                  _HomeItem(
+                    icon: Icons.perm_media_outlined,
+                    label: '미디어 탐색기',
+                    subtitle: '탐색기에서 미디어만',
+                    // 저장소를 폴더로 훑으면서 사진·동영상만 걸러 보여 준다.
+                    onTap: () => onOpenInExplorer(
+                      const GalleryRequest.deviceMedia(),
                     ),
                   ),
                   _HomeItem(

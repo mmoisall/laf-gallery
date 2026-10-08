@@ -51,6 +51,7 @@ void main() {
     }
 
     await tapAndExpect('메인갤러리', GalleryScope.devicePhotos);
+    await tapAndExpect('미디어 탐색기', GalleryScope.deviceMedia);
     await tapAndExpect('로컬', GalleryScope.folder);
   });
 

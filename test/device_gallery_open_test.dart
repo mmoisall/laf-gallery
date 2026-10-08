@@ -82,7 +82,7 @@ void main() {
     expect(saf, isA<GalleryScreen>());
   });
 
-  testWidgets('탐색기의 기기 사진 범위가 직접 경로에서 갤모드로 뜬다',
+  testWidgets('탐색기의 기기 사진 범위는 MediaStore 기기 사진 화면을 연다',
       (WidgetTester tester) async {
     SettingsStore.instance.setFsSource('direct');
     await tester.pumpWidget(
@@ -90,6 +90,24 @@ void main() {
         home: ExplorerTabRoot(
           chrome: ScrollChromeController(),
           initial: const GalleryRequest.devicePhotos(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    // 예전 '전체갤러리' 화면(기기 사진 전체).
+    expect(find.byType(GalleryScreen), findsOneWidget);
+    expect(find.byType(GalleryModeScreen), findsNothing);
+  });
+
+  testWidgets('탐색기의 미디어 탐색 범위는 미디어만 보는 갤모드로 뜬다',
+      (WidgetTester tester) async {
+    SettingsStore.instance.setFsSource('direct');
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ExplorerTabRoot(
+          chrome: ScrollChromeController(),
+          initial: const GalleryRequest.deviceMedia(),
         ),
       ),
     );

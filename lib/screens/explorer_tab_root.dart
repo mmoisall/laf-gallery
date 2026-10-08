@@ -6,8 +6,8 @@ import '../data/net_fs_source.dart';
 import '../data/network_store.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart';
-import 'device_gallery.dart';
 import 'gallery_mode_screen.dart';
+import 'gallery_screen.dart';
 
 /// 탐색기 탭의 뿌리.
 ///
@@ -82,15 +82,23 @@ class _ExplorerTabRootState extends State<ExplorerTabRoot> {
   @override
   Widget build(BuildContext context) {
     if (_scope == GalleryScope.devicePhotos) {
-      // 기기 사진도 탐색기 기본 화면과 같은 규칙으로 그린다 —
-      // 로컬 저장소가 직접 경로(direct)면 갤모드(미디어만), 아니면
-      // MediaStore 기반 기기 사진 화면(폴백). 설정이 바뀌면 바로 따라간다.
+      // 전체갤러리(예전 방식): MediaStore를 뒤져 기기 사진을 한 번에 보여 준다.
+      // 폴더 경로를 읽지 않으므로 SAF·미연결에서도 그대로 동작한다.
+      return GalleryScreen(
+        key: const ValueKey<String>('device-photos'),
+        chrome: widget.chrome,
+        title: '기기 사진 전체',
+      );
+    }
+    if (_scope == GalleryScope.deviceMedia) {
+      // 미디어 탐색기: 저장소를 폴더로 훑으면서 사진·동영상만 걸러 보여 준다.
       return ListenableBuilder(
         listenable: SettingsStore.instance,
-        builder: (BuildContext context, Widget? _) => deviceGalleryScreen(
-          key: const ValueKey<String>('device-photos'),
+        builder: (BuildContext context, Widget? _) => GalleryModeScreen(
+          key: const ValueKey<String>('device-media'),
           chrome: widget.chrome,
-          folderPath: localRootIdFromSettings(),
+          startPath: localRootIdFromSettings(),
+          mediaOnly: true,
         ),
       );
     }

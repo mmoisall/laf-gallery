@@ -1,7 +1,10 @@
 /// 갤러리모드가 보여줄 범위.
 enum GalleryScope {
-  /// 기기 사진 전체(MediaStore).
+  /// 기기 사진 전체(MediaStore 사진 화면).
   devicePhotos,
+
+  /// 저장소를 폴더로 훑으면서 미디어만 보는 탐색기(갤모드).
+  deviceMedia,
 
   /// 로컬 저장소의 한 폴더.
   folder,
@@ -19,6 +22,11 @@ class GalleryRequest {
 
   const GalleryRequest.devicePhotos()
       : scope = GalleryScope.devicePhotos,
+        path = null;
+
+  /// 저장소를 폴더로 훑으면서 미디어만 보는 탐색기(갤모드).
+  const GalleryRequest.deviceMedia()
+      : scope = GalleryScope.deviceMedia,
         path = null;
 
   const GalleryRequest.folder([this.path]) : scope = GalleryScope.folder;

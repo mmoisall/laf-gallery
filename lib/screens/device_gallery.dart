@@ -11,16 +11,17 @@ import '../widgets/tab_stack.dart';
 import 'gallery_mode_screen.dart';
 import 'gallery_screen.dart';
 
-/// 기기 사진(전체 갤러리 또는 한 앨범)을 여는 화면을 한 곳에서 고른다.
+/// 기기 사진(앨범)을 여는 화면을 한 곳에서 고른다.
 ///
-/// 탐색기 갤모드는 로컬 저장소를 직접 경로(direct)로 연결했을 때만 파일
-/// 경로를 읽을 수 있다. 그때는 기기 사진도 탐색기 기본 화면과 같은
-/// 갤모드(미디어 파일만)로 열어 형식을 통일한다. SAF/미연결이면 경로를
-/// 읽지 못하므로 MediaStore 기반 기기 사진 화면([GalleryScreen])으로
+/// 앨범 화면에서 앨범을 열 때 쓴다. 탐색기 갤모드는 로컬 저장소를 직접
+/// 경로(direct)로 연결했을 때만 파일 경로를 읽을 수 있다. 그때는 앨범
+/// 사진도 갤모드(미디어 파일만)로 열어 형식을 통일한다. SAF/미연결이면
+/// 경로를 읽지 못하므로 MediaStore 기반 기기 사진 화면([GalleryScreen])으로
 /// 대체한다(폴백).
 ///
-/// 탐색기 탭 루트(기기 사진 범위)와 [openDeviceGallery]가 화면을 만들 때
-/// 같은 함수([deviceGalleryScreen])를 쓰므로 두 진입점의 규칙이 갈리지 않는다.
+/// 홈의 '메인갤러리'(기기 전체)는 예전처럼 MediaStore 기기 사진 화면을 쓰고
+/// ([ExplorerTabRoot]의 devicePhotos 범위), '미디어 탐색기'가 미디어만 보는
+/// 갤모드(deviceMedia 범위)를 맡는다.
 bool canUseGalleryModeForDevicePhotos(LocalFsSource? src) =>
     src?.kind == 'direct';
 
