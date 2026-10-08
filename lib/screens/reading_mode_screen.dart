@@ -330,13 +330,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     super.dispose();
   }
 
-  bool _onInterceptBack() {
-    if (_showChrome) {
-      setState(() => _showChrome = false);
-      return true;
-    }
-    return false;
-  }
+  /// 뒤로가기는 바를 닫지 않고 곧바로 리딩모드를 나간다.
+  bool _onInterceptBack() => false;
 
   void _toggleChrome() => setState(() => _showChrome = !_showChrome);
 
@@ -2845,32 +2840,46 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   }
 
   /// 스크러버 미리보기: 가운데 = 지금 위치(현재 크기, 잘리지 않음),
-  /// 좌우로 이전·다음 두 장씩 폴더 미리보기처럼 작아지고 옅어진다.
+  /// 좌우 이전·다음 두 장씩이 **서로 겹치며** 뒤로 갈수록 작아지고 옅어진다.
   /// 각 장 아래에 몇 페이지인지, 가운데 아래에는 반투명 배경으로 이름을 띄운다.
   Widget _buildScrubPreview() {
+    const double w = 144;
+    const double h = 192;
+    // 가까운 이웃/먼 이웃의 가로 간격(카드 폭보다 작아 서로 겹친다).
+    const double step1 = 86;
+    const double step2 = 134;
     final int? center = _scrubTargetIndex(_scrubValue);
     final int total = _pageCountOfCurrentKind();
-    final List<Widget> cards = <Widget>[];
-    for (int off = -2; off <= 2; off++) {
+    bool valid(int? i) => i != null && i >= 0 && i < total;
+
+    final List<Widget> layers = <Widget>[];
+    // 뒤에 그릴 것부터: 먼 이웃 → 가까운 이웃 → 가운데(맨 위).
+    for (final int off in <int>[-2, 2, -1, 1]) {
       final int? idx = center == null ? null : center + off;
-      final bool valid = idx != null && idx >= 0 && idx < total;
-      cards.add(
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 5),
-          child: _scrubCard(
-            index: valid ? idx : null,
-            center: off == 0,
-            distance: off.abs(),
-          ),
+      if (!valid(idx)) continue;
+      layers.add(
+        Positioned(
+          left: step2 + off * (off.abs() == 1 ? step1 : step2) - w / 2,
+          top: 0,
+          child: _scrubCard(index: idx, center: false, distance: off.abs()),
         ),
       );
     }
+    if (valid(center)) {
+      layers.add(
+        Positioned(
+          left: step2 - w / 2,
+          top: 0,
+          child: _scrubCard(index: center, center: true, distance: 0),
+        ),
+      );
+    }
+
     return Container(
       key: const Key('rd_scrub_preview'),
-      margin: const EdgeInsets.all(20),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       decoration: BoxDecoration(
-        color: const Color(0xE6101010),
+        color: const Color(0xCC101010),
         borderRadius: BorderRadius.circular(16),
         boxShadow: <BoxShadow>[
           BoxShadow(
@@ -2880,10 +2889,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
           ),
         ],
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: cards,
+      child: SizedBox(
+        width: step2 * 2,
+        height: h + 26,
+        child: Stack(clipBehavior: Clip.none, children: layers),
       ),
     );
   }

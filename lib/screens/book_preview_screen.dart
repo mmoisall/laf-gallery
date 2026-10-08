@@ -356,7 +356,8 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
                 child: BackdropFilter(
                   filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                   child: ColoredBox(
-                    color: Colors.black.withValues(alpha: 0.72),
+                    // 뒤 화면이 비쳐 보이도록 반투명하게(너무 짙으면 검은 바탕처럼 보인다).
+                    color: Colors.black.withValues(alpha: 0.42),
                   ),
                 ),
               ),

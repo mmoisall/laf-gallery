@@ -407,6 +407,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   }
 
   /// 아이콘 아래에 작게 이름을 붙이는 툴바 버튼(리딩모드 툴바와 같은 모양).
+  ///
+  /// 이름이 나올 때 자리가 밀리지 않도록 아이콘 크기와 이름 자리를 항상 같게 둔다.
   Widget _toolIcon({
     required String label,
     required IconData icon,
@@ -416,27 +418,29 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     return IconButton(
       tooltip: tooltip ?? label,
       onPressed: onPressed,
-      icon: _toolLabels
-          ? _toolLabelColumn(Icon(icon), label)
-          : Icon(icon),
+      icon: _toolLabelColumn(Icon(icon, size: 22), label),
     );
   }
 
-  /// 아이콘 + (이름이 보이는 동안) 작은 이름.
-  ///
-  /// 툴바 높이(52) 안에 들어가도록 이름이 보일 때는 아이콘을 조금 줄인다.
+  /// 아이콘 + (이름이 보이는 동안) 작은 이름. 자리(폭·높이)는 늘 같다.
   Widget _toolLabelColumn(Widget icon, String label) {
-    final Widget small = icon is Icon ? Icon(icon.icon, size: 20) : icon;
     return Column(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: <Widget>[
-        small,
-        Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontSize: 9),
+        icon,
+        SizedBox(
+          width: 44,
+          height: 12,
+          child: _toolLabels
+              ? Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 9),
+                )
+              : null,
         ),
       ],
     );
@@ -1554,24 +1558,35 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                           ? Axis.horizontal
                                           : Axis.vertical,
                                       context: context,
-                                      child: AnimatedBuilder(
-                                        animation: _scroll,
-                                        builder:
-                                            (BuildContext context, Widget? _) =>
+                                      // 레일 근처만 터치를 받게 해 그리드 아이템 클릭을
+                                      // 가로막지 않는다(라벨은 그대로 그려진다).
+                                      child: Align(
+                                        alignment: horizontal
+                                            ? Alignment.bottomCenter
+                                            : Alignment.centerRight,
+                                        child: SizedBox(
+                                          width: horizontal ? null : 72,
+                                          height: horizontal ? 72 : null,
+                                          child: AnimatedBuilder(
+                                            animation: _scroll,
+                                            builder: (BuildContext context,
+                                                    Widget? _) =>
                                                 GalleryScrubber(
-                                                  axis: horizontal
-                                                      ? Axis.horizontal
-                                                      : Axis.vertical,
-                                                  position: _scrollFraction,
-                                                  minSpan: _scrollViewSpan,
-                                                  unitLabels: _scrubUnits,
-                                                  unitForSpan: _unitForSpan,
-                                                  labelFor: _scrubLabel,
-                                                  ticksFor: _scrubTicks,
-                                                  onJump: _jumpToFraction,
-                                                  onStep: _stepScreen,
-                                                  railScrollController: _scroll,
-                                                ),
+                                              axis: horizontal
+                                                  ? Axis.horizontal
+                                                  : Axis.vertical,
+                                              position: _scrollFraction,
+                                              minSpan: _scrollViewSpan,
+                                              unitLabels: _scrubUnits,
+                                              unitForSpan: _unitForSpan,
+                                              labelFor: _scrubLabel,
+                                              ticksFor: _scrubTicks,
+                                              onJump: _jumpToFraction,
+                                              onStep: _stepScreen,
+                                              railScrollController: _scroll,
+                                            ),
+                                          ),
+                                        ),
                                       ),
                                     );
                                   },
@@ -1956,12 +1971,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                             ),
                           ),
                           PopupMenuButton<String>(
-                            icon: _toolLabels ? null : const Icon(Icons.sort),
+                            icon: null,
                             tooltip: '정렬',
-                            child: _toolLabels
-                                ? _toolLabelColumn(
-                                    const Icon(Icons.sort), '정렬')
-                                : null,
+                            child:
+                                _toolLabelColumn(const Icon(Icons.sort), '정렬'),
                             onSelected: (String v) {
                               setState(() {
                                 if (v == 'asc' || v == 'desc') {
