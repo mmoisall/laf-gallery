@@ -199,6 +199,9 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
     final Widget screen = GalleryModeScreen(
       chrome: ScrollChromeController(),
       startPath: widget.path,
+      // 미리보기는 미디어만 늘어놓으므로 갤모드도 탐색기 기본 규칙(미디어만)으로
+      // 열어, 보던 목록과 갤모드 목록이 갈리지 않게 한다.
+      mediaOnly: true,
       highlightPath: _items.isEmpty ? null : _items[_index].path,
     );
     if (stack != null) {

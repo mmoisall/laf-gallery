@@ -135,18 +135,30 @@ void main() {
     expect(screen.start, 4);
   });
 
-  testWidgets('갤러리모드로 열기 -> 그 폴더가 갤모드로 열린다',
+  testWidgets('갤러리모드로 열기 -> 그 폴더가 미디어만 보이는 갤모드로 열린다',
       (WidgetTester tester) async {
     final String folder = await writeFolder(tester);
+    // 미디어가 아닌 파일은 미리보기와 갤모드 어디에도 나오면 안 된다.
+    File('${dir.path}${Platform.pathSeparator}note.txt').writeAsStringSync('x');
     await pump(tester, folder, null);
 
     await tester.tap(find.text('갤러리모드로 열기'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
+    // 갤모드가 목록(실제 IO)을 읽을 때까지 돌린다.
+    for (int i = 0; i < 12; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 30)),
+      );
+      await tester.pump();
+    }
 
     final GalleryModeScreen screen =
         tester.widget<GalleryModeScreen>(find.byType(GalleryModeScreen));
     expect(screen.startPath, folder);
+    // 탐색기 기본 갤모드와 같은 규칙(미디어 파일만).
+    expect(find.text('p1.png'), findsOneWidget);
+    expect(find.text('note.txt'), findsNothing);
   });
 
   testWidgets('스트립은 끄는 동안 손가락을 따라 미끄러지고, 놓으면 이어서 멈춘다', (
