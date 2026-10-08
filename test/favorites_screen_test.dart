@@ -10,10 +10,12 @@ import 'package:laf_gallery/data/favorites_store.dart';
 import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/reading_settings.dart';
 import 'package:laf_gallery/data/settings_store.dart';
+import 'package:laf_gallery/widgets/entry_view.dart';
 import 'package:laf_gallery/data/thumb_cache.dart';
 import 'package:laf_gallery/screens/book_preview_screen.dart';
 import 'package:laf_gallery/screens/favorites_screen.dart';
 import 'package:laf_gallery/screens/folder_preview_screen.dart';
+import 'package:laf_gallery/screens/reading_mode_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 1x1 투명 PNG(사진·책 페이지 픽스처).
@@ -105,6 +107,13 @@ void main() {
     }
     // 미리보기 라우트 전환 애니메이션을 끝낸다.
     await tester.pump(const Duration(milliseconds: 400));
+  }
+
+  /// [a]가 [b]보다 목록에서 앞에 있는가(같은 줄이면 가로 위치로 판단).
+  bool checkBefore(WidgetTester tester, String a, String b) {
+    final Offset pa = tester.getTopLeft(find.text(a));
+    final Offset pb = tester.getTopLeft(find.text(b));
+    return pa.dy < pb.dy || (pa.dy == pb.dy && pa.dx < pb.dx);
   }
 
   /// 스낵바 타이머를 정리한다.
@@ -253,7 +262,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('길게 누르기 메뉴에서 즐겨찾기에서 제거', (WidgetTester tester) async {
+  testWidgets('선택모드 더보기 메뉴에서 즐겨찾기에서 제거', (WidgetTester tester) async {
     writePhotoFolder();
     await seed(<FavoriteEntry>[
       FavoriteEntry.shortcut(
@@ -266,10 +275,12 @@ void main() {
     await pump(tester);
     await settle(tester);
 
+    // 그리드에서는 길게 누르기가 선택모드로 들어가고, 같은 기능이 더보기 메뉴에 있다.
     await tester.longPress(find.text('클립'));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('fav_actions')));
     await tester.pumpAndSettle();
 
-    // 예전 하단 시트의 기능이 메뉴로 남아 있다.
     expect(find.text('미리보기로 열기'), findsOneWidget);
     expect(find.text('갤모드로 열기'), findsOneWidget);
     expect(find.text('홈 화면에 바로가기'), findsOneWidget);
@@ -297,7 +308,7 @@ void main() {
     await pump(tester);
     await settle(tester);
 
-    expect(find.byType(PopupMenuButton<String>), findsOneWidget);
+    expect(find.byIcon(Icons.more_vert), findsOneWidget);
     await tester.tap(find.byIcon(Icons.more_vert));
     await tester.pumpAndSettle();
 
@@ -344,12 +355,193 @@ void main() {
     expect(find.text('즐겨찾기가 비어 있습니다'), findsOneWidget);
   });
 
+  testWidgets('툴바 검색은 이름으로 걸러낸다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.shortcut(
+        path: book.path,
+        name: 'book.cbz',
+        isFolder: false,
+        location: dir.path,
+      ),
+      FavoriteEntry.bookmark(
+        path: book.path,
+        name: 'book.cbz 2페이지',
+        index: 1,
+        location: dir.path,
+      ),
+    ]);
+    await pump(tester);
+    await settle(tester);
+    expect(find.text('총 2개'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('fav_search_toggle')));
+    await tester.pump();
+    await tester.enterText(find.byKey(const Key('fav_search')), '2페이지');
+    await tester.pump();
+
+    expect(find.text('총 1개'), findsOneWidget);
+    expect(find.text('북마크한 페이지가 없습니다'), findsNothing);
+  });
+
+  testWidgets('툴바 필터로 북마크만 볼 수 있다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.shortcut(
+        path: book.path,
+        name: 'book.cbz',
+        isFolder: false,
+        location: dir.path,
+      ),
+      FavoriteEntry.bookmark(
+        path: book.path,
+        name: 'book.cbz 2페이지',
+        index: 1,
+        location: dir.path,
+      ),
+    ]);
+    await pump(tester);
+    await settle(tester);
+    expect(find.text('바로가기'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('fav_filter')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('북마크').last);
+    await tester.pumpAndSettle();
+
+    // 바로가기 섹션이 사라지고 북마크만 남는다.
+    expect(find.text('바로가기'), findsNothing);
+    expect(find.text('book.cbz 2페이지'), findsOneWidget);
+    expect(find.text('총 1개'), findsOneWidget);
+  });
+
+  testWidgets('툴바 정렬을 이름순으로 바꾸면 순서가 바뀐다', (WidgetTester tester) async {
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.shortcut(
+        path: p('b-folder'),
+        name: 'beta',
+        isFolder: true,
+        location: dir.path,
+      ),
+      FavoriteEntry.shortcut(
+        path: p('a-folder'),
+        name: 'alpha',
+        isFolder: true,
+        location: dir.path,
+      ),
+    ]);
+    await pump(tester);
+    await settle(tester);
+    // 저장(추가) 순서는 beta → alpha.
+    expect(checkBefore(tester, 'beta', 'alpha'), isTrue);
+
+    await tester.tap(find.byKey(const Key('fav_sort')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('이름').last);
+    await tester.pumpAndSettle();
+
+    expect(checkBefore(tester, 'alpha', 'beta'), isTrue);
+  });
+
+  testWidgets('선택 모드에서 여러 항목을 즐겨찾기에서 제거한다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.shortcut(
+        path: book.path,
+        name: 'book.cbz',
+        isFolder: false,
+        location: dir.path,
+      ),
+      FavoriteEntry.bookmark(
+        path: book.path,
+        name: 'book.cbz 2페이지',
+        index: 1,
+        location: dir.path,
+      ),
+    ]);
+    await pump(tester);
+    await settle(tester);
+
+    await tester.longPress(find.text('book.cbz'));
+    await tester.pump();
+    expect(find.text('1개 선택'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('fav_select_all')));
+    await tester.pump();
+    expect(find.text('2개 선택'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('fav_remove_selected')));
+    await tester.pumpAndSettle();
+    await drainSnackBars(tester);
+
+    expect(FavoritesStore.instance.entries, isEmpty);
+    expect(find.text('즐겨찾기가 비어 있습니다'), findsOneWidget);
+  });
+
+  testWidgets('선택한 항목들을 리딩모드로 한 번에 연다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.shortcut(
+        path: book.path,
+        name: 'book.cbz',
+        isFolder: false,
+        location: dir.path,
+      ),
+      FavoriteEntry.bookmark(
+        path: book.path,
+        name: 'book.cbz 2페이지',
+        index: 1,
+        location: dir.path,
+      ),
+    ]);
+    await pump(tester);
+    await settle(tester);
+
+    await tester.tap(find.byKey(const Key('fav_select_toggle')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('fav_select_all')));
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('fav_open_selected')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final ReadingModeScreen reader = tester.widget<ReadingModeScreen>(
+      find.byType(ReadingModeScreen),
+    );
+    expect(reader.items.length, 2);
+    expect(reader.items.first.name, 'book.cbz');
+  });
+
+  testWidgets('툴바 보기 방식 메뉴로 엇갈림 배치를 고른다', (WidgetTester tester) async {
+    writePhotoFolder();
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.shortcut(
+        path: p('clips'),
+        name: '클립',
+        isFolder: true,
+        location: dir.path,
+      ),
+    ]);
+    await pump(tester);
+    await settle(tester);
+
+    await tester.tap(find.byTooltip('보기 방식'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('엇갈림 가로').last);
+    await tester.pumpAndSettle();
+
+    expect(SettingsStore.instance.entryViewMode, EntryViewMode.staggered);
+    expect(SettingsStore.instance.entryStaggerKind, StaggerKind.horizontal);
+  });
+
   testWidgets('비었으면 무엇을 하면 채워지는지 안내한다', (WidgetTester tester) async {
     await seed(<FavoriteEntry>[]);
     await pump(tester);
 
     expect(find.text('즐겨찾기가 비어 있습니다'), findsOneWidget);
     expect(find.textContaining('★'), findsOneWidget);
-    expect(find.byType(PopupMenuButton<String>), findsNothing);
+    // 항목이 없으면 툴바만 남고 항목 메뉴는 없다.
+    expect(find.byIcon(Icons.more_vert), findsNothing);
+    expect(find.text('총 0개'), findsOneWidget);
   });
 }
