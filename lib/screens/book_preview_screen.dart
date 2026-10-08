@@ -79,7 +79,8 @@ class BookPreviewScreen extends StatefulWidget {
   State<BookPreviewScreen> createState() => BookPreviewScreenState();
 }
 
-class BookPreviewScreenState extends State<BookPreviewScreen> {
+class BookPreviewScreenState extends State<BookPreviewScreen>
+    with SingleTickerProviderStateMixin {
   BookDocument? _doc;
   int _pageCount = 0;
   bool _loading = true;
@@ -103,10 +104,34 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
 
   /// 스트립 가운데에 놓인 페이지(0부터).
   int _index = 0;
-  double _dragDistance = 0;
+
+  /// 스트립이 미끄러지는 애니메이션(0=시작, 1=도착).
+  ///
+  /// 끌고 있는 동안에는 [_dragPos]가 위치를 직접 정한다.
+  late final AnimationController _stripAnim;
+  double _animFrom = 0;
+  double _dragBase = 0;
+  double _dragPx = 0;
+  double? _dragPos;
+
+  /// 지금 그릴 스트립 위치(페이지 단위, 소수 허용).
+  double get _stripPos {
+    final double? drag = _dragPos;
+    if (drag != null) return drag;
+    if (_stripAnim.isAnimating) {
+      return _animFrom +
+          (_index - _animFrom) * Curves.easeOutCubic.transform(_stripAnim.value);
+    }
+    return _index.toDouble();
+  }
+
   @override
   void initState() {
     super.initState();
+    _stripAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+    )..addListener(() => setState(() {}));
     _openDocument();
   }
   /// 현재 연 문서(테스트/연결용). dispose 후에는 null.
@@ -119,6 +144,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
     final BookDocument? doc = _doc;
     _doc = null;
     if (doc != null) unawaited(doc.dispose());
+    _stripAnim.dispose();
     super.dispose();
   }
 
@@ -407,6 +433,45 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
     );
   }
 
+  /// 페이지 차이에 따라 카드 크기·불투명도를 이어지게 잇는다(0=가운데).
+  double _cardScale(double distance) => distance <= 1
+      ? _lerp(1.12, 0.46, distance)
+      : _lerp(0.46, 0.30, distance - 1);
+
+  double _cardOpacity(double distance) => distance <= 1
+      ? _lerp(1.0, 0.72, distance)
+      : _lerp(0.72, 0.40, distance - 1);
+
+  double _lerp(double a, double b, double t) =>
+      a + (b - a) * t.clamp(0.0, 1.0);
+
+  /// 미는 세기로 몇 장 갈지 정한 뒤, 손가락 위치에서 목표 장까지 미끄러뜨린다.
+  void _endStripDrag(double velocity, double cardWidth, double step) {
+    final double delta = _dragPx.abs() > cardWidth * 0.15 ? _dragPx : velocity;
+    final int steps =
+        delta.abs() < 120 ? 0 : math.max(1, (delta.abs() / step).round());
+    _animFrom = _dragPos ?? _stripPos;
+    _dragPos = null;
+    _dragPx = 0;
+    _index = (_index + (delta < 0 ? steps : -steps)).clamp(0, _pageCount - 1);
+    _requestThumb(_index);
+    _slideStrip();
+  }
+
+  /// 지금 위치에서 [_index]까지 부드럽게 잇는다(손가락을 뗀 뒤).
+  void _slideStrip() {
+    final double distance = (_index - _animFrom).abs();
+    if (distance < 0.002) {
+      setState(() {});
+      return;
+    }
+    // 여러 장을 건너뛸수록 조금 더 길게 민다(스크롤 감).
+    _stripAnim.duration = Duration(
+      milliseconds: (220 + 70 * (distance - 1).clamp(0, 8)).round(),
+    );
+    _stripAnim.forward(from: 0);
+  }
+
   /// 페이지 스트립: 가운데 페이지가 크게, 양옆은 작아지고 옅어지며 늘어선다.
   Widget _strip() {
     if (_loading) {
@@ -441,53 +506,45 @@ class BookPreviewScreenState extends State<BookPreviewScreen> {
         final double step = cardWidth * 0.48;
         // 모든 카드의 기준 상단을 고정해 우측 카드가 위아래로 어긋나지 않게 한다.
         final double top = (height - cardHeight - 34) / 2;
-        final List<Widget> cards = <Widget>[];
+        final double pos = _stripPos;
+
         // 책은 모든 페이지를 계속 탐색 가능. 먼 이웃을 뒤에 그려 중앙을 보존한다.
-        for (int distance = side; distance >= 1; distance--) {
-          for (final int direction in <int>[-1, 1]) {
-            final int index = _index + distance * direction;
-            if (index < 0 || index >= _pageCount) continue;
-            final double scale = distance == 1 ? 0.46 : 0.30;
-            cards.add(_pageCardAt(
+        final List<int> order = <int>[
+          for (int i = pos.round() - side; i <= pos.round() + side; i++)
+            if (i >= 0 && i < _pageCount && (i - pos).abs() <= side + 0.5) i,
+        ]..sort((int a, int b) {
+            final int gap = (b - pos).abs().compareTo((a - pos).abs());
+            return gap != 0 ? gap : a.compareTo(b);
+          });
+        final List<Widget> cards = <Widget>[
+          for (final int index in order)
+            _pageCardAt(
               index: index,
-              left: width / 2 + direction * distance * step - cardWidth / 2,
+              left: width / 2 + (index - pos) * step - cardWidth / 2,
               top: top,
               width: cardWidth,
               height: cardHeight,
-              scale: scale,
-              opacity: distance == 1 ? 0.72 : 0.40,
-              center: false,
-            ));
-          }
-        }
-        cards.add(_pageCardAt(
-          index: _index,
-          left: width / 2 - cardWidth / 2,
-          top: top,
-          width: cardWidth,
-          height: cardHeight,
-          scale: 1.12,
-          opacity: 1,
-          center: true,
-        ));
+              scale: _cardScale((index - pos).abs()),
+              opacity: _cardOpacity((index - pos).abs()),
+              center: order.isNotEmpty && index == order.last,
+            ),
+        ];
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: (_) => _dragDistance = 0,
-          onHorizontalDragUpdate: (DragUpdateDetails d) =>
-              _dragDistance += d.delta.dx,
-          onHorizontalDragEnd: (DragEndDetails d) {
-            final double delta = _dragDistance.abs() > cardWidth * 0.15
-                ? _dragDistance
-                : (d.primaryVelocity ?? 0);
-            if (delta.abs() < 120) return;
-            final int steps = math.max(
-              1,
-              (delta.abs() / (cardWidth * 0.45)).round(),
-            );
-            setState(() => _index =
-                (_index + (delta < 0 ? steps : -steps)).clamp(0, _pageCount - 1));
-            _requestThumb(_index);
+          onHorizontalDragStart: (_) {
+            // 미끄러지는 중이면 멈추고, 지금 보이는 위치에서 손가락을 따라간다.
+            _stripAnim.stop();
+            _dragBase = _stripPos;
+            _dragPx = 0;
+            setState(() => _dragPos = _dragBase);
           },
+          onHorizontalDragUpdate: (DragUpdateDetails d) {
+            _dragPx += d.delta.dx;
+            setState(() => _dragPos = _dragBase - _dragPx / step);
+          },
+          onHorizontalDragEnd: (DragEndDetails d) =>
+              _endStripDrag(d.primaryVelocity ?? 0, cardWidth, step),
+          onHorizontalDragCancel: () => _endStripDrag(0, cardWidth, step),
           child: Stack(
             key: const Key('book_preview_stack'),
             clipBehavior: Clip.none,

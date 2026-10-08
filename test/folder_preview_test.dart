@@ -149,6 +149,49 @@ void main() {
     expect(screen.startPath, folder);
   });
 
+  testWidgets('스트립은 끄는 동안 손가락을 따라 미끄러지고, 놓으면 이어서 멈춘다', (
+    WidgetTester tester,
+  ) async {
+    final String folder = await writeFolder(tester);
+    await pump(tester, folder, null);
+    await tester.pumpAndSettle();
+
+    final Finder stack = find.byKey(const Key('folder_preview_stack'));
+    // 3번째 항목은 끄는 동안에도 멈춘 뒤에도 이웃으로 남는다.
+    final Finder third = find.byKey(const ValueKey<String>('folder_preview_2'));
+    final double rest = tester.getTopLeft(third).dx;
+
+    final TestGesture g = await tester.startGesture(tester.getCenter(stack));
+    // 첫 이동은 드래그 시작(손가락 여유)에 쓰인다.
+    await g.moveBy(const Offset(-40, 0));
+    await tester.pump();
+    final double d1 = tester.getTopLeft(third).dx;
+    await g.moveBy(const Offset(-50, 0));
+    await tester.pump();
+    final double d2 = tester.getTopLeft(third).dx;
+    await g.moveBy(const Offset(-50, 0));
+    await tester.pump();
+    final double d3 = tester.getTopLeft(third).dx;
+    // 예전에는 손을 떼야 바뀌었다. 이제는 끈 만큼 바로 미끄러진다.
+    expect(d2, closeTo(d1 - 50, 1));
+    expect(d3, closeTo(d2 - 50, 1));
+    expect(d3, lessThan(rest));
+
+    await g.moveBy(const Offset(-160, 0));
+    await tester.pump();
+    final double beforeUp = tester.getTopLeft(third).dx;
+    await g.up();
+    await tester.pump();
+    final double afterUp = tester.getTopLeft(third).dx;
+    await tester.pumpAndSettle();
+    final double settled = tester.getTopLeft(third).dx;
+
+    // 손을 뗀 뒤에도 남은 거리만큼 이어서 미끄러진다(한 프레임에 튀지 않는다).
+    expect(afterUp, closeTo(beforeUp, 1));
+    expect(settled, greaterThan(afterUp + 20));
+    expect(find.text('2 / 8'), findsOneWidget);
+  });
+
   testWidgets('빈 화면을 누르면 닫힌다', (WidgetTester tester) async {
     final String folder = await writeFolder(tester);
     await pump(tester, folder, null);

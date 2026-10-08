@@ -72,11 +72,31 @@ class FolderPreviewScreen extends StatefulWidget {
   State<FolderPreviewScreen> createState() => _FolderPreviewScreenState();
 }
 
-class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
+class _FolderPreviewScreenState extends State<FolderPreviewScreen>
+    with SingleTickerProviderStateMixin {
   bool _loading = true;
   List<ReadingItem> _items = <ReadingItem>[];
   int _index = 0;
-  double _dragDistance = 0;
+
+  /// 스트립이 미끄러지는 애니메이션(0=시작, 1=도착).
+  ///
+  /// 끌고 있는 동안에는 [_dragPos]가 위치를 직접 정한다.
+  late final AnimationController _stripAnim;
+  double _animFrom = 0;
+  double _dragBase = 0;
+  double _dragPx = 0;
+  double? _dragPos;
+
+  /// 지금 그릴 스트립 위치(인덱스 단위, 소수 허용). 카드 좌표가 여기서 나온다.
+  double get _stripPos {
+    final double? drag = _dragPos;
+    if (drag != null) return drag;
+    if (_stripAnim.isAnimating) {
+      return _animFrom +
+          (_index - _animFrom) * Curves.easeOutCubic.transform(_stripAnim.value);
+    }
+    return _index.toDouble();
+  }
 
   /// 지연(SAF/네트워크) 항목의 실제 경로 캐시.
   final Map<String, Future<String?>> _paths = <String, Future<String?>>{};
@@ -84,11 +104,16 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
   @override
   void initState() {
     super.initState();
+    _stripAnim = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 260),
+    )..addListener(() => setState(() {}));
     unawaited(_load());
   }
 
   @override
   void dispose() {
+    _stripAnim.dispose();
     super.dispose();
   }
 
@@ -319,6 +344,47 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
     );
   }
 
+  /// 칸 차이에 따라 카드 크기·불투명도를 이어지게 잇는다(0=가운데, 2=가장 작음).
+  double _cardScale(double distance) => distance <= 1
+      ? _lerp(1.12, 0.46, distance)
+      : _lerp(0.46, 0.30, distance - 1);
+
+  double _cardOpacity(double distance) => distance <= 1
+      ? _lerp(1.0, 0.72, distance)
+      : _lerp(0.72, 0.40, distance - 1);
+
+  double _lerp(double a, double b, double t) =>
+      a + (b - a) * t.clamp(0.0, 1.0);
+
+  /// 미는 세기로 몇 칸 갈지 정한 뒤, 손가락 위치에서 목표 위치까지 미끄러뜨린다.
+  void _endStripDrag(double velocity, double cardWidth, double step) {
+    final double delta = _dragPx.abs() > cardWidth * 0.15 ? _dragPx : velocity;
+    final int steps =
+        delta.abs() < 120 ? 0 : math.max(1, (delta.abs() / step).round());
+    _animFrom = _dragPos ?? _stripPos;
+    _dragPos = null;
+    _dragPx = 0;
+    if (_items.isNotEmpty) {
+      _index = (_index + (delta < 0 ? steps : -steps))
+          .clamp(0, _items.length - 1);
+    }
+    _slideStrip();
+  }
+
+  /// 지금 위치에서 [_index]까지 부드럽게 잇는다(손가락을 뗀 뒤).
+  void _slideStrip() {
+    final double distance = (_index - _animFrom).abs();
+    if (distance < 0.002) {
+      setState(() {});
+      return;
+    }
+    // 여러 칸을 건너뛸수록 조금 더 길게 민다(스크롤 감).
+    _stripAnim.duration = Duration(
+      milliseconds: (220 + 70 * (distance - 1).clamp(0, 8)).round(),
+    );
+    _stripAnim.forward(from: 0);
+  }
+
   /// 책 미리보기와 같은 카드형 겹침 스트립. 가운데를 마지막에 그려 항상 위에 둔다.
   Widget _strip() {
     return LayoutBuilder(
@@ -329,56 +395,46 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen> {
         final double cardHeight = math.min(height * 0.72, cardWidth * 1.5);
         final double step = cardWidth * 0.48;
         final double top = (height - cardHeight - 34) / 2;
-        final List<Widget> cards = <Widget>[];
+        final double pos = _stripPos;
 
-        // 이웃은 먼저 그리고, 가운데 카드는 마지막에 그려 항상 위에 둔다.
-        for (final int distance in <int>[2, 1]) {
-          for (final int direction in <int>[-1, 1]) {
-            final int index = _index + distance * direction;
-            if (index < 0 || index >= _items.length) continue;
-            final double scale = distance == 1 ? 0.46 : 0.30;
-            cards.add(_folderCardAt(
+        // 가까운 이웃은 나중에 그려 위로 오게 하고, 카드 좌표는 소수 위치에서 나온다.
+        final List<int> order = <int>[
+          for (int i = pos.round() - 2; i <= pos.round() + 2; i++)
+            if (i >= 0 && i < _items.length && (i - pos).abs() <= 2.5) i,
+        ]..sort((int a, int b) {
+            final int gap = (b - pos).abs().compareTo((a - pos).abs());
+            return gap != 0 ? gap : a.compareTo(b);
+          });
+        final List<Widget> cards = <Widget>[
+          for (final int index in order)
+            _folderCardAt(
               index: index,
-              left: width / 2 + direction * distance * step - cardWidth / 2,
+              left: width / 2 + (index - pos) * step - cardWidth / 2,
               top: top,
               width: cardWidth,
               height: cardHeight,
-              scale: scale,
-              opacity: distance == 1 ? 0.72 : 0.40,
-              center: false,
-            ));
-          }
-        }
-        if (_index >= 0 && _index < _items.length) {
-          cards.add(_folderCardAt(
-            index: _index,
-            left: width / 2 - cardWidth / 2,
-            top: top,
-            width: cardWidth,
-            height: cardHeight,
-            scale: 1.12,
-            opacity: 1,
-            center: true,
-          ));
-        }
+              scale: _cardScale((index - pos).abs()),
+              opacity: _cardOpacity((index - pos).abs()),
+              center: order.isNotEmpty && index == order.last,
+            ),
+        ];
 
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onHorizontalDragStart: (_) => _dragDistance = 0,
-          onHorizontalDragUpdate: (DragUpdateDetails d) =>
-              _dragDistance += d.delta.dx,
-          onHorizontalDragEnd: (DragEndDetails d) {
-            final double delta = _dragDistance.abs() > cardWidth * 0.15
-                ? _dragDistance
-                : (d.primaryVelocity ?? 0);
-            if (delta.abs() < 120 || _items.isEmpty) return;
-            final int steps = math.max(
-              1,
-              (delta.abs() / (cardWidth * 0.45)).round(),
-            );
-            setState(() => _index = (_index + (delta < 0 ? steps : -steps))
-                .clamp(0, _items.length - 1));
+          onHorizontalDragStart: (_) {
+            // 미끄러지는 중이면 멈추고, 지금 보이는 위치에서 손가락을 따라간다.
+            _stripAnim.stop();
+            _dragBase = _stripPos;
+            _dragPx = 0;
+            setState(() => _dragPos = _dragBase);
           },
+          onHorizontalDragUpdate: (DragUpdateDetails d) {
+            _dragPx += d.delta.dx;
+            setState(() => _dragPos = _dragBase - _dragPx / step);
+          },
+          onHorizontalDragEnd: (DragEndDetails d) =>
+              _endStripDrag(d.primaryVelocity ?? 0, cardWidth, step),
+          onHorizontalDragCancel: () => _endStripDrag(0, cardWidth, step),
           child: Stack(
             key: const Key('folder_preview_stack'),
             clipBehavior: Clip.none,
