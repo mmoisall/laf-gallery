@@ -14,6 +14,7 @@ import 'package:laf_gallery/screens/gallery_mode_screen.dart';
 import 'package:laf_gallery/widgets/gallery_scrubber.dart';
 import 'package:laf_gallery/widgets.dart' show ScrollChromeController;
 import 'package:laf_gallery/widgets/entry_view.dart';
+import 'package:laf_gallery/widgets/shell_insets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 1x1 투명 PNG.
@@ -703,6 +704,43 @@ void main() {
     final double crumbBottom = tester.getBottomRight(crumb).dy;
     final double contentTop = tester.getTopLeft(find.byType(EntryView)).dy;
     expect(contentTop, greaterThanOrEqualTo(crumbBottom));
+  });
+
+  testWidgets('상태 표시줄이 있어도 내용이 경로 줄(브레드크럼) 아래에서 시작한다', (
+    WidgetTester tester,
+  ) async {
+    // 스크롤할 거리가 있는 폴더(바 뒤로 내용이 이어지는 배치).
+    final Directory many = Directory('${root.path}${_sep}many_status')
+      ..createSync();
+    for (int i = 0; i < 40; i++) {
+      File('${many.path}${_sep}f${i.toString().padLeft(2, '0')}.png')
+          .writeAsBytesSync(_png);
+    }
+
+    await _boot(
+      tester,
+      Builder(
+        builder: (BuildContext context) => MediaQuery(
+          // 실기기처럼 상태 표시줄·탭 바만큼 위 여백이 있는 상태.
+          data: MediaQuery.of(context).copyWith(
+            viewPadding: const EdgeInsets.only(top: 24),
+            padding: const EdgeInsets.only(top: 24),
+          ),
+          child: ShellInsets(
+            stripHeight: 64,
+            child: _screen(startPath: many.path),
+          ),
+        ),
+      ),
+    );
+
+    final Finder crumb = find.byKey(const Key('gm_breadcrumb'));
+    expect(crumb, findsOneWidget);
+    final double crumbBottom = tester.getBottomRight(crumb).dy;
+    // 첫 내용(그룹 머리글)은 경로 줄 아래에서 시작해야 가리지 않는다.
+    final Finder header = find.text('파일');
+    expect(header, findsOneWidget);
+    expect(tester.getTopLeft(header).dy, greaterThanOrEqualTo(crumbBottom));
   });
 
   testWidgets('보기 방식 메뉴 아이콘이 배치와 맞는다', (WidgetTester tester) async {

@@ -1371,6 +1371,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         final Map<String, GalleryEntry> byId = <String, GalleryEntry>{
           for (final GalleryEntry e in visible) e.path: e,
         };
+        // 본문은 앱바 뒤로 이어지므로(extendBodyBehindAppBar) 앱바가 먹은 상단
+        // 여백까지 여기(스캐폴드 위)에서 읽어 둔다. 그래야 스크롤 영역의 위 여백이
+        // 경로 줄(브레드크럼) 아래까지 내려와 내용이 경로 줄에 가리지 않는다.
+        final EdgeInsets chromeBars = _barInsets(context);
         return Scaffold(
           // 스크롤할 내용이 있으면 바를 겹쳐 그린다(숨을 때 본문이 밀리지 않게).
           // 스크롤할 것이 없으면(항목 적은 폴더) 겹치지 않게 해 경로 줄이 내용을 가리지 않게 한다.
@@ -1451,8 +1455,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                                 : Axis.vertical;
                                             final StaggerKind kind =
                                                 settings.entryStaggerKind;
-                                            final EdgeInsets bars =
-                                                _barInsets(viewContext);
+                                            // 스크롤 영역의 위 여백은 앱바(경로 줄 포함) 아래까지.
+                                            final EdgeInsets bars = chromeBars;
                                             // 스크롤할 것이 없으면(항목 적은 폴더) 내용 시작점을
                                             // 바 아래로 붙여 경로 줄이 내용을 가리지 않게 한다.
                                             final bool canScroll = _canScrub;
