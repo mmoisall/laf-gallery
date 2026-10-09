@@ -453,11 +453,28 @@ void main() {
     );
 
     // 미리보기를 왼쪽으로 밀면(다음 항목) 슬라이더 값이 따라 커진다.
+    double offset() => tester
+        .widget<ListView>(
+          find.descendant(
+            of: find.byKey(const Key('rd_scrub_preview')),
+            matching: find.byType(ListView),
+          ),
+        )
+        .controller!
+        .offset;
+    final double o0 = offset();
     await tester.drag(
       find.byKey(const Key('rd_scrub_preview')),
-      const Offset(-140, 0),
+      const Offset(-60, 0),
     );
     await tester.pumpAndSettle();
+    final double o1 = offset();
+    await tester.drag(
+      find.byKey(const Key('rd_scrub_preview')),
+      const Offset(-60, 0),
+    );
+    await tester.pumpAndSettle();
+    final double o2 = offset();
     final Slider after = tester.widget<Slider>(
       find.byKey(const Key('rd_scrubber')),
     );
@@ -465,6 +482,9 @@ void main() {
     expect(after.value, greaterThan(before.value));
     // 미는 것만으로는 페이지가 바뀌지 않는다.
     expect(state.imageIndex, 0);
+    // 민 만큼만 움직인다(항목 경계로 튕기지 않는다) — 손가락 따라 흐르듯.
+    expect(o1 - o0, closeTo(40, 6));
+    expect(o2 - o1, closeTo(o1 - o0, 6));
   });
 
   testWidgets('스크러버 미리보기는 화면 안에 뜨고, 손을 떼도 남는다',
@@ -500,6 +520,16 @@ void main() {
     expect(preview.right, lessThanOrEqualTo(screen.width));
     expect(preview.top, greaterThanOrEqualTo(0));
     expect(preview.bottom, lessThanOrEqualTo(screen.height));
+
+    // 뒤에 가운데 페이지가 크게(썸네일) 떠 있다.
+    final Finder big = find.byKey(const Key('rd_scrub_big'));
+    expect(big, findsOneWidget);
+    final Rect bigRect = tester.getRect(big);
+    expect(bigRect.width, greaterThan(preview.height * 0.8));
+    expect(bigRect.left, greaterThanOrEqualTo(0));
+    expect(bigRect.right, lessThanOrEqualTo(screen.width));
+    expect(bigRect.top, greaterThanOrEqualTo(0));
+    expect(bigRect.bottom, lessThanOrEqualTo(screen.height));
 
     // 손을 떼도 미리보기는 남아 있고, 바깥(뒷배경)을 누르면 닫힌다.
     await gesture.up();

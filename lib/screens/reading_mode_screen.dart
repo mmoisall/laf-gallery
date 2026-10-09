@@ -219,6 +219,12 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   int _previewFirst = 0;
   int _previewLast = 0;
   double _previewExtent = 0;
+
+  /// 미리보기를 열 때 한 번만 현재 위치로 맞췄는가.
+  bool _previewAligned = false;
+
+  /// 스트립 높이(빌드에서 계산) — 큰 미리보기와 겹치지 않게 쓴다.
+  double _previewStripH = 150;
   final LinkedHashMap<String, Uint8List?> _thumbCache =
       LinkedHashMap<String, Uint8List?>();
   static const int _thumbCap = 8;
@@ -1551,6 +1557,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     if (!_previewOpen) return;
     setState(() {
       _previewOpen = false;
+      _previewAligned = false;
       _scrubbing = false;
     });
   }
@@ -1594,12 +1601,12 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   }
 
   /// 슬라이더를 움직이면 미리보기 스크롤도 따라간다.
-  void _syncPreviewToValue() {
+  void _syncPreviewToValue({bool force = false}) {
     if (!_previewScroll.hasClients || _previewExtent <= 0) return;
     final int? target = _scrubTargetIndex(_scrubValue);
     if (target == null) return;
     final double offset = _previewOffsetFor(target);
-    if ((offset - _previewScroll.offset).abs() < 0.5) return;
+    if (!force && (offset - _previewScroll.offset).abs() < 0.5) return;
     _previewSyncing = true;
     _previewScroll.jumpTo(
       offset.clamp(0.0, _previewScroll.position.maxScrollExtent).toDouble(),
@@ -1744,7 +1751,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
             Positioned(bottom: 0, left: 0, right: 0, child: _buildBottomBar()),
           ],
           // 스크러버 미리보기: 하단바 위쪽에 뜨고, 손을 떼도 남아 있다.
-          // 바깥(뒷배경)을 누르면 닫히고, 한 장을 누르면 그 페이지로 간다.
+          // 뒤에 가운데 페이지를 크게, 앞에 스트립(밀어서 이동·눌러서 이동).
+          // 바깥(뒷배경)을 누르면 닫힌다.
           if (_previewOpen)
             Positioned(
               top: 0,
@@ -1758,9 +1766,32 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                       key: const Key('rd_scrub_backdrop'),
                       behavior: HitTestBehavior.opaque,
                       onTap: _closePreview,
+                      child: ColoredBox(
+                        color: Colors.black.withValues(alpha: 0.55),
+                      ),
                     ),
                   ),
-                  Center(child: _buildScrubPreview()),
+                  // 큰 미리보기(가운데 페이지).
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    top: 12,
+                    bottom: _previewStripH + 20,
+                    child: IgnorePointer(
+                      child: Center(
+                        child: _buildScrubBig(
+                          _scrubTargetIndex(_scrubValue),
+                        ),
+                      ),
+                    ),
+                  ),
+                  // 스트립(하단바 바로 위).
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: 8,
+                    child: Center(child: _buildScrubPreview()),
+                  ),
                 ],
               ),
             ),
@@ -2927,69 +2958,78 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     );
   }
 
-  /// 스크러버 미리보기: 가운데 = 지금 위치(현재 크기, 잘리지 않음),
-  /// 스크러버 미리보기.
+  /// 스크러버 미리보기(앞쪽 스트립).
   ///
-  /// 화면 안에 들어오는 크기로 카드를 늘어놓고(설정한 미리보기 장수만큼),
-  /// 좌우로 밀면 가운데 항목이 바뀌며 하단바(슬라이더)도 함께 움직인다.
-  /// 한 장을 누르면 그 페이지로 이동한다.
+  /// 전체 페이지를 담은 가로 목록이라 밀면 손가락을 그대로 따라온다
+  /// (가운데로 튕겨 돌아가지 않는다). 가운데 항목이 대상 페이지다.
   Widget _buildScrubPreview() {
     final int total = _pageCountOfCurrentKind();
     if (total <= 0) return const SizedBox.shrink();
     final double screenW = MediaQuery.sizeOf(context).width;
     // 한 화면에 3장 남짓 보이게 맞춰 화면 밖으로 잘리지 않게 한다.
-    final double cardW = ((screenW - 32) / 3.2).clamp(72.0, 132.0);
+    final double cardW = ((screenW - 32) / 3.4).clamp(64.0, 120.0);
     final double cardH = cardW * 4 / 3;
     const double gap = 8;
-    final int? target = _scrubTargetIndex(_scrubValue);
-    final int side = SettingsStore.instance.bookPreviewCount.clamp(1, 8);
-    final int first = ((target ?? 0) - side).clamp(0, total - 1);
-    final int last = ((target ?? 0) + side).clamp(0, total - 1);
-    _previewFirst = first;
-    _previewLast = last;
+    _previewStripH = cardH + 30;
+    _previewFirst = 0;
+    _previewLast = total - 1;
     _previewExtent = cardW + gap;
-    // 스크롤이 붙은 뒤 가운데 항목에 맞춘다(슬라이더로 열었을 때).
-    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-      if (mounted && _previewOpen) _syncPreviewToValue();
-    });
-    final double stripW = math.min(screenW - 24, _previewExtent * 5);
-    return Container(
+    // 스크롤이 붙은 뒤 한 번만 지금 위치에 맞춘다(그 뒤로는 건드리지 않는다).
+    if (!_previewAligned) {
+      _previewAligned = true;
+      WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+        if (mounted && _previewOpen) _syncPreviewToValue(force: true);
+      });
+    }
+    final int? target = _scrubTargetIndex(_scrubValue);
+    final double stripW = screenW - 24;
+    return SizedBox(
       key: const Key('rd_scrub_preview'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+      width: stripW,
+      height: cardH + 30,
+      child: ListView.builder(
+        controller: _previewScroll,
+        scrollDirection: Axis.horizontal,
+        itemExtent: _previewExtent,
+        itemCount: total,
+        // 가운데 항목이 정확히 가운데 오도록 양쪽을 같은 만큼 띄운다.
+        padding: EdgeInsets.symmetric(
+          horizontal: (stripW - _previewExtent) / 2,
+        ),
+        itemBuilder: (BuildContext c, int i) => _scrubCard(
+          index: i,
+          current: i == target,
+          cardW: cardW,
+          cardH: cardH,
+        ),
+      ),
+    );
+  }
+
+  /// 미리보기 뒤에 크게 띄우는, 지금 가운데에 있는 페이지.
+  Widget _buildScrubBig(int? index) {
+    if (index == null) return const SizedBox.shrink();
+    final Size screen = MediaQuery.sizeOf(context);
+    final double w = math.min(screen.width * 0.72, 420);
+    final double h = screen.height * 0.46;
+    return Container(
+      key: const Key('rd_scrub_big'),
+      width: w,
+      height: h,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: const Color(0xCC101010),
-        borderRadius: BorderRadius.circular(16),
+        color: const Color(0x33000000),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.white24),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.45),
+            color: Colors.black.withValues(alpha: 0.5),
             blurRadius: 24,
-            spreadRadius: -4,
+            spreadRadius: -6,
           ),
         ],
       ),
-      child: SizedBox(
-        width: stripW,
-        height: cardH + 24,
-        child: ListView.builder(
-          controller: _previewScroll,
-          scrollDirection: Axis.horizontal,
-          itemExtent: _previewExtent,
-          itemCount: last - first + 1,
-          // 가운데 항목이 정확히 가운데 오도록 양쪽을 같은 만큼 띄운다.
-          padding: EdgeInsets.symmetric(
-            horizontal: ((stripW - 16) - _previewExtent) / 2,
-          ),
-          itemBuilder: (BuildContext c, int i) {
-            final int index = first + i;
-            return _scrubCard(
-              index: index,
-              current: index == target,
-              cardW: cardW,
-              cardH: cardH,
-            );
-          },
-        ),
-      ),
+      child: _scrubNeighborThumb(index),
     );
   }
 
