@@ -510,6 +510,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     return EntryView(
       mode: SettingsStore.instance.entryViewMode,
       columns: SettingsStore.instance.entryColumns,
+      staggerKind: SettingsStore.instance.entryStaggerKind,
       shrinkWrap: true,
       // 갤모드 일반 미디어와 같은 타일: 모서리 라운딩 없음.
       tileRadius: 0,
@@ -616,11 +617,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     return base.isEmpty ? e.name : base;
   }
 
-  /// 북마크 부제: '3/300'(현재/전체). 전체를 모르면 현재 페이지만.
+  /// 북마크 부제: '12/81 · 15%'(현재/전체 + 진행률). 전체를 모르면 현재 페이지만.
   String _bookmarkProgress(FavoriteEntry e) {
     final int page = e.index + 1;
     final int total = HistoryStore.instance.byId(_pathOf(e))?.pageCount ?? 0;
-    return total > 1 ? '$page/$total' : '$page';
+    if (total <= 1) return '$page';
+    final int pct = (page / total * 100).round();
+    return '$page/$total · $pct%';
   }
 
   /// 북마크를 누르면 미리보기 없이 리딩모드로 그 페이지/항목을 바로 연다.

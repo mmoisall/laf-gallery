@@ -224,6 +224,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   /// 미리보기를 열 때 한 번만 현재 위치로 맞췄는가.
   bool _previewAligned = false;
 
+  /// 방금 담은 북마크(그룹으로 옮기기 버튼을 잠깐 보여 준다).
+  String? _pendingGroupBookmark;
+  Timer? _groupHintTimer;
+
   /// 스트립 높이(빌드에서 계산) — 큰 미리보기와 겹치지 않게 쓴다.
   double _previewStripH = 150;
   final LinkedHashMap<String, Uint8List?> _thumbCache =
@@ -339,6 +343,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     _labelTimer?.cancel();
     _scrollCooldown?.cancel();
     _historyTimer?.cancel();
+    _groupHintTimer?.cancel();
     // 화면을 닫을 때 마지막 위치를 즉시 반영한다.
     _commitHistory();
     _imageController.dispose();
@@ -2750,7 +2755,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   ///
   /// 실제 파일 경로가 확인될 때만 북마크한다(SAF 문서 id·지연 경로는 제외).
   String? get _bookmarkPath {
-    final ReadingItem item = _current;
+    final ReadingItem item = _visibleItem;
     if (item.kind == ReadingItemKind.book) {
       return item.path.isEmpty ? null : item.path;
     }
@@ -2761,8 +2766,12 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   }
 
   /// 북마크 위치(책은 페이지, 그 밖의 항목은 목록 순번).
-  int get _bookmarkIndex =>
-      _current.kind == ReadingItemKind.book ? _bookPage : _itemIndex;
+  int get _bookmarkIndex {
+    final ReadingItem item = _visibleItem;
+    if (item.kind == ReadingItemKind.book) return _bookPage;
+    final int at = widget.items.indexOf(item);
+    return at >= 0 ? at : _itemIndex;
+  }
 
   bool get _bookmarked {
     final String? path = _bookmarkPath;
@@ -2771,7 +2780,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
 
   /// 즐겨찾기(북마크) 목록에 보일 이름.
   String _bookmarkName(String container) {
-    final ReadingItem item = _current;
+    final ReadingItem item = _visibleItem;
     if (item.kind == ReadingItemKind.book) {
       return tr('{name} {page}페이지')
           .replaceAll('{name}', item.name)
@@ -2787,14 +2796,57 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       _snack(tr('이 항목은 북마크할 수 없습니다'));
       return;
     }
+    final String id = favoriteBookmarkId(path, _bookmarkIndex);
     final bool on = FavoritesStore.instance.toggleBookmark(
       path: path,
       name: _bookmarkName(path),
       index: _bookmarkIndex,
       location: parentOf(path),
     );
-    setState(() {});
+    _groupHintTimer?.cancel();
+    setState(() {
+      // 추가했을 때만 '그룹으로 옮기기'를 잠깐 보여 준다.
+      _pendingGroupBookmark = on ? id : null;
+    });
+    if (on) {
+      _groupHintTimer = Timer(const Duration(seconds: 6), () {
+        if (mounted) setState(() => _pendingGroupBookmark = null);
+      });
+    }
     _snack(on ? tr('북마크에 추가했습니다') : tr('북마크에서 제거했습니다'));
+  }
+
+  /// 방금 담은 북마크를 그룹으로 옮긴다(그룹이 없으면 안내).
+  Future<void> _moveBookmarkToGroup() async {
+    final String? id = _pendingGroupBookmark;
+    if (id == null) return;
+    final List<FavoriteGroup> groups = FavoritesStore.instance.groups;
+    if (groups.isEmpty) {
+      _snack(tr('그룹이 없습니다. 즐겨찾기 탭에서 만들 수 있습니다'));
+      return;
+    }
+    final String? picked = await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => SimpleDialog(
+        title: Text(tr('그룹으로 옮기기')),
+        children: <Widget>[
+          for (final FavoriteGroup g in groups)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(ctx).pop(g.id),
+              child: Text(g.name),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(ctx).pop(''),
+            child: Text(tr('그룹 없음(기본)')),
+          ),
+        ],
+      ),
+    );
+    if (picked == null || !mounted) return;
+    FavoritesStore.instance.setEntryGroup(id, picked.isEmpty ? null : picked);
+    _groupHintTimer?.cancel();
+    setState(() => _pendingGroupBookmark = null);
+    _snack(tr('그룹으로 옮겼습니다'));
   }
 
   Widget _buildToolbarRow() {
@@ -2871,6 +2923,15 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                           ? Icons.bookmark
                           : Icons.bookmark_border,
                       onPressed: _toggleBookmark,
+                    ),
+                  // 방금 북마크를 추가했으면 잠깐 '그룹으로 옮기기'를 띄운다.
+                  if (_pendingGroupBookmark != null)
+                    _iconButton(
+                      key: const Key('rd_bookmark_group'),
+                      tooltip: tr('그룹으로 옮기기'),
+                      label: tr('그룹'),
+                      icon: Icons.folder_special_outlined,
+                      onPressed: _moveBookmarkToGroup,
                     ),
                   _iconButton(
                     key: const Key('rd_gap'),

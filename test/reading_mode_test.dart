@@ -818,6 +818,75 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
   });
 
+  testWidgets('사진을 넘기면 북마크 버튼이 그 사진 상태로 갱신되고, 사진마다 따로 담긴다',
+      (WidgetTester tester) async {
+    await writeImages(tester);
+    final ReadingModeScreenState state = await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+      ReadingItem.image('b', img2),
+    ]);
+    await openToolbar(tester);
+
+    Finder markIcon(IconData icon) => find.descendant(
+      of: find.byKey(const Key('rd_bookmark')),
+      matching: find.byIcon(icon),
+    );
+    expect(markIcon(Icons.bookmark_border), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('rd_bookmark')));
+    await tester.pump();
+    expect(markIcon(Icons.bookmark), findsOneWidget);
+
+    // 다음 사진으로 넘기면 버튼이 '아직 안 담김'으로 갱신된다.
+    await tester.drag(find.byKey(const Key('rd_pager')), const Offset(-1200, 0));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump();
+    expect(state.imageIndex, 1, reason: '다음 사진으로 넘어가야 한다');
+    expect(markIcon(Icons.bookmark_border), findsOneWidget);
+
+    // 넘긴 사진도 담을 수 있다(앞 사진 북마크는 그대로 남는다).
+    await tester.tap(find.byKey(const Key('rd_bookmark')));
+    await tester.pump();
+    expect(
+      FavoritesStore.instance.entries
+          .where((FavoriteEntry e) => e.path == dir.path)
+          .length,
+      2,
+      reason: '사진마다 따로 담긴다',
+    );
+    await tester.pump(const Duration(seconds: 7));
+  });
+
+  testWidgets('북마크를 담으면 잠깐 그룹으로 옮기기 버튼이 뜨고, 그룹을 고르면 옮겨진다',
+      (WidgetTester tester) async {
+    final String cbz = await writeBook(tester);
+    await pumpScreen(tester, <ReadingItem>[ReadingItem.book('test.cbz', cbz)]);
+    await settleAsync(tester);
+    await openToolbar(tester);
+
+    // 담기 전에는 그룹 버튼이 없다.
+    expect(find.byKey(const Key('rd_bookmark_group')), findsNothing);
+    await tester.tap(find.byKey(const Key('rd_bookmark')));
+    await tester.pump();
+    expect(find.byKey(const Key('rd_bookmark_group')), findsOneWidget);
+
+    FavoritesStore.instance.addGroup('여행');
+    final FavoriteGroup g = FavoritesStore.instance.groups.last;
+    await tester.tap(find.byKey(const Key('rd_bookmark_group')));
+    await settleAsync(tester);
+    await tester.tap(find.text('여행'));
+    await settleAsync(tester);
+
+    final FavoriteEntry e = FavoritesStore.instance.entries.firstWhere(
+      (FavoriteEntry x) => x.path == cbz,
+    );
+    expect(e.groupId, g.id);
+    // 옮기고 나면 임시 버튼은 사라진다.
+    expect(find.byKey(const Key('rd_bookmark_group')), findsNothing);
+    await tester.pump(const Duration(seconds: 7));
+  });
+
   testWidgets('사진을 읽다 북마크하면 담긴 폴더와 순번으로 담긴다',
       (WidgetTester tester) async {
     await writeImages(tester);
