@@ -401,7 +401,8 @@ void main() {
     expect(find.byType(BackdropFilter), findsNWidgets(2));
   });
 
-  testWidgets('하단 진행도바 드래그 -> 인덱스 이동', (WidgetTester tester) async {
+  testWidgets('하단 진행도바로는 이동하지 않고, 미리보기를 눌러야 이동한다',
+      (WidgetTester tester) async {
     final Uint8List bytes = await makePng(tester);
     File(img1).writeAsBytesSync(bytes);
 
@@ -415,16 +416,59 @@ void main() {
     expect(find.byKey(const Key('rd_scrubber')), findsOneWidget);
     expect(state.imageIndex, 0);
 
+    // 슬라이더를 끝까지 밀고 손을 떼도 이동하지 않는다.
     await tester.drag(
       find.byKey(const Key('rd_scrubber')),
       const Offset(600, 0),
     );
     await tester.pumpAndSettle();
+    expect(state.imageIndex, 0);
+    // 미리보기는 남아 있다.
+    expect(find.byKey(const Key('rd_scrub_preview')), findsOneWidget);
 
+    // 미리보기에서 3번째 장을 누르면 그 페이지로 이동하고 미리보기가 닫힌다.
+    await tester.tap(find.byKey(const ValueKey<String>('rd_scrub_card_2')));
+    await tester.pumpAndSettle();
     expect(state.imageIndex, 2);
+    expect(find.byKey(const Key('rd_scrub_preview')), findsNothing);
   });
 
-  testWidgets('스크러버 드래그 중 미리보기 라벨', (WidgetTester tester) async {
+  testWidgets('미리보기를 좌우로 밀면 하단바(슬라이더)도 함께 움직인다',
+      (WidgetTester tester) async {
+    final Uint8List bytes = await makePng(tester);
+    File(img1).writeAsBytesSync(bytes);
+    final ReadingModeScreenState state = await pumpScreen(tester, <ReadingItem>[
+      for (int i = 0; i < 8; i++) ReadingItem.image('p$i', img1),
+    ]);
+    await openToolbar(tester);
+
+    // 슬라이더를 살짝 밀어 미리보기를 연다.
+    await tester.drag(
+      find.byKey(const Key('rd_scrubber')),
+      const Offset(60, 0),
+    );
+    await tester.pumpAndSettle();
+    final Slider before = tester.widget<Slider>(
+      find.byKey(const Key('rd_scrubber')),
+    );
+
+    // 미리보기를 왼쪽으로 밀면(다음 항목) 슬라이더 값이 따라 커진다.
+    await tester.drag(
+      find.byKey(const Key('rd_scrub_preview')),
+      const Offset(-140, 0),
+    );
+    await tester.pumpAndSettle();
+    final Slider after = tester.widget<Slider>(
+      find.byKey(const Key('rd_scrubber')),
+    );
+
+    expect(after.value, greaterThan(before.value));
+    // 미는 것만으로는 페이지가 바뀌지 않는다.
+    expect(state.imageIndex, 0);
+  });
+
+  testWidgets('스크러버 미리보기는 화면 안에 뜨고, 손을 떼도 남는다',
+      (WidgetTester tester) async {
     final Uint8List bytes = await makePng(tester);
     File(img1).writeAsBytesSync(bytes);
 
@@ -443,30 +487,27 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const Key('rd_scrub_preview')), findsOneWidget);
-    // 가운데 이름(반투명 배경) + 각 장 아래 페이지 번호.
-    expect(find.text('a'), findsWidgets);
+    // 각 장 아래에 페이지 번호가 붙는다.
     expect(find.text('1'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
 
-    // 가운데 썸네일은 2배(288x384)로, 미리보기 카드는 화면 가운데에 뜬다.
-    final Finder box = find.descendant(
-      of: find.byKey(const Key('rd_scrub_preview')),
-      matching: find.byWidgetPredicate(
-        (Widget w) =>
-            (w is SizedBox && w.width == 288 && w.height == 384) ||
-            (w is Image && w.width == 288 && w.height == 384),
-      ),
-    );
-    expect(box, findsWidgets);
+    // 미리보기가 화면 밖으로 잘리지 않는다.
     final Size screen = tester.view.physicalSize / tester.view.devicePixelRatio;
-    final Offset card = tester.getCenter(
+    final Rect preview = tester.getRect(
       find.byKey(const Key('rd_scrub_preview')),
     );
-    expect(card.dx, closeTo(screen.width / 2, 1));
-    expect(card.dy, closeTo(screen.height / 2, 1));
+    expect(preview.left, greaterThanOrEqualTo(0));
+    expect(preview.right, lessThanOrEqualTo(screen.width));
+    expect(preview.top, greaterThanOrEqualTo(0));
+    expect(preview.bottom, lessThanOrEqualTo(screen.height));
 
+    // 손을 떼도 미리보기는 남아 있고, 바깥(뒷배경)을 누르면 닫힌다.
     await gesture.up();
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('rd_scrub_preview')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('rd_scrub_backdrop')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('rd_scrub_preview')), findsNothing);
   });
 

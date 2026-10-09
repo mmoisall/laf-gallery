@@ -203,8 +203,22 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   // 진행도/미리보기
   bool _scrubbing = false;
   double _scrubValue = 0;
-  Uint8List? _previewBytes;
-  int _previewToken = 0;
+  /// 스크러버 미리보기가 떠 있는가.
+  ///
+  /// 손을 떼도 남아 있고(바로 이동하지 않는다), 미리보기 한 장을 누르거나
+  /// 미리보기 바깥(뒷배경)을 누르면 닫힌다.
+  bool _previewOpen = false;
+
+  /// 미리보기 가로 스크롤. 하단바(슬라이더)와 서로 맞물린다.
+  final ScrollController _previewScroll = ScrollController();
+
+  /// 스크롤↔슬라이더 되먹임 방지.
+  bool _previewSyncing = false;
+
+  /// 미리보기 스트립 기하(빌드에서 계산) — 스크롤 위치와 항목 번호를 맞바꾼다.
+  int _previewFirst = 0;
+  int _previewLast = 0;
+  double _previewExtent = 0;
   final LinkedHashMap<String, Uint8List?> _thumbCache =
       LinkedHashMap<String, Uint8List?>();
   static const int _thumbCap = 8;
@@ -269,6 +283,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   void initState() {
     super.initState();
     _zoomTc.addListener(_syncZoomed);
+    _previewScroll.addListener(_onPreviewScroll);
     _itemIndex = _resolveStartIndex();
     _startItemIndex = _itemIndex;
     _contentKey = widget.items.isEmpty
@@ -321,6 +336,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     _commitHistory();
     _imageController.dispose();
     _imageScroll.dispose();
+    _previewScroll.dispose();
     _bookController.dispose();
     _bookScroll.dispose();
     _textScroll.dispose();
@@ -872,8 +888,6 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       _bookPage = 0;
       _scrubbing = false;
       _scrubValue = 0;
-      _previewBytes = null;
-      _previewToken++;
       _thumbCache.clear();
     });
     old?.dispose();
@@ -1523,33 +1537,104 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     return i < 0 ? 0 : i;
   }
 
-  void _startScrub() {
-    final double v = _progress;
+  /// 미리보기를 연다(슬라이더를 잡으면).
+  void _openPreview() {
+    if (_previewOpen) return;
     setState(() {
-      _scrubbing = true;
-      _scrubValue = v;
+      _previewOpen = true;
+      _scrubValue = _progress;
     });
-    _loadPreviewThumb(v);
+  }
+
+  /// 미리보기를 닫는다(이동하지 않는다).
+  void _closePreview() {
+    if (!_previewOpen) return;
+    setState(() {
+      _previewOpen = false;
+      _scrubbing = false;
+    });
+  }
+
+  void _startScrub() {
+    setState(() {
+      _previewOpen = true;
+      _scrubbing = true;
+      _scrubValue = _progress;
+    });
   }
 
   void _updateScrub(double t) {
     final double v = t.clamp(0, 1).toDouble();
     setState(() {
+      _previewOpen = true;
       _scrubbing = true;
       _scrubValue = v;
     });
-    _loadPreviewThumb(v);
+    _syncPreviewToValue();
   }
 
+  /// 손을 떼도 이동하지 않는다 — 미리보기는 남아 있고, 눌러야 이동한다.
   void _endScrub(double t) {
-    final double v = t.clamp(0, 1).toDouble();
     setState(() {
       _scrubbing = false;
-      _scrubValue = v;
-      _previewBytes = null;
+      _scrubValue = t.clamp(0, 1).toDouble();
     });
-    _previewToken++;
-    _jumpToProgress(v);
+  }
+
+  /// 항목/페이지 번호 → 진행도(0~1). [_progress]와 같은 규칙.
+  double _progressOfIndex(int index) {
+    final int count = switch (_current.kind) {
+      ReadingItemKind.book => _book?.pageCount ?? 0,
+      ReadingItemKind.image => _imageItems.length,
+      ReadingItemKind.video => _videoItems.length,
+      ReadingItemKind.text => 0,
+    };
+    if (count <= 1) return 0;
+    return (index / (count - 1)).clamp(0.0, 1.0);
+  }
+
+  /// 슬라이더를 움직이면 미리보기 스크롤도 따라간다.
+  void _syncPreviewToValue() {
+    if (!_previewScroll.hasClients || _previewExtent <= 0) return;
+    final int? target = _scrubTargetIndex(_scrubValue);
+    if (target == null) return;
+    final double offset = _previewOffsetFor(target);
+    if ((offset - _previewScroll.offset).abs() < 0.5) return;
+    _previewSyncing = true;
+    _previewScroll.jumpTo(
+      offset.clamp(0.0, _previewScroll.position.maxScrollExtent).toDouble(),
+    );
+    _previewSyncing = false;
+  }
+
+  /// 미리보기에서 항목 번호가 가운데 오는 스크롤 위치.
+  double _previewOffsetFor(int index) =>
+      (index - _previewFirst) * _previewExtent;
+
+  /// 가운데에 온 항목 번호(스크롤 위치에서).
+  int _previewIndexAtOffset(double offset) {
+    if (_previewExtent <= 0) return _previewFirst;
+    return (_previewFirst + offset / _previewExtent)
+        .round()
+        .clamp(_previewFirst, _previewLast);
+  }
+
+  /// 미리보기에서 고른 항목으로 이동하고 미리보기를 닫는다.
+  void _jumpToPreviewIndex(int index) {
+    _closePreview();
+    _jumpToProgress(_progressOfIndex(index));
+  }
+
+  /// 미리보기를 좌우로 밀면 가운데 항목이 바뀌고 슬라이더도 따라간다.
+  void _onPreviewScroll() {
+    if (_previewSyncing || !_previewOpen) return;
+    if (!_previewScroll.hasClients) return;
+    final ScrollPosition pos = _previewScroll.position;
+    if (pos.viewportDimension <= 0 || pos.maxScrollExtent <= 0) return;
+    final int index = _previewIndexAtOffset(pos.pixels);
+    final int? target = _scrubTargetIndex(_scrubValue);
+    if (target == index) return;
+    setState(() => _scrubValue = _progressOfIndex(index));
   }
 
   void _jumpToProgress(double t) {
@@ -1620,34 +1705,6 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     return bytes;
   }
 
-  Future<void> _loadPreviewThumb(double t) async {
-    final int token = ++_previewToken;
-    Uint8List? bytes;
-    switch (_current.kind) {
-      case ReadingItemKind.book:
-        final BookDocument? doc = _book;
-        if (doc != null) {
-          final int page = _indexForProgress(t, doc.pageCount);
-          bytes = await _thumbFor('book:$page', () => doc.pageBytes(page));
-        }
-      case ReadingItemKind.image:
-        final int idx = _indexForProgress(t, _imageItems.length);
-        final ReadingItem item = _imageItems[idx];
-        final String? path = await _pathFor(item);
-        if (path != null && path.isNotEmpty) {
-          bytes = await _thumbFor('img:$path', () async {
-            final File f = File(path);
-            return f.existsSync() ? f.readAsBytes() : null;
-          });
-        }
-      case ReadingItemKind.video:
-      case ReadingItemKind.text:
-        bytes = null;
-    }
-    if (!mounted || token != _previewToken) return;
-    setState(() => _previewBytes = bytes);
-  }
-
   // --------------------------------------------------------------- build
 
   @override
@@ -1686,11 +1743,25 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
             Positioned(top: 0, left: 0, right: 0, child: _buildTopOverlay()),
             Positioned(bottom: 0, left: 0, right: 0, child: _buildBottomBar()),
           ],
-          // 스크러버를 잡는 동안: 대상 썸네일을 화면 가운데에 크게 띄운다.
-          if (_scrubbing)
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Center(child: _buildScrubPreview()),
+          // 스크러버 미리보기: 하단바 위쪽에 뜨고, 손을 떼도 남아 있다.
+          // 바깥(뒷배경)을 누르면 닫히고, 한 장을 누르면 그 페이지로 간다.
+          if (_previewOpen)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              bottom: 64 + MediaQuery.paddingOf(context).bottom,
+              child: Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: GestureDetector(
+                      key: const Key('rd_scrub_backdrop'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: _closePreview,
+                    ),
+                  ),
+                  Center(child: _buildScrubPreview()),
+                ],
               ),
             ),
           // 바가 숨겨졌을 때만: 페이지 현황을 좌상단에 옅게 띄운다.
@@ -2842,7 +2913,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
               ),
               child: Slider(
                 key: const Key('rd_scrubber'),
-                value: (_scrubbing ? _scrubValue : _progress)
+                value: (_scrubbing || _previewOpen ? _scrubValue : _progress)
                     .clamp(0.0, 1.0)
                     .toDouble(),
                 onChangeStart: (double _) => _startScrub(),
@@ -2857,45 +2928,34 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   }
 
   /// 스크러버 미리보기: 가운데 = 지금 위치(현재 크기, 잘리지 않음),
-  /// 좌우 이전·다음 두 장씩이 **서로 겹치며** 뒤로 갈수록 작아지고 옅어진다.
-  /// 각 장 아래에 몇 페이지인지, 가운데 아래에는 반투명 배경으로 이름을 띄운다.
+  /// 스크러버 미리보기.
+  ///
+  /// 화면 안에 들어오는 크기로 카드를 늘어놓고(설정한 미리보기 장수만큼),
+  /// 좌우로 밀면 가운데 항목이 바뀌며 하단바(슬라이더)도 함께 움직인다.
+  /// 한 장을 누르면 그 페이지로 이동한다.
   Widget _buildScrubPreview() {
-    const double w = 144;
-    const double h = 192;
-    // 가까운 이웃/먼 이웃의 가로 간격(카드 폭보다 작아 서로 겹친다).
-    // 가운데가 288로 커져도 화면(360~) 안에 들어오도록 잡는다.
-    const double step1 = 120;
-    const double step2 = 168;
-    final int? center = _scrubTargetIndex(_scrubValue);
     final int total = _pageCountOfCurrentKind();
-    bool valid(int? i) => i != null && i >= 0 && i < total;
-
-    final List<Widget> layers = <Widget>[];
-    // 뒤에 그릴 것부터: 먼 이웃 → 가까운 이웃 → 가운데(맨 위).
-    for (final int off in <int>[-2, 2, -1, 1]) {
-      final int? idx = center == null ? null : center + off;
-      if (!valid(idx)) continue;
-      layers.add(
-        Positioned(
-          left: step2 + off * (off.abs() == 1 ? step1 : step2) - w / 2,
-          top: 0,
-          child: _scrubCard(index: idx, center: false, distance: off.abs()),
-        ),
-      );
-    }
-    if (valid(center)) {
-      layers.add(
-        Positioned(
-          left: step2 - w / 2,
-          top: 0,
-          child: _scrubCard(index: center, center: true, distance: 0),
-        ),
-      );
-    }
-
+    if (total <= 0) return const SizedBox.shrink();
+    final double screenW = MediaQuery.sizeOf(context).width;
+    // 한 화면에 3장 남짓 보이게 맞춰 화면 밖으로 잘리지 않게 한다.
+    final double cardW = ((screenW - 32) / 3.2).clamp(72.0, 132.0);
+    final double cardH = cardW * 4 / 3;
+    const double gap = 8;
+    final int? target = _scrubTargetIndex(_scrubValue);
+    final int side = SettingsStore.instance.bookPreviewCount.clamp(1, 8);
+    final int first = ((target ?? 0) - side).clamp(0, total - 1);
+    final int last = ((target ?? 0) + side).clamp(0, total - 1);
+    _previewFirst = first;
+    _previewLast = last;
+    _previewExtent = cardW + gap;
+    // 스크롤이 붙은 뒤 가운데 항목에 맞춘다(슬라이더로 열었을 때).
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (mounted && _previewOpen) _syncPreviewToValue();
+    });
+    final double stripW = math.min(screenW - 24, _previewExtent * 5);
     return Container(
       key: const Key('rd_scrub_preview'),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
       decoration: BoxDecoration(
         color: const Color(0xCC101010),
         borderRadius: BorderRadius.circular(16),
@@ -2908,86 +2968,68 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         ],
       ),
       child: SizedBox(
-        width: step2 * 2,
-        height: h + 26,
-        child: Stack(clipBehavior: Clip.none, children: layers),
+        width: stripW,
+        height: cardH + 24,
+        child: ListView.builder(
+          controller: _previewScroll,
+          scrollDirection: Axis.horizontal,
+          itemExtent: _previewExtent,
+          itemCount: last - first + 1,
+          // 가운데 항목이 정확히 가운데 오도록 양쪽을 같은 만큼 띄운다.
+          padding: EdgeInsets.symmetric(
+            horizontal: ((stripW - 16) - _previewExtent) / 2,
+          ),
+          itemBuilder: (BuildContext c, int i) {
+            final int index = first + i;
+            return _scrubCard(
+              index: index,
+              current: index == target,
+              cardW: cardW,
+              cardH: cardH,
+            );
+          },
+        ),
       ),
     );
   }
 
-  /// 미리보기 한 장. [index]가 null이면 빈 자리.
+  /// 미리보기 한 장(누르면 그 페이지로 이동).
   Widget _scrubCard({
-    required int? index,
-    required bool center,
-    required int distance,
+    required int index,
+    required bool current,
+    required double cardW,
+    required double cardH,
   }) {
-    // 가운데 288x384(2배), 이웃도 같은 크기로 두고 배율로만 줄인다(겹침 유지).
-    const double w = 288;
-    const double h = 384;
-    final Widget box;
-    if (index == null) {
-      box = const SizedBox(width: w, height: h);
-    } else if (center && _previewBytes != null) {
-      box = Image.memory(
-        _previewBytes!,
-        width: w,
-        height: h,
-        // 가운데: 잘리지 않게 담는다.
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        errorBuilder: (BuildContext c, Object e, StackTrace? s) =>
-            const SizedBox(width: w, height: h),
-      );
-    } else {
-      box = SizedBox(width: w, height: h, child: _scrubNeighborThumb(index));
-    }
-    return Opacity(
-      opacity: center ? 1 : (distance == 1 ? 0.72 : 0.45),
-      child: Transform.scale(
-        scale: center ? 1 : (distance == 1 ? 0.62 : 0.42),
+    return GestureDetector(
+      key: ValueKey<String>('rd_scrub_card_$index'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _jumpToPreviewIndex(index),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            SizedBox(
-              width: w,
-              height: h,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  box,
-                  // 가운데 아래: 반투명 배경으로 이름.
-                  if (center && index != null)
-                    Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 4),
-                        color: Colors.black.withValues(alpha: 0.55),
-                        child: Text(
-                          _scrubNameAt(index),
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
+            Container(
+              width: cardW,
+              height: cardH,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.06),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(
+                  color: current ? const Color(0xFF7FB0FF) : Colors.white24,
+                  width: current ? 2 : 1,
+                ),
               ),
+              child: _scrubNeighborThumb(index),
             ),
-            const SizedBox(height: 6),
-            // 각 장 아래: 몇 페이지(항목)인지.
+            const SizedBox(height: 4),
             Text(
-              index == null ? '' : '${index + 1}',
+              '${index + 1}',
               style: TextStyle(
-                color: Colors.white.withValues(alpha: center ? 0.95 : 0.7),
-                fontSize: center ? 13 : 12,
-                fontWeight: center ? FontWeight.w700 : FontWeight.w500,
+                color: Colors.white.withValues(alpha: current ? 0.95 : 0.7),
+                fontSize: current ? 13 : 11,
+                fontWeight: current ? FontWeight.w700 : FontWeight.w500,
               ),
             ),
           ],
