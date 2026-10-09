@@ -750,6 +750,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   }
 
   void _enter(GalleryEntry dir) {
+    // 로딩이 느릴 때 같은 타일을 여러 번 누르면 같은 폴더가 브레드크럼에
+    // 여러 번 쌓이므로, 불러오는 중이거나 이미 그 폴더면 무시한다.
+    if (_loading) return;
+    if (_navStack.isNotEmpty && _navStack[_navIndex].path == dir.path) return;
     setState(() {
       if (_navIndex < _navStack.length - 1) {
         _navStack.removeRange(_navIndex + 1, _navStack.length);

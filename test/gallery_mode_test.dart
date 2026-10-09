@@ -317,6 +317,25 @@ void main() {
     expect(find.text('sub'), findsNothing);
   });
 
+  testWidgets('폴더를 연속으로 눌러도 브레드크럼에 한 번만 쌓인다',
+      (WidgetTester tester) async {
+    await _boot(tester, _screen(startPath: root.path));
+
+    // 로딩이 끝나기 전에 같은 타일을 여러 번 누른다(느린 로딩에서 생기는 연타).
+    await tester.tap(find.text('sub'));
+    await tester.tap(find.text('sub'), warnIfMissed: false);
+    await tester.tap(find.text('sub'), warnIfMissed: false);
+    await _act(tester, () => Future<void>.value());
+
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('gm_breadcrumb')),
+        matching: find.text('sub'),
+      ),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('하단바 새 폴더 버튼으로 폴더를 만든다', (WidgetTester tester) async {
     await _boot(tester, _screen(startPath: root.path));
 
