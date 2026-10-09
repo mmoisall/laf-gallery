@@ -1,7 +1,11 @@
-LAF Gallery — 출시 노트(릴리스 노트) 한국어 / English
-Play Console > (버전 만들기) > 출시 노트 칸에 언어별로 붙여넣습니다. 각 500자 이내.
+LAF Gallery — 스토어 기본 정보 + 출시 노트 (한국어 / English)
+앱 이름·간단한 설명은 스토어 등록정보의 해당 칸에, 출시 노트는 버전 만들기 화면의 출시 노트 칸에 넣습니다.
+(전체 설명은 store/listing-ko-en.txt 또는 listing-ko-en.csv 참고)
 
 [ko]
+앱 이름: LAF Gallery
+간단한 설명(80자 이내): 사진·만화를 한 곳에서 — 갤러리, 만화 리더(ZIP·RAR·PDF), 네트워크 폴더까지.
+출시 노트(500자 이내):
 Google Play 첫 출시입니다.
 
 • 갤러리모드: 격자·엇갈림·목록 배치, 열 수 조절, 스크러버 빠른 이동, 새 폴더·이름 변경·삭제
@@ -13,6 +17,9 @@ Google Play 첫 출시입니다.
 • 광고·분석·데이터 수집 없음
 
 [en-US]
+앱 이름: LAF Gallery
+간단한 설명(80자 이내): Photos, comics and network folders — one fast viewer. No ads, no tracking.
+출시 노트(500자 이내):
 First release on Google Play.
 
 • Gallery mode: grid, staggered or list layouts, column count, scrubber, create folder, rename, delete
