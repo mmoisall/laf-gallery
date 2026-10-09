@@ -177,7 +177,31 @@ void main() {
     expect(inGallery(find.text('note.txt')), findsNothing);
   });
 
-  testWidgets('스트립은 끄는 동안 손가락을 따라 미끄러지고, 놓으면 이어서 멈춘다', (
+  testWidgets('설정을 끄면 스트립이 가까운 항목에 붙는다', (WidgetTester tester) async {
+    SettingsStore.instance.setPreviewStripFlow(false);
+    final String folder = await writeFolder(tester);
+    await pump(tester, folder, null);
+    await tester.pumpAndSettle();
+
+    final Finder stack = find.byKey(const Key('folder_preview_stack'));
+    final Finder third = find.byKey(const ValueKey<String>('folder_preview_2'));
+    final double rest = tester.getTopLeft(third).dx;
+
+    // 반 칸쯤만 밀고 놓는다(가까운 항목 = 원래 자리).
+    final TestGesture g = await tester.startGesture(tester.getCenter(stack));
+    await g.moveBy(const Offset(-40, 0));
+    await tester.pump();
+    await g.moveBy(const Offset(-50, 0));
+    await tester.pump();
+    await g.up();
+    await tester.pumpAndSettle();
+
+    // 항목 경계로 붙어 제자리로 돌아온다.
+    expect(tester.getTopLeft(third).dx, closeTo(rest, 1));
+    expect(find.text('1 / 8'), findsOneWidget);
+  });
+
+  testWidgets('스트립은 끄는 동안 손가락을 따라 미끄러지고, 놓으면 그 자리에 선다', (
     WidgetTester tester,
   ) async {
     final String folder = await writeFolder(tester);
@@ -214,9 +238,10 @@ void main() {
     await tester.pumpAndSettle();
     final double settled = tester.getTopLeft(third).dx;
 
-    // 손을 뗀 뒤에도 남은 거리만큼 이어서 미끄러진다(한 프레임에 튀지 않는다).
+    // 손을 떼면 그 자리에 그대로 선다(항목 경계로 튕기지 않는다).
     expect(afterUp, closeTo(beforeUp, 1));
-    expect(settled, greaterThan(afterUp + 20));
+    expect(settled, closeTo(beforeUp, 1));
+    // 지금 항목은 가장 가까운 항목이 된다.
     expect(find.text('2 / 8'), findsOneWidget);
   });
 

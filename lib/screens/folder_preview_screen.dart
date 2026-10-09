@@ -12,6 +12,7 @@ import '../data/file_kinds.dart';
 import '../data/gallery_request.dart';
 import '../data/local_fs.dart';
 import '../data/path_utils.dart';
+import '../data/settings_store.dart';
 import '../data/thumb_cache.dart';
 import '../widgets.dart';
 import '../widgets/shell_insets.dart';
@@ -101,15 +102,19 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
   double _dragPx = 0;
   double? _dragPos;
 
+  /// 애니메이션이 향하는 스트립 위치(소수 허용 — 자유 스크롤).
+  double _stripTarget = 0;
+
   /// 지금 그릴 스트립 위치(인덱스 단위, 소수 허용). 카드 좌표가 여기서 나온다.
   double get _stripPos {
     final double? drag = _dragPos;
     if (drag != null) return drag;
     if (_stripAnim.isAnimating) {
       return _animFrom +
-          (_index - _animFrom) * Curves.easeOutCubic.transform(_stripAnim.value);
+          (_stripTarget - _animFrom) *
+              Curves.easeOutCubic.transform(_stripAnim.value);
     }
-    return _index.toDouble();
+    return _stripTarget;
   }
 
   /// 지연(SAF/네트워크) 항목의 실제 경로 캐시.
@@ -144,6 +149,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
     setState(() {
       _items = items;
       _index = index;
+      _stripTarget = index.toDouble();
       _loading = false;
     });
   }
@@ -407,7 +413,12 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
     // 손가락을 뗀 속도(왼쪽으로 밀면 앞으로 = +). px/s 를 칸/초로 바꾼다.
     final double speed = -velocity / step;
     final int max = math.max(0, _items.length - 1);
-    final double target = _animFrom + speed * kStripCoastSeconds;
+    // 설정에 따라: 자유롭게 흐르거나(기본) 가까운 항목에 붙는다.
+    final double flow = SettingsStore.instance.previewStripFlow
+        ? _animFrom + speed * kStripCoastSeconds
+        : (_animFrom + speed * kStripCoastSeconds).roundToDouble();
+    final double target = flow.clamp(0.0, max.toDouble());
+    _stripTarget = target;
     _index = target.round().clamp(0, max);
     _slideStrip(speed);
   }
@@ -416,7 +427,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
   ///
   /// 감속 곡선의 처음 기울기가 뗀 속도와 같아지게 길이를 잡아 관성처럼 이어진다.
   void _slideStrip(double speed) {
-    final double distance = (_index - _animFrom).abs();
+    final double distance = (_stripTarget - _animFrom).abs();
     if (distance < 0.002) {
       setState(() {});
       return;

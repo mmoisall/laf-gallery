@@ -144,7 +144,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('스트립은 끄는 동안 손가락을 따라 미끄러지고, 놓으면 이어서 멈춘다',
+  testWidgets('스트립은 끄는 동안 손가락을 따라 미끄러지고, 놓으면 그 자리에 선다',
       (WidgetTester tester) async {
     final File book = writeZip('book.cbz', 5);
     await _pump(tester, BookPreviewScreen(path: book.path, name: 'book.cbz'));
@@ -177,18 +177,17 @@ void main() {
     await g.up();
     await tester.pump();
     final double afterUp = tester.getTopLeft(third).dx;
-    // 애니메이션이 끝날 때까지 프레임을 돌린다(로딩 표시 때문에 pumpAndSettle을 못 쓴다).
+    // 로딩 표시(스피너) 때문에 pumpAndSettle은 못 쓴다.
     for (int i = 0; i < 14; i++) {
       await tester.pump(const Duration(milliseconds: 60));
     }
     final double settled = tester.getTopLeft(third).dx;
 
-    // 손을 뗀 뒤에도 남은 거리만큼 이어서 미끄러진다(한 프레임에 튀지 않는다).
+    // 손을 떼면 그 자리에 그대로 선다(항목 경계로 튕기지 않는다).
     expect(afterUp, closeTo(beforeUp, 1));
-    expect(settled, greaterThan(afterUp + 20));
+    expect(settled, closeTo(beforeUp, 1));
+    // 지금 항목은 가장 가까운 항목이 된다.
     expect(find.text('2 / 5'), findsOneWidget);
-    await _settleIO(tester);
-    expect(tester.takeException(), isNull);
   });
 
   testWidgets('세게 튕기면 관성으로 더 멀리 간다', (WidgetTester tester) async {

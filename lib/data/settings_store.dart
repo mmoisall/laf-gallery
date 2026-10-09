@@ -109,6 +109,9 @@ class SettingsStore extends ChangeNotifier {
   int _photoLabelMinColumns =
       0; // 0 = every density, N = show at N columns and above
   int _scrubberHandleSeconds = 2;
+
+  /// 미리보기 스트립을 자유롭게 흐르게 할지(끄면 항목에 붙는다).
+  bool _previewStripFlow = true;
   int _scrubberEdgeZonePercent = 15;
   double _scrubberMinSensitivityPercent = 0.01;
   DenseTapAction _denseTapAction = DenseTapAction.zoomIn;
@@ -293,6 +296,7 @@ class SettingsStore extends ChangeNotifier {
       0,
       10,
     );
+    s._previewStripFlow = p.getBool('previewStripFlow') ?? true;
     s._scrubberEdgeZonePercent = (p.getInt('scrubberEdgeZonePercent') ?? 15)
         .clamp(0, 45);
     final Object? storedSensitivity =
@@ -629,6 +633,16 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 미리보기 스트립 흐름 방식(자유 스크롤 / 항목에 붙기).
+  bool get previewStripFlow => _previewStripFlow;
+
+  void setPreviewStripFlow(bool v) {
+    if (_previewStripFlow == v) return;
+    _previewStripFlow = v;
+    _persist();
+    notifyListeners();
+  }
+
   void setScrubberHandleSeconds(int v) {
     final int c = v.clamp(0, 10);
     if (_scrubberHandleSeconds == c) return;
@@ -744,6 +758,7 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('photoLabelSeconds', _photoLabelSeconds);
       p.setInt('photoLabelMinColumns', _photoLabelMinColumns);
       p.setInt('scrubberHandleSeconds', _scrubberHandleSeconds);
+      p.setBool('previewStripFlow', _previewStripFlow);
       p.setInt('scrubberEdgeZonePercent', _scrubberEdgeZonePercent);
       p.setDouble(
         'scrubberMinSensitivityPercent',

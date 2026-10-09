@@ -571,6 +571,16 @@ class SettingsScreen extends StatelessWidget {
               onChanged: (double v) => s.setBookPreviewCount(v.round()),
             ),
             const Divider(),
+            SwitchListTile(
+              secondary: const Icon(Icons.swipe),
+              title: const Text('미리보기를 자유롭게 흐르기'),
+              subtitle: const Text(
+                '켜면 손가락 따라 부드럽게 흐르고, 끄면 항목에 맞춰 붙습니다',
+              ),
+              value: s.previewStripFlow,
+              onChanged: s.setPreviewStripFlow,
+            ),
+            const Divider(),
             const _SectionHeader('히스토리'),
             SwitchListTile(
               secondary: const Icon(Icons.history),

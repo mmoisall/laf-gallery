@@ -115,15 +115,19 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
   double _dragPx = 0;
   double? _dragPos;
 
+  /// 애니메이션이 향하는 스트립 위치(소수 허용 — 자유 스크롤).
+  double _stripTarget = 0;
+
   /// 지금 그릴 스트립 위치(페이지 단위, 소수 허용).
   double get _stripPos {
     final double? drag = _dragPos;
     if (drag != null) return drag;
     if (_stripAnim.isAnimating) {
       return _animFrom +
-          (_index - _animFrom) * Curves.easeOutCubic.transform(_stripAnim.value);
+          (_stripTarget - _animFrom) *
+              Curves.easeOutCubic.transform(_stripAnim.value);
     }
-    return _index.toDouble();
+    return _stripTarget;
   }
 
   @override
@@ -197,6 +201,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
               ? HistoryStore.instance.byId(widget.path)!.lastPage - 1
               : 0);
       _index = want.clamp(0, doc.pageCount - 1);
+      _stripTarget = _index.toDouble();
     });
   }
 
@@ -454,7 +459,12 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
     // 손가락을 뗀 속도(왼쪽으로 밀면 앞으로 = +). px/s 를 장/초로 바꾼다.
     final double speed = -velocity / step;
     final int max = math.max(0, _pageCount - 1);
-    final double target = _animFrom + speed * kStripCoastSeconds;
+    // 설정에 따라: 자유롭게 흐르거나(기본) 가까운 항목에 붙는다.
+    final double flow = SettingsStore.instance.previewStripFlow
+        ? _animFrom + speed * kStripCoastSeconds
+        : (_animFrom + speed * kStripCoastSeconds).roundToDouble();
+    final double target = flow.clamp(0.0, max.toDouble());
+    _stripTarget = target;
     _index = target.round().clamp(0, max);
     _requestThumb(_index);
     _slideStrip(speed);
@@ -464,7 +474,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
   ///
   /// 감속 곡선의 처음 기울기가 뗀 속도와 같아지게 길이를 잡아 관성처럼 이어진다.
   void _slideStrip(double speed) {
-    final double distance = (_index - _animFrom).abs();
+    final double distance = (_stripTarget - _animFrom).abs();
     if (distance < 0.002) {
       setState(() {});
       return;
