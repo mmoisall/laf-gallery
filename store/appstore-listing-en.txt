@@ -1,0 +1,29 @@
+LAF Gallery — Apple App Store 등록 문구 (en-US, App Store Connect 입력용)
+길이 제한 실측: 이름 30 / 부제 30 / 키워드 100 / 프로모션 텍스트 170 / 설명 4000
+
+App Name (30)
+LAF Gallery
+
+Subtitle (30)
+Photos, comics, network
+
+Keywords (100, 콤마 구분, 공백 없이)
+comic,viewer,gallery,zip,cbz,rar,cbr,pdf,photo,webtoon,nas,smb,ftp,reader
+
+Promotional Text (170)
+Open comics and photos from your device, Files app or network folders. Smooth page and webtoon reading, favourites and bookmarks. No ads, no tracking.
+
+Description (4000)
+Fast viewer for photos, videos and comics — on your device and on your network.
+
+• Gallery mode: browse folders and files, grid/staggered/list layouts, adjustable columns, quick-jump scrubber, create folder, rename and delete
+• Reading mode: open ZIP/CBZ, RAR/CBR and PDF archives; webtoon-style continuous scroll or page-by-page view, two-page spread, margin crop, text size and reading presets
+• Previews: folder preview centres the last viewed item; book preview shows a page strip you can flick through
+• Favorites: folder and book shortcuts plus page bookmarks with thumbnails, with search, sort, filter and batch open
+• Share intent, open with other apps, home-screen shortcuts
+• Sources: photos on your device, files you pick in the Files app, and SMB, FTP or SFTP servers you add yourself
+• Language: 한국어 / English
+• No ads, no analytics and no data collection. Your files are processed on your device only.
+
+Notes for iOS build (심사 노트에 함께 기재)
+This is a viewer for files the user owns. On iOS it accesses the photo library and files the user picks in the Files app; nothing is uploaded. No account or login is required.
