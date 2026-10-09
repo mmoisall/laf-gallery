@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/network_store.dart';
 import '../data/remote_client.dart';
 
@@ -83,7 +84,7 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: Text(widget.existing == null ? '서버 추가' : '서버 편집'),
+      title: Text(widget.existing == null ? tr('서버 추가') : tr('서버 편집')),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -100,12 +101,12 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
             const SizedBox(height: 12),
             TextField(
               controller: _name,
-              decoration: const InputDecoration(labelText: '이름 (표시용)'),
+              decoration: InputDecoration(labelText: tr('이름 (표시용)')),
             ),
             TextField(
               controller: _host,
-              decoration: const InputDecoration(
-                  labelText: '호스트 (IP/도메인)',
+              decoration: InputDecoration(
+                  labelText: tr('호스트 (IP/도메인)'),
                   hintText: '192.168.0.10'),
               keyboardType: TextInputType.url,
             ),
@@ -113,37 +114,38 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
               controller: _port,
               keyboardType: TextInputType.number,
               decoration: InputDecoration(
-                labelText: _protocol == 'smb' ? '포트 (기본 445)' : '포트 (기본 21)',
+                labelText:
+                    _protocol == 'smb' ? tr('포트 (기본 445)') : tr('포트 (기본 21)'),
                 hintText: _protocol == 'smb' ? '445' : '21',
               ),
             ),
             TextField(
               controller: _user,
-              decoration: const InputDecoration(
-                  labelText: '사용자', hintText: 'anonymous'),
+              decoration: InputDecoration(
+                  labelText: tr('사용자'), hintText: 'anonymous'),
             ),
             TextField(
               controller: _pass,
               obscureText: true,
-              decoration: const InputDecoration(labelText: '비밀번호'),
+              decoration: InputDecoration(labelText: tr('비밀번호')),
             ),
             TextField(
               controller: _root,
-              decoration: const InputDecoration(
-                  labelText: '시작 경로',
-                  hintText: 'FTP: /  · SMB: 공유이름(비우면 공유 목록)'),
+              decoration: InputDecoration(
+                  labelText: tr('시작 경로'),
+                  hintText: tr('FTP: /  · SMB: 공유이름(비우면 공유 목록)')),
             ),
             if (_protocol == 'smb') ...<Widget>[
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('SMB3 암호화 (seal)'),
-                subtitle: const Text('서버가 암호화를 요구하면 켜세요'),
+                title: Text(tr('SMB3 암호화 (seal)')),
+                subtitle: Text(tr('서버가 암호화를 요구하면 켜세요')),
                 value: _smbSeal,
                 onChanged: (bool v) => setState(() => _smbSeal = v),
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('SMB 최대 버전'),
+                title: Text(tr('SMB 최대 버전')),
                 subtitle: Text(kSmbVersions[_smbVersion]),
                 trailing: DropdownButton<int>(
                   value: _smbVersion,
@@ -166,9 +168,9 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('취소'),
+          child: Text(tr('취소')),
         ),
-        FilledButton(onPressed: _save, child: const Text('저장')),
+        FilledButton(onPressed: _save, child: Text(tr('저장'))),
       ],
     );
   }

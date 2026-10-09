@@ -3,6 +3,7 @@ import 'package:photo_manager/photo_manager.dart';
 import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
 
 import '../data/albums_store.dart';
+import '../data/app_text.dart';
 import '../data/archive_scanner.dart';
 import '../data/file_kinds.dart';
 import '../data/folder_lists.dart';
@@ -91,7 +92,7 @@ Future<List<FolderCandidate>> loadBookFileCandidates({
   final LocalFsSource? src = localSourceFromSettings();
   final String? rootId = localRootIdFromSettings();
   if (src == null || rootId == null) {
-    throw StateError('로컬 저장소를 먼저 연결하세요');
+    throw StateError(tr('로컬 저장소를 먼저 연결하세요'));
   }
   final List<ArchiveFile> files = await scanArchives(
     src,
@@ -273,7 +274,7 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
         if (!hidden.contains(c.id)) AlbumFolder(albumId: c.id, name: c.name),
     ]);
     if (mounted) {
-      _toast(context, _fileMode ? '모든 책 파일을 등록했습니다' : '모든 폴더를 등록했습니다');
+      _toast(context, _fileMode ? tr('모든 책 파일을 등록했습니다') : tr('모든 폴더를 등록했습니다'));
     }
   }
 
@@ -285,12 +286,12 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
   @override
   Widget build(BuildContext context) {
     final String title = switch ((widget.kind, _fileMode, widget.selectMode)) {
-      (CollectionKind.book, true, true) => '책 파일 추가',
-      (CollectionKind.book, true, false) => '책 파일 등록',
-      (CollectionKind.book, false, true) => '폴더 추가',
-      (CollectionKind.book, false, false) => '라이브러리 폴더 등록',
-      (_, _, true) => '폴더 추가',
-      (_, _, false) => '폴더 등록',
+      (CollectionKind.book, true, true) => tr('책 파일 추가'),
+      (CollectionKind.book, true, false) => tr('책 파일 등록'),
+      (CollectionKind.book, false, true) => tr('폴더 추가'),
+      (CollectionKind.book, false, false) => tr('라이브러리 폴더 등록'),
+      (_, _, true) => tr('폴더 추가'),
+      (_, _, false) => tr('폴더 등록'),
     };
     return Scaffold(
       appBar: AppBar(
@@ -314,17 +315,17 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
               CheckedPopupMenuItem<String>(
                 value: 'hidden',
                 checked: _showHidden,
-                child: const Text('숨긴 폴더 보기'),
+                child: Text(tr('숨긴 폴더 보기')),
               ),
               if (widget.kind == CollectionKind.book)
                 PopupMenuItem<String>(
                   value: 'mode',
-                  child: Text(_fileMode ? '폴더 단위로 보기' : '책 파일 단위로 보기'),
+                  child: Text(_fileMode ? tr('폴더 단위로 보기') : tr('책 파일 단위로 보기')),
                 ),
               if (!widget.selectMode)
                 PopupMenuItem<String>(
                   value: 'all',
-                  child: Text(_fileMode ? '모든 책 파일 등록' : '모든 폴더 등록'),
+                  child: Text(_fileMode ? tr('모든 책 파일 등록') : tr('모든 폴더 등록')),
                 ),
             ],
           ),
@@ -333,15 +334,15 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
       body: _loading
           ? Center(
               child: Text(switch ((widget.kind, _fileMode)) {
-                (CollectionKind.book, true) => '책 파일을 찾는 중…',
-                (CollectionKind.book, false) => '아카이브 폴더를 찾는 중…',
-                _ => '앨범 목록 불러오는 중…',
+                (CollectionKind.book, true) => tr('책 파일을 찾는 중…'),
+                (CollectionKind.book, false) => tr('아카이브 폴더를 찾는 중…'),
+                _ => tr('앨범 목록 불러오는 중…'),
               }),
             )
           : _denied
               ? _permissionView()
               : _error != null
-                  ? _message('목록을 불러오지 못했습니다', _error!, Icons.error_outline)
+                  ? _message(tr('목록을 불러오지 못했습니다'), _error!, Icons.error_outline)
                   : _list(),
     );
   }
@@ -355,16 +356,16 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
           children: <Widget>[
             const Icon(Icons.photo_library_outlined, size: 56),
             const SizedBox(height: 16),
-            const Text('사진 접근 권한이 필요합니다',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(tr('사진 접근 권한이 필요합니다'),
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
             const SizedBox(height: 8),
-            const Text('기기 사진 폴더를 보려면 권한을 허용해 주세요.',
+            Text(tr('기기 사진 폴더를 보려면 권한을 허용해 주세요.'),
                 textAlign: TextAlign.center),
             const SizedBox(height: 20),
             FilledButton.icon(
               onPressed: _load,
               icon: const Icon(Icons.check),
-              label: const Text('권한 허용'),
+              label: Text(tr('권한 허용')),
             ),
           ],
         ),
@@ -404,11 +405,11 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
     if (shown.isEmpty) {
       return _message(
         _fileMode
-            ? (_showHidden ? '숨긴 파일이 없습니다' : '표시할 파일이 없습니다')
-            : (_showHidden ? '숨긴 폴더가 없습니다' : '표시할 폴더가 없습니다'),
+            ? (_showHidden ? tr('숨긴 파일이 없습니다') : tr('표시할 파일이 없습니다'))
+            : (_showHidden ? tr('숨긴 폴더가 없습니다') : tr('표시할 폴더가 없습니다')),
         widget.kind == CollectionKind.book
-            ? (_fileMode ? '책 파일을 찾지 못했습니다.' : '아카이브가 든 폴더가 없습니다.')
-            : '기기 사진 폴더를 찾지 못했습니다.',
+            ? (_fileMode ? tr('책 파일을 찾지 못했습니다.') : tr('아카이브가 든 폴더가 없습니다.'))
+            : tr('기기 사진 폴더를 찾지 못했습니다.'),
         Icons.folder_off_outlined,
       );
     }
@@ -426,9 +427,9 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
 
   /// 후보 한 줄 설명. 파일은 크기(없으면 '책 파일'), 폴더는 항목 수.
   String _subtitleOf(FolderCandidate c) {
-    if (!c.isFile) return '${c.count}개';
+    if (!c.isFile) return '${c.count}${tr('개')}';
     final String size = _sizeLabel(c.sizeBytes);
-    return size.isEmpty ? '책 파일' : size;
+    return size.isEmpty ? tr('책 파일') : size;
   }
 
   Widget _row(FolderCandidate c) {
@@ -446,7 +447,7 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
                   Icon(Icons.check,
                       color: Theme.of(context).colorScheme.primary),
                 IconButton(
-                  tooltip: c.isFile ? '미리보기 열기' : '사진 열기',
+                  tooltip: c.isFile ? tr('미리보기 열기') : tr('사진 열기'),
                   icon: const Icon(Icons.open_in_new, size: 20),
                   onPressed: () => openAlbumFolder(context, widget.kind,
                       id: c.id, name: c.name),
@@ -457,7 +458,7 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 IconButton(
-                  tooltip: _showHidden ? '숨김 해제' : '숨기기',
+                  tooltip: _showHidden ? tr('숨김 해제') : tr('숨기기'),
                   icon: Icon(
                     _showHidden ? Icons.visibility : Icons.visibility_off,
                     size: 20,

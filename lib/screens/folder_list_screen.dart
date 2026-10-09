@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/folder_lists.dart';
 import '../data/local_fs.dart';
 import '../data/photos_repository.dart';
@@ -91,10 +92,10 @@ class _FolderListScreenState extends State<FolderListScreen> {
     final SettingsStore s = SettingsStore.instance;
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isPhoto ? '사진 폴더' : '라이브러리'),
+        title: Text(_isPhoto ? tr('사진 폴더') : tr('라이브러리')),
         actions: <Widget>[
           IconButton(
-            tooltip: '새로고침',
+            tooltip: tr('새로고침'),
             icon: const Icon(Icons.refresh),
             onPressed: _loading ? null : _load,
           ),
@@ -104,15 +105,15 @@ class _FolderListScreenState extends State<FolderListScreen> {
           ? Center(
               child: Text(
                 _isPhoto
-                    ? '사진 폴더를 찾는 중…'
-                    : '아카이브를 찾는 중… ($_scanProgress개 폴더)',
+                    ? tr('사진 폴더를 찾는 중…')
+                    : '${tr('아카이브를 찾는 중… (')}$_scanProgress${tr('개 폴더)')}',
               ),
             )
           : _error != null
               ? _info(_error!, showConnect: !_isPhoto)
               : _folders.isEmpty
                   ? _info(
-                      _isPhoto ? '사진 폴더가 없습니다' : '아카이브가 없습니다',
+                      _isPhoto ? tr('사진 폴더가 없습니다') : tr('아카이브가 없습니다'),
                       showConnect: !_isPhoto,
                     )
                   : EntryView(
@@ -131,7 +132,7 @@ class _FolderListScreenState extends State<FolderListScreen> {
                           EntryItem(
                             id: f.path,
                             title: f.name,
-                            subtitle: '${f.itemCount}개',
+                            subtitle: '${f.itemCount}${tr('개')}',
                             group: parentPath(f.path),
                             thumb: Icon(
                               _isPhoto
@@ -158,12 +159,12 @@ class _FolderListScreenState extends State<FolderListScreen> {
               const SizedBox(height: 16),
               FilledButton(
                 onPressed: _connectStorage,
-                child: const Text('전체 파일 접근 허용'),
+                child: Text(tr('전체 파일 접근 허용')),
               ),
               const SizedBox(height: 8),
               TextButton(
                 onPressed: _pickSafFolder,
-                child: const Text('폴더 선택(SAF)'),
+                child: Text(tr('폴더 선택(SAF)')),
               ),
             ],
           ],
@@ -177,7 +178,7 @@ class _FolderListScreenState extends State<FolderListScreen> {
     if (!mounted) return;
     if (!ok) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('저장소 접근이 허용되지 않았습니다')),
+        SnackBar(content: Text(tr('저장소 접근이 허용되지 않았습니다'))),
       );
       return;
     }

@@ -6,6 +6,7 @@ import 'package:saf_util/saf_util.dart';
 // ignore: implementation_imports
 import 'package:saf_util/saf_util_platform_interface.dart';
 
+import 'app_text.dart';
 import 'platform_kind.dart';
 import 'settings_store.dart';
 
@@ -65,7 +66,7 @@ class DirectFsSource implements LocalFsSource {
   void dispose() {}
 
   @override
-  String get rootLabel => '내 기기';
+  String get rootLabel => tr('내 기기');
 
   /// 로컬 루트.
   ///
@@ -240,7 +241,7 @@ class SafFsSource implements LocalFsSource {
       'uri': id,
     });
     if (bytes == null) {
-      throw Exception('파일을 읽을 수 없습니다');
+      throw Exception(tr('파일을 읽을 수 없습니다'));
     }
     final Directory dir = Directory.systemTemp.createTempSync('laf_fs_');
     final File dest =
@@ -303,7 +304,7 @@ class SafFsSource implements LocalFsSource {
 LocalFsSource? localSourceFromSettings() {
   final SettingsStore s = SettingsStore.instance;
   if (s.fsMode == 'saf' && s.safUri.isNotEmpty) {
-    return SafFsSource(s.safUri, s.safName.isEmpty ? 'SAF 폴더' : s.safName);
+    return SafFsSource(s.safUri, s.safName.isEmpty ? tr('SAF 폴더') : s.safName);
   }
   if (s.fsMode == 'direct') return DirectFsSource();
   return null;

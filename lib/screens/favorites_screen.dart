@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/archive_utils.dart';
 import '../data/book_document.dart';
 import '../data/cover_cache.dart';
@@ -97,15 +98,15 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   }
 
   String _filterLabel(_FavFilter f) => switch (f) {
-    _FavFilter.all => '전체',
-    _FavFilter.shortcuts => '바로가기',
-    _FavFilter.bookmarks => '북마크',
+    _FavFilter.all => tr('전체'),
+    _FavFilter.shortcuts => tr('바로가기'),
+    _FavFilter.bookmarks => tr('북마크'),
   };
 
   String _sortLabel(_FavSort s) => switch (s) {
-    _FavSort.added => '추가한 순서',
-    _FavSort.name => '이름',
-    _FavSort.kind => '종류',
+    _FavSort.added => tr('추가한 순서'),
+    _FavSort.name => tr('이름'),
+    _FavSort.kind => tr('종류'),
   };
 
   @override
@@ -143,25 +144,28 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
             children: <Widget>[
               if (showShortcuts)
                 SectionHeader(
-                  title: '바로가기',
-                  trailing: '${shortcuts.length}개',
+                  title: tr('바로가기'),
+                  trailing: '${shortcuts.length}${tr('개')}',
                 ),
               if (showShortcuts)
                 _section(
                   context,
                   shortcuts,
-                  emptyTitle: '즐겨찾기한 폴더·책 파일이 없습니다',
-                  emptyHint: '탐색기나 미리보기에서 ★를 누르면 여기에 추가됩니다.',
+                  emptyTitle: tr('즐겨찾기한 폴더·책 파일이 없습니다'),
+                  emptyHint: tr('탐색기나 미리보기에서 ★를 누르면 여기에 추가됩니다.'),
                 ),
               if (showShortcuts && showBookmarks) const SizedBox(height: 4),
               if (showBookmarks)
-                SectionHeader(title: '북마크', trailing: '${bookmarks.length}개'),
+                SectionHeader(
+                  title: tr('북마크'),
+                  trailing: '${bookmarks.length}${tr('개')}',
+                ),
               if (showBookmarks)
                 _section(
                   context,
                   bookmarks,
-                  emptyTitle: '북마크한 페이지가 없습니다',
-                  emptyHint: '책 갤러리에서 \'북마크\'를 누르면 페이지가 여기에 추가됩니다.',
+                  emptyTitle: tr('북마크한 페이지가 없습니다'),
+                  emptyHint: tr('책 갤러리에서 \'북마크\'를 누르면 페이지가 여기에 추가됩니다.'),
                 ),
               if (all.isEmpty) _noMatchHint(context),
             ],
@@ -178,7 +182,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
       child: Text(
-        _query.isEmpty ? '이 종류의 즐겨찾기가 없습니다' : '검색 결과가 없습니다',
+        _query.isEmpty ? tr('이 종류의 즐겨찾기가 없습니다') : tr('검색 결과가 없습니다'),
         style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
       ),
     );
@@ -190,12 +194,12 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       child: Padding(
         padding: EdgeInsets.only(top: strip),
         child: AppBar(
-          title: const Text('즐겨찾기'),
+          title: Text(tr('즐겨찾기')),
           actions: <Widget>[
             ListenableBuilder(
               listenable: FavoritesStore.instance,
               builder: (BuildContext context, _) => IconButton(
-                tooltip: '즐겨찾기 전체 비우기',
+                tooltip: tr('즐겨찾기 전체 비우기'),
                 icon: const Icon(Icons.delete_sweep_outlined),
                 onPressed: FavoritesStore.instance.entries.isEmpty
                     ? null
@@ -220,16 +224,16 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         child: AppBar(
           leading: IconButton(
             key: const Key('fav_select_close'),
-            tooltip: '선택 해제',
+            tooltip: tr('선택 해제'),
             icon: const Icon(Icons.close),
             onPressed: _clearSelection,
           ),
-          title: Text('${_selected.length}개 선택'),
+          title: Text('${_selected.length}${tr('개 선택')}'),
           actions: <Widget>[
             if (_onlySelected() case final FavoriteEntry only)
               PopupMenuButton<String>(
                 key: const Key('fav_actions'),
-                tooltip: '더보기',
+                tooltip: tr('더보기'),
                 onSelected: (String v) => _onMenuAction(context, only, v),
                 itemBuilder: (BuildContext c) => <PopupMenuEntry<String>>[
                   for (final ({String value, String label}) a in _actions(only))
@@ -241,19 +245,19 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
               ),
             IconButton(
               key: const Key('fav_open_selected'),
-              tooltip: '선택한 항목 열기',
+              tooltip: tr('선택한 항목 열기'),
               icon: const Icon(Icons.play_arrow_rounded),
               onPressed: _selected.isEmpty ? null : _openSelected,
             ),
             IconButton(
               key: const Key('fav_remove_selected'),
-              tooltip: '즐겨찾기에서 제거',
+              tooltip: tr('즐겨찾기에서 제거'),
               icon: const Icon(Icons.delete_outline),
               onPressed: _selected.isEmpty ? null : _removeSelected,
             ),
             IconButton(
               key: const Key('fav_select_all'),
-              tooltip: all ? '전체 해제' : '전체 선택',
+              tooltip: all ? tr('전체 해제') : tr('전체 선택'),
               icon: Icon(all ? Icons.deselect : Icons.select_all),
               onPressed: visible.isEmpty
                   ? null
@@ -294,7 +298,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       FavoritesStore.instance.remove(id);
     }
     setState(_selected.clear);
-    _toast(context, '즐겨찾기에서 $count개를 제거했습니다');
+    _toast(context, '${tr('즐겨찾기에서 ')}${count}${tr('개를 제거했습니다')}');
   }
 
   /// 선택한 항목들을 리딩모드로 한 번에 연다(폴더 바로가기는 첫 항목부터).
@@ -327,7 +331,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   textInputAction: TextInputAction.search,
                   onChanged: (String v) => setState(() => _query = v),
                   decoration: InputDecoration(
-                    hintText: '이름·경로 검색',
+                    hintText: tr('이름·경로 검색'),
                     prefixIcon: const Icon(Icons.search),
                     isDense: true,
                     border: OutlineInputBorder(
@@ -347,7 +351,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                         children: <Widget>[
                           _toolIcon(
                             key: const Key('fav_search_toggle'),
-                            label: '검색',
+                            label: tr('검색'),
                             icon: _searching ? Icons.close : Icons.search,
                             onPressed: () {
                               setState(() {
@@ -362,7 +366,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                           tileViewButton(s),
                           PopupMenuButton<_FavSort>(
                             key: const Key('fav_sort'),
-                            tooltip: '정렬: ${_sortLabel(_sort)}',
+                            tooltip: '${tr('정렬: ')}${_sortLabel(_sort)}',
                             icon: const Icon(Icons.sort),
                             onSelected: (_FavSort v) =>
                                 setState(() => _sort = v),
@@ -378,7 +382,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                           ),
                           PopupMenuButton<_FavFilter>(
                             key: const Key('fav_filter'),
-                            tooltip: '보기: ${_filterLabel(_filter)}',
+                            tooltip: '${tr('보기: ')}${_filterLabel(_filter)}',
                             icon: Icon(
                               _filter == _FavFilter.all
                                   ? Icons.filter_alt_outlined
@@ -398,7 +402,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                           ),
                           _toolIcon(
                             key: const Key('fav_select_toggle'),
-                            label: '선택',
+                            label: tr('선택'),
                             icon: _selecting
                                 ? Icons.check_circle
                                 : Icons.check_circle_outline,
@@ -411,7 +415,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   Padding(
                     padding: const EdgeInsets.only(right: 12),
                     child: Text(
-                      '총 ${_entries.length}개',
+                      '${tr('총 ')}${_entries.length}${tr('개')}',
                       style: TextStyle(
                         fontSize: 12,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -523,13 +527,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                '즐겨찾기가 비어 있습니다',
+                tr('즐겨찾기가 비어 있습니다'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 8),
               Text(
-                '탐색기나 미리보기에서 ★를 누르면 폴더·책 바로가기가,\n'
-                '책 갤러리에서 북마크를 누르면 페이지가 여기에 모입니다.',
+                tr('탐색기나 미리보기에서 ★를 누르면 폴더·책 바로가기가,\n'
+                    '책 갤러리에서 북마크를 누르면 페이지가 여기에 모입니다.'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
@@ -576,11 +580,13 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   /// 북마크는 위치를, 바로가기는 종류(폴더/형식)를 한 줄로 보여 준다.
   String _subtitleOf(FavoriteEntry e) {
     if (e.kind == FavoriteKind.bookmark) {
-      return _isBook(e) ? '${e.index + 1}페이지' : '${e.index + 1}번째';
+      return _isBook(e)
+          ? '${e.index + 1}${tr('페이지')}'
+          : '${e.index + 1}${tr('번째')}';
     }
-    if (e.isFolder) return '폴더';
+    if (e.isFolder) return tr('폴더');
     final String label = fileExtLabel(e.name);
-    return label.isEmpty ? '파일' : label;
+    return label.isEmpty ? tr('파일') : label;
   }
 
   // --- 열기 ---------------------------------------------------------------
@@ -693,7 +699,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       MaterialPageRoute<void>(
         builder: (BuildContext _) => ReadingModeScreen(
           items: items,
-          title: '즐겨찾기 ${items.length}개',
+          title: '${tr('즐겨찾기')} ${items.length}${tr('개')}',
         ),
       ),
     );
@@ -742,7 +748,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   /// 항목의 ⋮ 메뉴(자세히/간결 목록의 트레일링).
   PopupMenuButton<String> _menuButton(BuildContext context, FavoriteEntry e) {
     return PopupMenuButton<String>(
-      tooltip: '더보기',
+      tooltip: tr('더보기'),
       onSelected: (String v) => _onMenuAction(context, e, v),
       itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
         for (final ({String value, String label}) a in _actions(e))
@@ -799,16 +805,16 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   List<({String value, String label})> _actions(FavoriteEntry e) {
     final bool bookmark = e.kind == FavoriteKind.bookmark;
     return <({String value, String label})>[
-      (value: 'preview', label: '미리보기로 열기'),
-      if (!e.isFolder) (value: 'reading', label: '리딩모드로 열기'),
+      (value: 'preview', label: tr('미리보기로 열기')),
+      if (!e.isFolder) (value: 'reading', label: tr('리딩모드로 열기')),
       if (bookmark || e.isFolder)
         (
           value: 'gallery',
-          label: bookmark ? '갤모드로 그 위치 열기' : '갤모드로 열기',
+          label: bookmark ? tr('갤모드로 그 위치 열기') : tr('갤모드로 열기'),
         ),
       // 홈 화면 바로가기는 파일/폴더 자체를 가리키는 바로가기에만 넣는다.
-      if (!bookmark) (value: 'pin', label: '홈 화면에 바로가기'),
-      (value: 'remove', label: '즐겨찾기에서 제거'),
+      if (!bookmark) (value: 'pin', label: tr('홈 화면에 바로가기')),
+      (value: 'remove', label: tr('즐겨찾기에서 제거')),
     ];
   }
 
@@ -824,7 +830,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         unawaited(_pinShortcut(context, e));
       case 'remove':
         FavoritesStore.instance.remove(e.id);
-        _toast(context, '즐겨찾기에서 제거했습니다');
+        _toast(context, tr('즐겨찾기에서 제거했습니다'));
     }
   }
 
@@ -840,7 +846,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     }
     if (!context.mounted) return;
     if (!supported) {
-      _toast(context, '이 기기에서는 홈 화면 바로가기를 지원하지 않습니다');
+      _toast(context, tr('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다'));
       return;
     }
     bool ok = false;
@@ -855,7 +861,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       ok = false;
     }
     if (!context.mounted) return;
-    _toast(context, ok ? '홈 화면에 바로가기를 추가했습니다' : '바로가기를 추가하지 못했습니다');
+    _toast(
+      context,
+      ok ? tr('홈 화면에 바로가기를 추가했습니다') : tr('바로가기를 추가하지 못했습니다'),
+    );
   }
 
   /// 전체 비우기(확인 대화상자).
@@ -865,19 +874,18 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     final bool? ok = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('즐겨찾기 비우기'),
+        title: Text(tr('즐겨찾기 비우기')),
         content: Text(
-          '즐겨찾기 $count개를 모두 지울까요?\n'
-          '폴더·파일 자체는 지워지지 않습니다.',
+          '${tr('즐겨찾기 ')}${count}${tr('개를 모두 지울까요?\n폴더·파일 자체는 지워지지 않습니다.')}',
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('취소'),
+            child: Text(tr('취소')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('비우기'),
+            child: Text(tr('비우기')),
           ),
         ],
       ),
@@ -887,7 +895,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       FavoritesStore.instance.remove(e.id);
     }
     if (!context.mounted) return;
-    _toast(context, '즐겨찾기를 비웠습니다');
+    _toast(context, tr('즐겨찾기를 비웠습니다'));
   }
 
   void _toast(BuildContext context, String message) {

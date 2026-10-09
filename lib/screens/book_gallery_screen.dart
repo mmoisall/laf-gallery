@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/archive_cache.dart';
 import '../data/book_document.dart';
 import '../data/favorites_store.dart';
@@ -367,7 +368,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     for (final int index in (_selected.toList()..sort())) {
       final bool on = store.toggleBookmark(
         path: widget.path,
-        name: '${widget.name} ${index + 1}페이지',
+        name: '${widget.name} ${tr('{n}페이지').replaceAll('{n}', '${index + 1}')}',
         index: index,
         location: location,
       );
@@ -379,11 +380,15 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     }
     setState(() {});
     if (removed == 0) {
-      _toast('$added개를 북마크했습니다');
+      _toast(tr('{n}개를 북마크했습니다').replaceAll('{n}', '$added'));
     } else if (added == 0) {
-      _toast('$removed개 북마크를 해제했습니다');
+      _toast(tr('{n}개 북마크를 해제했습니다').replaceAll('{n}', '$removed'));
     } else {
-      _toast('$added개 북마크 · $removed개 해제');
+      _toast(
+        tr('{a}개 북마크 · {b}개 해제')
+            .replaceAll('{a}', '$added')
+            .replaceAll('{b}', '$removed'),
+      );
     }
   }
 
@@ -421,9 +426,9 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
   // --- 빌드 ---------------------------------------------------------------
 
   String get _subtitle {
-    if (_error != null) return '열 수 없음';
-    if (_loading) return '여는 중…';
-    return '$_pageCount페이지';
+    if (_error != null) return tr('열 수 없음');
+    if (_loading) return tr('여는 중…');
+    return tr('{n}페이지').replaceAll('{n}', '$_pageCount');
   }
 
   @override
@@ -451,18 +456,18 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     final Widget bar = AppBar(
       leading: IconButton(
         icon: const Icon(Icons.close),
-        tooltip: '선택 취소',
+        tooltip: tr('선택 취소'),
         onPressed: _exitSelection,
       ),
-      title: Text('${_selected.length}개 선택'),
+      title: Text(tr('{n}개 선택').replaceAll('{n}', '${_selected.length}')),
       actions: <Widget>[
         TextButton(
           onPressed: _selectAll,
-          child: Text(allSelected ? '전체 해제' : '전체'),
+          child: Text(allSelected ? tr('전체 해제') : tr('전체')),
         ),
         TextButton(
           onPressed: _exitSelection,
-          child: const Text('완료'),
+          child: Text(tr('완료')),
         ),
         const SizedBox(width: 4),
       ],
@@ -491,13 +496,13 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
               FilledButton.icon(
                 onPressed: _selected.isEmpty ? null : _bookmarkSelected,
                 icon: const Icon(Icons.bookmark_add_outlined, size: 18),
-                label: const Text('북마크'),
+                label: Text(tr('북마크')),
               ),
               const SizedBox(width: 6),
               // 압축 파일은 읽기 전용이라 삭제·이동을 넣지 않는다.
-              const Tooltip(
-                message: '압축 파일은 수정할 수 없습니다',
-                child: IconButton(
+              Tooltip(
+                message: tr('압축 파일은 수정할 수 없습니다'),
+                child: const IconButton(
                   icon: Icon(Icons.delete_outline),
                   onPressed: null,
                 ),
@@ -506,7 +511,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
               Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: Text(
-                  '압축 파일은 수정할 수 없습니다',
+                  tr('압축 파일은 수정할 수 없습니다'),
                   style: TextStyle(
                     fontSize: 11,
                     color: theme.colorScheme.onSurfaceVariant,
@@ -539,7 +544,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     final Widget bar = AppBar(
       leading: IconButton(
         icon: const Icon(Icons.arrow_back),
-        tooltip: '뒤로',
+        tooltip: tr('뒤로'),
         onPressed: _back,
       ),
       title: Column(
@@ -564,13 +569,13 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
         PopupMenuButton<String>(
           onSelected: _onMenuAction,
           itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-            const PopupMenuItem<String>(
+            PopupMenuItem<String>(
               value: 'preview',
-              child: Text('정보 미리보기'),
+              child: Text(tr('정보 미리보기')),
             ),
-            const PopupMenuItem<String>(
+            PopupMenuItem<String>(
               value: 'restart',
-              child: Text('처음부터 읽기'),
+              child: Text(tr('처음부터 읽기')),
             ),
           ],
         ),
@@ -633,7 +638,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
       return _errorView();
     }
     if (_pageCount <= 0) {
-      return const Center(child: Text('페이지가 없습니다'));
+      return Center(child: Text(tr('페이지가 없습니다')));
     }
     return NotificationListener<ScrollNotification>(
       onNotification: (ScrollNotification n) {
@@ -679,7 +684,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
       for (int i = 0; i < _pageCount; i++)
         EntryItem(
           id: '$_kPageIdPrefix$i',
-          title: '${i + 1}페이지',
+          title: tr('{n}페이지').replaceAll('{n}', '${i + 1}'),
           selected: _selected.contains(i),
           onTap: () => _selecting ? _toggleSelected(i) : _openPage(i),
           onLongPress: () => _enterSelection(i),
@@ -786,23 +791,23 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
                     children: <Widget>[
                       IconButton(
                         icon: const Icon(Icons.search),
-                        tooltip: '검색',
+                        tooltip: tr('검색'),
                         onPressed: _askPageNumber,
                       ),
                       tileViewButton(s),
                       IconButton(
                         icon: const Icon(Icons.zoom_out),
-                        tooltip: '줌 아웃',
+                        tooltip: tr('줌 아웃'),
                         onPressed: s.zoomOutEntries,
                       ),
                       IconButton(
                         icon: const Icon(Icons.zoom_in),
-                        tooltip: '줌 인',
+                        tooltip: tr('줌 인'),
                         onPressed: s.zoomInEntries,
                       ),
                       IconButton(
                         icon: const Icon(Icons.menu_book_outlined),
-                        tooltip: '읽기',
+                        tooltip: tr('읽기'),
                         onPressed: _readWithAsk,
                       ),
                     ],
@@ -812,7 +817,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
               Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: Text(
-                  '$_pageCount개',
+                  '$_pageCount${tr('개')}',
                   style: TextStyle(
                     fontSize: 12,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -836,7 +841,10 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
           children: <Widget>[
             Icon(Icons.error_outline, size: 48, color: theme.colorScheme.error),
             const SizedBox(height: 12),
-            const Text('책을 열 수 없습니다', style: TextStyle(fontSize: 16)),
+            Text(
+              tr('책을 열 수 없습니다'),
+              style: const TextStyle(fontSize: 16),
+            ),
             const SizedBox(height: 4),
             Text(
               widget.name,
@@ -849,7 +857,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
             const SizedBox(height: 16),
             FilledButton(
               onPressed: _retry,
-              child: const Text('다시 시도'),
+              child: Text(tr('다시 시도')),
             ),
           ],
         ),
@@ -890,22 +898,25 @@ class _PageInputDialogState extends State<_PageInputDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
-      title: const Text('페이지 번호로 열기'),
+      title: Text(tr('페이지 번호로 열기')),
       content: TextField(
         controller: _ctrl,
         autofocus: true,
         keyboardType: TextInputType.number,
-        decoration: InputDecoration(hintText: '페이지 (1~${widget.pageCount})'),
+        decoration: InputDecoration(
+          hintText: tr('페이지 (1~{n})')
+              .replaceAll('{n}', '${widget.pageCount}'),
+        ),
         onSubmitted: (String v) => Navigator.of(context).pop(_parse(v)),
       ),
       actions: <Widget>[
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('취소'),
+          child: Text(tr('취소')),
         ),
         FilledButton(
           onPressed: () => Navigator.of(context).pop(_parse(_ctrl.text)),
-          child: const Text('열기'),
+          child: Text(tr('열기')),
         ),
       ],
     );

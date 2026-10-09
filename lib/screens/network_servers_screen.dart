@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/network_store.dart';
 import 'network_browser_screen.dart';
 import 'server_edit_screen.dart';
@@ -45,7 +46,7 @@ class _NetworkServersScreenState extends State<NetworkServersScreen> {
   Widget build(BuildContext context) {
     final List<SavedServer> servers = NetworkStore.instance.servers;
     return Scaffold(
-      appBar: AppBar(title: const Text('네트워크')),
+      appBar: AppBar(title: Text(tr('네트워크'))),
       body: servers.isEmpty
           ? Center(
               child: Column(
@@ -57,12 +58,12 @@ class _NetworkServersScreenState extends State<NetworkServersScreen> {
                     color: Theme.of(context).colorScheme.outline,
                   ),
                   const SizedBox(height: 12),
-                  const Text('연결된 서버가 없습니다'),
+                  Text(tr('연결된 서버가 없습니다')),
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: _addServer,
                     icon: const Icon(Icons.add),
-                    label: const Text('서버 추가'),
+                    label: Text(tr('서버 추가')),
                   ),
                 ],
               ),
@@ -86,8 +87,8 @@ class _NetworkServersScreenState extends State<NetworkServersScreen> {
                   ),
                 ListTile(
                   leading: const Icon(Icons.add_circle_outline),
-                  title: const Text('서버 추가'),
-                  subtitle: const Text('SMB / FTP 연결'),
+                  title: Text(tr('서버 추가')),
+                  subtitle: Text(tr('SMB / FTP 연결')),
                   onTap: _addServer,
                 ),
               ],
@@ -135,11 +136,12 @@ class _ServerTile extends StatelessWidget {
           if (v == 'edit') onEdit();
           if (v == 'delete') onDelete();
         },
-        itemBuilder: (BuildContext context) => const <PopupMenuEntry<String>>[
-          PopupMenuItem<String>(value: 'open', child: Text('연결')),
-          PopupMenuItem<String>(value: 'browse', child: Text('목록으로 보기')),
-          PopupMenuItem<String>(value: 'edit', child: Text('편집')),
-          PopupMenuItem<String>(value: 'delete', child: Text('삭제')),
+        itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+          PopupMenuItem<String>(value: 'open', child: Text(tr('연결'))),
+          PopupMenuItem<String>(
+              value: 'browse', child: Text(tr('목록으로 보기'))),
+          PopupMenuItem<String>(value: 'edit', child: Text(tr('편집'))),
+          PopupMenuItem<String>(value: 'delete', child: Text(tr('삭제'))),
         ],
       ),
       onTap: onOpen,

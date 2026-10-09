@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/history_store.dart';
 import '../data/path_utils.dart';
 import '../widgets/shell_insets.dart';
@@ -22,12 +23,12 @@ class HistoryScreen extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.only(top: strip),
           child: AppBar(
-            title: const Text('히스토리'),
+            title: Text(tr('히스토리')),
             actions: <Widget>[
               ListenableBuilder(
                 listenable: HistoryStore.instance,
                 builder: (BuildContext context, _) => IconButton(
-                  tooltip: '기록 비우기',
+                  tooltip: tr('기록 비우기'),
                   icon: const Icon(Icons.delete_sweep_outlined),
                   onPressed: HistoryStore.instance.entries.isEmpty
                       ? null
@@ -43,7 +44,7 @@ class HistoryScreen extends StatelessWidget {
         builder: (BuildContext context, _) {
           final List<HistoryEntry> entries = HistoryStore.instance.entries;
           if (entries.isEmpty) {
-            return const Center(child: Text('아직 열람 기록이 없습니다'));
+            return Center(child: Text(tr('아직 열람 기록이 없습니다')));
           }
           return ListView.separated(
             padding: EdgeInsets.only(top: strip + 4, bottom: 24),
@@ -85,12 +86,12 @@ class HistoryScreen extends StatelessWidget {
       case HistoryKind.folder:
         const String prefix = 'folder:';
         if (!e.id.startsWith(prefix)) {
-          _toast(context, '폴더 위치를 알 수 없습니다');
+          _toast(context, tr('폴더 위치를 알 수 없습니다'));
           return;
         }
         final String path = e.id.substring(prefix.length);
         if (path.isEmpty || (!path.contains('/') && !path.contains('\\'))) {
-          _toast(context, '폴더 위치를 알 수 없습니다');
+          _toast(context, tr('폴더 위치를 알 수 없습니다'));
           return;
         }
         // 갤모드·책 클릭과 같은 흐름: 보던 항목을 가운데에 두고 미리보기를 띄운다.
@@ -168,7 +169,7 @@ class _HistoryTile extends StatelessWidget {
                 ),
                 if (entry.lastPage > 0)
                   Text(
-                    '${entry.lastPage}페이지에서 계속',
+                    tr('{n}페이지에서 계속').replaceAll('{n}', '${entry.lastPage}'),
                     style: TextStyle(color: scheme.primary, fontSize: 12),
                   ),
                 Text(
@@ -181,7 +182,7 @@ class _HistoryTile extends StatelessWidget {
               ],
             ),
             trailing: IconButton(
-              tooltip: '기록에서 제거',
+              tooltip: tr('기록에서 제거'),
               icon: const Icon(Icons.close, size: 20),
               onPressed: onDelete,
             ),
@@ -239,12 +240,12 @@ class _Thumb extends StatelessWidget {
 }
 
 String _kindLabel(HistoryKind kind) => switch (kind) {
-      HistoryKind.folder => '폴더',
-      HistoryKind.book => '책',
-      HistoryKind.image => '이미지',
-      HistoryKind.video => '동영상',
-      HistoryKind.text => '텍스트',
-      HistoryKind.other => '기타',
+      HistoryKind.folder => tr('폴더'),
+      HistoryKind.book => tr('책'),
+      HistoryKind.image => tr('이미지'),
+      HistoryKind.video => tr('동영상'),
+      HistoryKind.text => tr('텍스트'),
+      HistoryKind.other => tr('기타'),
     };
 
 IconData _kindIcon(HistoryKind kind) => switch (kind) {
@@ -263,9 +264,11 @@ String _relativeTime(DateTime t) {
   final DateTime day = DateTime(t.year, t.month, t.day);
   final int diff = today.difference(day).inDays;
   if (diff <= 0) {
-    if (now.difference(t).inMinutes < 1) return '방금';
-    return '오늘';
+    if (now.difference(t).inMinutes < 1) return tr('방금');
+    return tr('오늘');
   }
-  if (diff == 1) return '어제';
-  return '${t.month}월 ${t.day}일';
+  if (diff == 1) return tr('어제');
+  return tr('{m}월 {d}일')
+      .replaceAll('{m}', '${t.month}')
+      .replaceAll('{d}', '${t.day}');
 }

@@ -1,5 +1,6 @@
 import 'package:photo_manager/photo_manager.dart';
 
+import 'app_text.dart';
 import 'archive_utils.dart';
 import 'settings_store.dart';
 
@@ -214,9 +215,14 @@ void sortAssets(List<AssetEntity> assets, PhotoSort sort) {
 /// [todayYear]가 주어지면 그 해와 같을 때 연도를 생략한다.
 String dayLabel(DateTime d, {int? todayYear}) {
   if (todayYear != null && d.year == todayYear) {
-    return '${d.month}월 ${d.day}일';
+    return tr('{m}월 {d}일')
+        .replaceAll('{m}', '${d.month}')
+        .replaceAll('{d}', '${d.day}');
   }
-  return '${d.year}년 ${d.month}월 ${d.day}일';
+  return tr('{y}년 {m}월 {d}일')
+      .replaceAll('{y}', '${d.year}')
+      .replaceAll('{m}', '${d.month}')
+      .replaceAll('{d}', '${d.day}');
 }
 
 /// 두 날짜를 오래된 순으로 나열한 범위 라벨.
@@ -236,12 +242,24 @@ String dayRangeLabel(DateTime from, DateTime to) {
   }
   if (a.year == b.year) {
     if (a.month == b.month) {
-      return '${a.month}월 ${a.day}일~${b.day}일';
+      return tr('{m}월 {d1}일~{d2}일')
+          .replaceAll('{m}', '${a.month}')
+          .replaceAll('{d1}', '${a.day}')
+          .replaceAll('{d2}', '${b.day}');
     }
-    return '${a.month}월 ${a.day}일~${b.month}월 ${b.day}일';
+    return tr('{m1}월 {d1}일~{m2}월 {d2}일')
+        .replaceAll('{m1}', '${a.month}')
+        .replaceAll('{d1}', '${a.day}')
+        .replaceAll('{m2}', '${b.month}')
+        .replaceAll('{d2}', '${b.day}');
   }
-  return '${a.year}년 ${a.month}월 ${a.day}일~'
-      '${b.year}년 ${b.month}월 ${b.day}일';
+  return tr('{y1}년 {m1}월 {d1}일~{y2}년 {m2}월 {d2}일')
+      .replaceAll('{y1}', '${a.year}')
+      .replaceAll('{m1}', '${a.month}')
+      .replaceAll('{d1}', '${a.day}')
+      .replaceAll('{y2}', '${b.year}')
+      .replaceAll('{m2}', '${b.month}')
+      .replaceAll('{d2}', '${b.day}');
 }
 
 /// 열 수에 따른 그룹핑.
@@ -316,7 +334,9 @@ List<PhotoDay> _groupByMonth(List<PhotoDay> days, PhotoSort sort) {
     out.add(PhotoDay(
       first,
       buf,
-      header: '${first.year}년 ${first.month}월',
+      header: tr('{y}년 {m}월')
+          .replaceAll('{y}', '${first.year}')
+          .replaceAll('{m}', '${first.month}'),
     ));
   }
   return out;
@@ -334,22 +354,27 @@ List<PhotoDay> _groupByYear(List<PhotoDay> days, PhotoSort sort) {
       i += 1;
     }
     sortAssets(buf, sort);
-    out.add(PhotoDay(first, buf, header: '${first.year}년'));
+    out.add(PhotoDay(first, buf,
+        header: tr('{y}년').replaceAll('{y}', '${first.year}')));
   }
   return out;
 }
 
 String photoSortLabel(PhotoSort s) => switch (s) {
-      PhotoSort.createdNewest => '생성일 최신순',
-      PhotoSort.createdOldest => '생성일 오래된순',
-      PhotoSort.modifiedNewest => '수정일 최신순',
-      PhotoSort.modifiedOldest => '수정일 오래된순',
-      PhotoSort.nameAsc => '이름순',
+      PhotoSort.createdNewest => tr('생성일 최신순'),
+      PhotoSort.createdOldest => tr('생성일 오래된순'),
+      PhotoSort.modifiedNewest => tr('수정일 최신순'),
+      PhotoSort.modifiedOldest => tr('수정일 오래된순'),
+      PhotoSort.nameAsc => tr('이름순'),
     };
 
 String photoDateHeader(DateTime d) {
   const List<String> w = <String>['월', '화', '수', '목', '금', '토', '일'];
-  return '${d.year}년 ${d.month}월 ${d.day}일 ${w[d.weekday - 1]}';
+  final String date = tr('{y}년 {m}월 {d}일')
+      .replaceAll('{y}', '${d.year}')
+      .replaceAll('{m}', '${d.month}')
+      .replaceAll('{d}', '${d.day}');
+  return '$date${tr(' ${w[d.weekday - 1]}')}';
 }
 
 String photoTime(DateTime d) {

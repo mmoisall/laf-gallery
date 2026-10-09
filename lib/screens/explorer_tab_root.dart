@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/gallery_request.dart';
 import '../data/local_fs.dart';
 import '../data/net_fs_source.dart';
@@ -87,7 +88,7 @@ class _ExplorerTabRootState extends State<ExplorerTabRoot> {
       return GalleryScreen(
         key: const ValueKey<String>('device-photos'),
         chrome: widget.chrome,
-        title: '기기 사진 전체',
+        title: tr('기기 사진 전체'),
       );
     }
     if (_scope == GalleryScope.deviceMedia) {
@@ -106,8 +107,8 @@ class _ExplorerTabRootState extends State<ExplorerTabRoot> {
       final NetFsSource? src = _netSource;
       if (src == null) {
         return Scaffold(
-          appBar: AppBar(title: const Text('네트워크')),
-          body: const Center(child: Text('서버를 찾을 수 없습니다')),
+          appBar: AppBar(title: Text(tr('네트워크'))),
+          body: Center(child: Text(tr('서버를 찾을 수 없습니다'))),
         );
       }
       return GalleryModeScreen(

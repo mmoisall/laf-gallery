@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_text.dart';
 import 'file_kinds.dart';
 
 /// 앨범 UI가 다루는 컬렉션 종류.
@@ -15,7 +16,7 @@ enum CollectionKind { photo, book }
 
 /// 종류별 표시 이름(화면 제목 등).
 String collectionTitle(CollectionKind kind) =>
-    kind == CollectionKind.book ? '라이브러리' : '앨범';
+    kind == CollectionKind.book ? tr('라이브러리') : tr('앨범');
 
 /// 등록된 항목(폴더/그룹)의 공통 표현.
 sealed class AlbumNode {

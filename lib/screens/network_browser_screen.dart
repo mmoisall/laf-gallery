@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/archive_utils.dart';
 import '../data/network_store.dart';
 import '../data/remote_client.dart';
@@ -85,7 +86,8 @@ class _NetworkBrowserScreenState extends State<NetworkBrowserScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = '공유 목록을 가져오지 못했습니다.\n시작 경로에 공유이름을 직접 입력해 보세요.\n\n$e';
+        _error =
+            '${tr('공유 목록을 가져오지 못했습니다.\n시작 경로에 공유이름을 직접 입력해 보세요.\n\n')}$e';
       });
     }
   }
@@ -192,7 +194,7 @@ class _NetworkBrowserScreenState extends State<NetworkBrowserScreen> {
     } catch (err) {
       if (!mounted) return;
       setState(() => _busy = false);
-      _toast(context, '열기 실패: $err');
+      _toast(context, '${tr('열기 실패: ')}$err');
     }
   }
 
@@ -209,7 +211,7 @@ class _NetworkBrowserScreenState extends State<NetworkBrowserScreen> {
                 style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             Text(
                 _listingShares
-                    ? '${widget.server.protocol.toUpperCase()} · 공유 목록'
+                    ? '${widget.server.protocol.toUpperCase()} · ${tr('공유 목록')}'
                     : '${widget.server.protocol.toUpperCase()} · ${_path.isEmpty ? (_selectedShare ?? widget.server.root) : _path}',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -243,7 +245,7 @@ class _NetworkBrowserScreenState extends State<NetworkBrowserScreen> {
           : _error != null
               ? _ErrorView(message: _error!, onRetry: _connect)
               : _entries.isEmpty
-                  ? const Center(child: Text('항목이 없습니다'))
+                  ? Center(child: Text(tr('항목이 없습니다')))
                   : ListView.separated(
                       itemCount: _entries.length,
                       separatorBuilder: (_, _) =>
@@ -325,7 +327,7 @@ class _ErrorView extends StatelessWidget {
             FilledButton.icon(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh),
-              label: const Text('다시 시도'),
+              label: Text(tr('다시 시도')),
             ),
           ],
         ),

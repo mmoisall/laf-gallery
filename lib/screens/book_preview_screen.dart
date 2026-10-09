@@ -6,6 +6,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/archive_cache.dart';
 import '../data/book_document.dart';
 import '../data/external_open.dart';
@@ -328,7 +329,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
       location: _folder,
     );
     setState(() {});
-    _say(on ? '즐겨찾기에 추가했습니다.' : '즐겨찾기에서 제거했습니다.');
+    _say(on ? tr('즐겨찾기에 추가했습니다.') : tr('즐겨찾기에서 제거했습니다.'));
   }
 
   /// 홈 화면에 바로가기를 추가한다(런처 아이콘).
@@ -341,7 +342,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
     }
     if (!mounted) return;
     if (!supported) {
-      _say('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다');
+      _say(tr('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다'));
       return;
     }
     bool ok = false;
@@ -356,7 +357,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
       ok = false;
     }
     if (!mounted) return;
-    _say(ok ? '홈 화면에 바로가기를 추가했습니다' : '바로가기를 추가하지 못했습니다');
+    _say(ok ? tr('홈 화면에 바로가기를 추가했습니다') : tr('바로가기를 추가하지 못했습니다'));
   }
 
   // --- 빌드 ---------------------------------------------------------------
@@ -409,7 +410,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
         IconButton(
           icon: const Icon(Icons.close),
           color: Colors.white,
-          tooltip: '닫기',
+          tooltip: tr('닫기'),
           onPressed: _close,
         ),
         Expanded(
@@ -495,20 +496,30 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
       );
     }
     if (_error != null) {
-      return const Center(
+      return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Icon(Icons.menu_book_rounded, size: 64, color: Colors.white54),
-            SizedBox(height: 10),
-            Text('책을 열 수 없습니다.', style: TextStyle(color: Colors.white70)),
+            const Icon(
+              Icons.menu_book_rounded,
+              size: 64,
+              color: Colors.white54,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              tr('책을 열 수 없습니다.'),
+              style: const TextStyle(color: Colors.white70),
+            ),
           ],
         ),
       );
     }
     if (_pageCount <= 0) {
-      return const Center(
-        child: Text('페이지가 없습니다', style: TextStyle(color: Colors.white70)),
+      return Center(
+        child: Text(
+          tr('페이지가 없습니다'),
+          style: const TextStyle(color: Colors.white70),
+        ),
       );
     }
     return LayoutBuilder(
@@ -687,7 +698,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
               total > 0
                   ? '${_index + 1} / $total · '
                       '${((_index + 1) / total * 100).round()}%'
-                  : '${_index + 1}페이지',
+                  : '${_index + 1}${tr('페이지')}',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: Colors.white70,
@@ -700,7 +711,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
               children: <Widget>[
                 Expanded(
                   child: _button(
-                    '처음부터',
+                    tr('처음부터'),
                     Icons.replay,
                     outlined: true,
                     onPressed: () => _openReading(0),
@@ -709,7 +720,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
                 const SizedBox(width: 10),
                 Expanded(
                   child: _button(
-                    '이어보기',
+                    tr('이어보기'),
                     Icons.play_arrow_rounded,
                     onPressed: () => _openReading(_index),
                   ),
@@ -718,20 +729,20 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
             ),
           ] else
             _button(
-              '처음부터',
+              tr('처음부터'),
               Icons.play_arrow_rounded,
               onPressed: () => _openReading(0),
             ),
           const SizedBox(height: 8),
           _button(
-            '갤러리모드로 열기',
+            tr('갤러리모드로 열기'),
             Icons.grid_view_rounded,
             outlined: true,
             onPressed: _openGallery,
           ),
           const SizedBox(height: 8),
           _button(
-            '다른앱에서 열기',
+            tr('다른앱에서 열기'),
             Icons.open_in_new_rounded,
             outlined: true,
             onPressed: () => openWithExternal(
@@ -751,7 +762,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
                     size: 18,
                     color: _isShortcut ? Colors.amber : null,
                   ),
-                  label: const Text('즐겨찾기'),
+                  label: Text(tr('즐겨찾기')),
                 ),
               ),
               const SizedBox(width: 10),
@@ -759,7 +770,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
                 child: OutlinedButton.icon(
                   onPressed: _pinHomeShortcut,
                   icon: const Icon(Icons.add_to_home_screen, size: 18),
-                  label: const Text('바로가기'),
+                  label: Text(tr('바로가기')),
                 ),
               ),
             ],

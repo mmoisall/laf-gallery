@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart';
 import 'label_contrast_scope.dart';
@@ -144,7 +145,7 @@ class EntryView extends StatelessWidget {
   Widget build(BuildContext context) {
     if (items.isEmpty) {
       return _maybePinch(
-        empty ?? const Center(child: Text('항목이 없습니다')),
+        empty ?? Center(child: Text(tr('항목이 없습니다'))),
       );
     }
     final Widget body = switch (mode) {

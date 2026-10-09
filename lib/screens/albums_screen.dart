@@ -5,6 +5,7 @@ import 'package:photo_manager/photo_manager.dart';
 import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
 
 import '../data/albums_store.dart';
+import '../data/app_text.dart';
 import '../data/archive_utils.dart' show naturalCompare;
 import '../data/cover_cache.dart';
 import '../data/file_kinds.dart';
@@ -344,7 +345,9 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
 
   /// 타일 아래 한 줄. 그룹은 자식 수, 책 파일은 형식 라벨(예: 'ZIP').
   String? _entrySubtitle(AlbumNode n) {
-    if (n is AlbumGroup) return '그룹 · ${n.children.length}개';
+    if (n is AlbumGroup) {
+      return '${tr('그룹')} · ${n.children.length}${tr('개')}';
+    }
     if (_store.isFileEntry(n.id)) {
       final String ext = fileExtLabel(n.name);
       return ext.isEmpty ? null : ext;
@@ -401,22 +404,22 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
 
   List<({String value, String label})> _nodeActions(AlbumNode n) {
     return <({String value, String label})>[
-      if (n is AlbumGroup) (value: 'sub', label: '하위 그룹 만들기'),
+      if (n is AlbumGroup) (value: 'sub', label: tr('하위 그룹 만들기')),
       if (n is AlbumGroup)
         (
           value: 'add',
-          label: widget.kind == CollectionKind.book ? '책 파일 추가' : '폴더 추가',
+          label: widget.kind == CollectionKind.book ? tr('책 파일 추가') : tr('폴더 추가'),
         ),
-      (value: 'rename', label: '이름 변경'),
-      if (n is AlbumFolder) (value: 'move', label: '그룹에 넣기'),
-      (value: 'delete', label: '삭제'),
+      (value: 'rename', label: tr('이름 변경')),
+      if (n is AlbumFolder) (value: 'move', label: tr('그룹에 넣기')),
+      (value: 'delete', label: tr('삭제')),
     ];
   }
 
   Future<void> _onNodeAction(AlbumNode n, String value) async {
     switch (value) {
       case 'rename':
-        final String? name = await _askName('이름 변경', initial: n.name);
+        final String? name = await _askName(tr('이름 변경'), initial: n.name);
         if (name != null && name.isNotEmpty) await _store.rename(n.id, name);
       case 'delete':
         await _store.remove(n.id);
@@ -438,13 +441,13 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
         child: ListView(
           shrinkWrap: true,
           children: <Widget>[
-            const ListTile(
-              title: Text('이동할 그룹',
-                  style: TextStyle(fontWeight: FontWeight.w700)),
+            ListTile(
+              title: Text(tr('이동할 그룹'),
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
             ),
             ListTile(
               leading: const Icon(Icons.home_outlined),
-              title: const Text('최상위'),
+              title: Text(tr('최상위')),
               onTap: () => Navigator.of(ctx).pop(''),
             ),
             for (final _GroupChoice c in choices)
@@ -492,7 +495,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
               if (book)
                 ListTile(
                   leading: const Icon(Icons.library_add_outlined),
-                  title: const Text('책 파일 등록하기'),
+                  title: Text(tr('책 파일 등록하기')),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     pushIntoTab(
@@ -501,7 +504,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                 ),
               ListTile(
                 leading: const Icon(Icons.create_new_folder_outlined),
-                title: Text(book ? '폴더 단위로 등록하기' : '폴더 등록하기'),
+                title: Text(book ? tr('폴더 단위로 등록하기') : tr('폴더 등록하기')),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   pushIntoTab(
@@ -512,7 +515,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
               ),
               ListTile(
                 leading: const Icon(Icons.folder_special_outlined),
-                title: const Text('그룹 만들기'),
+                title: Text(tr('그룹 만들기')),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _createGroup();
@@ -520,7 +523,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
               ),
               ListTile(
                 leading: const Icon(Icons.library_add_outlined),
-                title: Text(book ? '모든 책 파일 등록하기' : '모든 폴더 등록하기'),
+                title: Text(book ? tr('모든 책 파일 등록하기') : tr('모든 폴더 등록하기')),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _registerAll(files: book);
@@ -530,7 +533,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
               if (book)
                 ListTile(
                   leading: const Icon(Icons.library_add_outlined),
-                  title: const Text('책 파일 추가'),
+                  title: Text(tr('책 파일 추가')),
                   onTap: () {
                     Navigator.of(ctx).pop();
                     _pushFolderPicker(gid);
@@ -538,7 +541,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                 ),
               ListTile(
                 leading: const Icon(Icons.create_new_folder_outlined),
-                title: Text(book ? '폴더 단위로 추가' : '폴더 추가'),
+                title: Text(book ? tr('폴더 단위로 추가') : tr('폴더 추가')),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _pushFolderPicker(gid, foldersMode: book);
@@ -546,7 +549,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
               ),
               ListTile(
                 leading: const Icon(Icons.folder_special_outlined),
-                title: const Text('하위 그룹 만들기'),
+                title: Text(tr('하위 그룹 만들기')),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _createGroup(parentId: gid);
@@ -560,7 +563,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
   }
 
   Future<void> _createGroup({String? parentId}) async {
-    final String? name = await _askName('그룹 만들기');
+    final String? name = await _askName(tr('그룹 만들기'));
     if (name == null || name.isEmpty) return;
     await _store.createGroup(parentId: parentId, name: name);
   }
@@ -591,9 +594,9 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
         for (final FolderCandidate c in list)
           AlbumFolder(albumId: c.id, name: c.name),
       ]);
-      if (mounted) _toast(files ? '모든 책 파일을 등록했습니다' : '모든 폴더를 등록했습니다');
+      if (mounted) _toast(files ? tr('모든 책 파일을 등록했습니다') : tr('모든 폴더를 등록했습니다'));
     } on PhotoPermissionDenied {
-      if (mounted) _toast('사진 접근 권한이 필요합니다');
+      if (mounted) _toast(tr('사진 접근 권한이 필요합니다'));
     } catch (e) {
       if (mounted) _toast(e is StateError ? e.message : '$e');
     }
@@ -608,17 +611,17 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
         content: TextField(
           controller: ctrl,
           autofocus: true,
-          decoration: const InputDecoration(hintText: '이름'),
+          decoration: InputDecoration(hintText: tr('이름')),
           onSubmitted: (String v) => Navigator.of(ctx).pop(v.trim()),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('취소'),
+            child: Text(tr('취소')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('확인'),
+            child: Text(tr('확인')),
           ),
         ],
       ),
@@ -692,10 +695,10 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final bool insideGroup = _current.groupId != null;
     final String message = insideGroup
-        ? '이 그룹에 항목이 없습니다'
+        ? tr('이 그룹에 항목이 없습니다')
         : (widget.kind == CollectionKind.book
-            ? '등록된 라이브러리가 없습니다'
-            : '등록된 앨범이 없습니다');
+            ? tr('등록된 라이브러리가 없습니다')
+            : tr('등록된 앨범이 없습니다'));
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -728,18 +731,18 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
       title: Text(_current.name),
       leading: IconButton(
         icon: const Icon(Icons.arrow_back),
-        tooltip: '뒤로',
+        tooltip: tr('뒤로'),
         onPressed: _backOrPop,
       ),
       actions: <Widget>[
         IconButton(
           icon: const Icon(Icons.arrow_forward),
-          tooltip: '앞으로',
+          tooltip: tr('앞으로'),
           onPressed: _canForward ? _forward : null,
         ),
         IconButton(
           icon: const Icon(Icons.refresh),
-          tooltip: '새로고침',
+          tooltip: tr('새로고침'),
           onPressed: _refresh,
         ),
         PopupMenuButton<String>(
@@ -747,19 +750,21 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
           itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
             PopupMenuItem<String>(
               value: 'group',
-              child: Text(_current.groupId == null ? '그룹 만들기' : '하위 그룹 만들기'),
+              child: Text(_current.groupId == null
+                  ? tr('그룹 만들기')
+                  : tr('하위 그룹 만들기')),
             ),
             PopupMenuItem<String>(
               value: 'add',
               child: Text(widget.kind == CollectionKind.book
-                  ? (_current.groupId == null ? '책 파일 등록하기' : '책 파일 추가')
-                  : (_current.groupId == null ? '폴더 등록하기' : '폴더 추가')),
+                  ? (_current.groupId == null ? tr('책 파일 등록하기') : tr('책 파일 추가'))
+                  : (_current.groupId == null ? tr('폴더 등록하기') : tr('폴더 추가'))),
             ),
             PopupMenuItem<String>(
               value: 'all',
               child: Text(widget.kind == CollectionKind.book
-                  ? '모든 책 파일 등록하기'
-                  : '모든 폴더 등록하기'),
+                  ? tr('모든 책 파일 등록하기')
+                  : tr('모든 폴더 등록하기')),
             ),
           ],
         ),
@@ -850,7 +855,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                   textInputAction: TextInputAction.search,
                   onChanged: (String v) => setState(() => _query = v),
                   decoration: InputDecoration(
-                    hintText: '여기에서 이름 검색',
+                    hintText: tr('여기에서 이름 검색'),
                     prefixIcon: const Icon(Icons.search),
                     isDense: true,
                     border: OutlineInputBorder(
@@ -871,7 +876,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                         children: <Widget>[
                           IconButton(
                             icon: Icon(_searching ? Icons.close : Icons.search),
-                            tooltip: '검색',
+                            tooltip: tr('검색'),
                             onPressed: () {
                               setState(() {
                                 _searching = !_searching;
@@ -885,17 +890,17 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                           tileViewButton(s),
                           IconButton(
                             icon: const Icon(Icons.zoom_out),
-                            tooltip: '줌 아웃',
+                            tooltip: tr('줌 아웃'),
                             onPressed: s.zoomOutEntries,
                           ),
                           IconButton(
                             icon: const Icon(Icons.zoom_in),
-                            tooltip: '줌 인',
+                            tooltip: tr('줌 인'),
                             onPressed: s.zoomInEntries,
                           ),
                           PopupMenuButton<String>(
                             icon: const Icon(Icons.sort),
-                            tooltip: '정렬',
+                            tooltip: tr('정렬'),
                             onSelected: (String v) =>
                                 setState(() => _sortByName = v == 'name'),
                             itemBuilder: (BuildContext context) =>
@@ -903,12 +908,12 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                               CheckedPopupMenuItem<String>(
                                 value: 'registered',
                                 checked: !_sortByName,
-                                child: const Text('등록순'),
+                                child: Text(tr('등록순')),
                               ),
                               CheckedPopupMenuItem<String>(
                                 value: 'name',
                                 checked: _sortByName,
-                                child: const Text('이름'),
+                                child: Text(tr('이름')),
                               ),
                             ],
                           ),
@@ -919,7 +924,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                   Padding(
                     padding: const EdgeInsets.only(right: 12),
                     child: Text(
-                      '$count개',
+                      '${count}${tr('개')}',
                       style: TextStyle(
                         fontSize: 12,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,

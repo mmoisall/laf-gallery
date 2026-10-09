@@ -5,6 +5,7 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/archive_utils.dart';
 import '../data/external_open.dart';
 import '../data/favorites_store.dart';
@@ -267,7 +268,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
       location: parentOf(widget.path),
     );
     setState(() {});
-    _say(on ? '즐겨찾기에 추가했습니다.' : '즐겨찾기에서 제거했습니다.');
+    _say(on ? tr('즐겨찾기에 추가했습니다.') : tr('즐겨찾기에서 제거했습니다.'));
   }
 
   Future<void> _pinHomeShortcut() async {
@@ -279,7 +280,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
     }
     if (!mounted) return;
     if (!supported) {
-      _say('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다');
+      _say(tr('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다'));
       return;
     }
     bool ok = false;
@@ -293,7 +294,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
       ok = false;
     }
     if (!mounted) return;
-    _say(ok ? '홈 화면에 바로가기를 추가했습니다' : '바로가기를 추가하지 못했습니다');
+    _say(ok ? tr('홈 화면에 바로가기를 추가했습니다') : tr('바로가기를 추가하지 못했습니다'));
   }
 
   void _say(String message) {
@@ -340,10 +341,10 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
                           child: CircularProgressIndicator(color: Colors.white),
                         )
                       : _items.isEmpty
-                          ? const Center(
+                          ? Center(
                               child: Text(
-                                '이 폴더에 사진·동영상이 없습니다',
-                                style: TextStyle(color: Colors.white70),
+                                tr('이 폴더에 사진·동영상이 없습니다'),
+                                style: const TextStyle(color: Colors.white70),
                               ),
                             )
                           : _strip(),
@@ -364,7 +365,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
         IconButton(
           icon: const Icon(Icons.close),
           color: Colors.white,
-          tooltip: '닫기',
+          tooltip: tr('닫기'),
           onPressed: _close,
         ),
         Expanded(
@@ -663,7 +664,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
                 child: OutlinedButton.icon(
                   onPressed: () => _openReading(fromStart: true),
                   icon: const Icon(Icons.restart_alt, size: 18),
-                  label: const Text('처음부터'),
+                  label: Text(tr('처음부터')),
                 ),
               ),
               const SizedBox(width: 10),
@@ -671,7 +672,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
                 child: FilledButton.icon(
                   onPressed: () => _openReading(fromStart: false),
                   icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                  label: const Text('이어보기'),
+                  label: Text(tr('이어보기')),
                 ),
               ),
             ],
@@ -681,22 +682,22 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
             children: <Widget>[
               Expanded(
                 child: Tooltip(
-                  message: '갤러리모드로 열기(사진·동영상만)',
+                  message: tr('갤러리모드로 열기(사진·동영상만)'),
                   child: OutlinedButton.icon(
                     onPressed: _openGallery,
                     icon: const Icon(Icons.grid_view_rounded, size: 18),
-                    label: const Text('갤러리모드'),
+                    label: Text(tr('갤러리모드')),
                   ),
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: Tooltip(
-                  message: '탐색기로 열기(폴더·모든 파일)',
+                  message: tr('탐색기로 열기(폴더·모든 파일)'),
                   child: OutlinedButton.icon(
                     onPressed: _openExplorer,
                     icon: const Icon(Icons.folder_open, size: 18),
-                    label: const Text('탐색기'),
+                    label: Text(tr('탐색기')),
                   ),
                 ),
               ),
@@ -713,7 +714,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
                     size: 18,
                     color: favorite ? Colors.amber : null,
                   ),
-                  label: const Text('즐겨찾기'),
+                  label: Text(tr('즐겨찾기')),
                 ),
               ),
               const SizedBox(width: 10),
@@ -721,7 +722,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
                 child: OutlinedButton.icon(
                   onPressed: _pinHomeShortcut,
                   icon: const Icon(Icons.add_to_home_screen, size: 18),
-                  label: const Text('바로가기'),
+                  label: Text(tr('바로가기')),
                 ),
               ),
             ],

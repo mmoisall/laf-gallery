@@ -7,6 +7,7 @@ import 'package:photo_manager/photo_manager.dart';
 import 'package:photo_manager_image_provider/photo_manager_image_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../data/app_text.dart';
 import '../data/archive_utils.dart';
 import '../data/local_sort.dart';
 import '../data/photos_repository.dart';
@@ -71,7 +72,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   PhotoCursor? _cursor;
   int _loadDone = 0;
   int _loadTotal = 0;
-  String _loadPhase = '준비 중…';
+  String _loadPhase = tr('준비 중…');
   final ValueNotifier<bool> _labelsVisible = ValueNotifier<bool>(false);
   Timer? _labelHideTimer;
   DateTime _lastDaysRebuild = DateTime.fromMillisecondsSinceEpoch(0);
@@ -188,7 +189,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       _loading = true;
       _unsupported = false;
       _error = null;
-      _loadPhase = '권한 확인 중…';
+      _loadPhase = tr('권한 확인 중…');
       _loadDone = 0;
       _loadTotal = 0;
     });
@@ -203,7 +204,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
         });
         return;
       }
-      if (mounted) setState(() => _loadPhase = '앨범 목록 불러오는 중…');
+      if (mounted) setState(() => _loadPhase = tr('앨범 목록 불러오는 중…'));
       await _repo.loadPaths();
       await _loadAllAssets();
       if (!mounted) return;
@@ -230,8 +231,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
     if (mounted) {
       setState(() {
         _loadPhase = ids.isEmpty
-            ? '전체 사진 불러오는 중…'
-            : '선택한 폴더 ${ids.length}개 불러오는 중…';
+            ? tr('전체 사진 불러오는 중…')
+            : tr(
+                '선택한 폴더 {n}개 불러오는 중…',
+              ).replaceAll('{n}', '${ids.length}');
         _loadDone = 0;
         _loadTotal = 0;
       });
@@ -319,7 +322,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     final List<ReadingItem> items = <ReadingItem>[
       for (final AssetEntity a in scope)
         ReadingItem.lazy(
-          a.title ?? (a.type == AssetType.video ? '동영상' : '사진'),
+          a.title ?? (a.type == AssetType.video ? tr('동영상') : tr('사진')),
           a.type == AssetType.video
               ? ReadingItemKind.video
               : ReadingItemKind.image,
@@ -371,7 +374,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
     setState(() {
       _loading = true;
       _error = null;
-      _loadPhase = '${path.name} 불러오는 중…';
+      _loadPhase = tr(
+        '{name} 불러오는 중…',
+      ).replaceAll('{name}', path.name);
       _loadDone = 0;
       _loadTotal = 0;
     });
@@ -411,7 +416,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
   Future<void> _showAlbumPicker() async {
     if (widget.albumIds != null) return;
     if (_repo.albums.isEmpty) {
-      _toast(context, '앨범 목록을 아직 불러오지 못했습니다');
+      _toast(context, tr('앨범 목록을 아직 불러오지 못했습니다'));
       return;
     }
     final _AlbumPickerResult? result =
@@ -440,17 +445,21 @@ class _GalleryScreenState extends State<GalleryScreen> {
   /// 상단 제목: 열어둔 폴더 > 선택한 폴더들 > 전체.
   String get _scopeTitle {
     final Set<String> ids = _activeAlbumIds;
-    if (ids.isEmpty) return '전체 사진';
+    if (ids.isEmpty) return tr('전체 사진');
     final List<String> names =
         _repo.albums
             .where((AssetPathEntity p) => ids.contains(p.id))
             .map((AssetPathEntity p) => p.name)
             .toList()
           ..sort();
-    if (names.isEmpty) return '선택 폴더 ${ids.length}개';
+    if (names.isEmpty) {
+      return tr('선택 폴더 {n}개').replaceAll('{n}', '${ids.length}');
+    }
     if (names.length == 1) return names.first;
     if (names.length == 2) return '${names[0]}, ${names[1]}';
-    return '${names.first} 외 ${names.length - 1}개';
+    return tr('{name} 외 {n}개')
+        .replaceAll('{name}', names.first)
+        .replaceAll('{n}', '${names.length - 1}');
   }
 
   Widget _loadingView() {
@@ -479,7 +488,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              total > 0 ? '$percent%  ·  $done / $total' : '항목 수 확인 중…',
+              total > 0 ? '$percent%  ·  $done / $total' : tr('항목 수 확인 중…'),
               style: TextStyle(
                 fontSize: 13,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -489,7 +498,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
             if (total > 0) LinearProgressIndicator(value: value, minHeight: 6),
             const SizedBox(height: 18),
             Text(
-              '사진이 많으면 오래 걸립니다.\n폴더를 선택하면 그 폴더만 불러옵니다.',
+              tr('사진이 많으면 오래 걸립니다.\n폴더를 선택하면 그 폴더만 불러옵니다.'),
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 12,
@@ -501,7 +510,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
               OutlinedButton.icon(
                 onPressed: _repo.albums.isEmpty ? null : _showAlbumPicker,
                 icon: const Icon(Icons.folder_open_outlined, size: 18),
-                label: const Text('불러올 폴더 선택'),
+                label: Text(tr('불러올 폴더 선택')),
               ),
           ],
         ),
@@ -574,7 +583,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '폴더 ${ids.length}개만 불러옴 · $_scopeTitle',
+                  tr('폴더 {n}개만 불러옴 · {title}')
+                      .replaceAll('{n}', '${ids.length}')
+                      .replaceAll('{title}', _scopeTitle),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -583,11 +594,14 @@ class _GalleryScreenState extends State<GalleryScreen> {
                   ),
                 ),
               ),
-              TextButton(onPressed: _showAlbumPicker, child: const Text('변경')),
+              TextButton(
+                onPressed: _showAlbumPicker,
+                child: Text(tr('변경')),
+              ),
               TextButton(
                 onPressed: () =>
                     SettingsStore.instance.setGalleryAlbumIds(const <String>[]),
-                child: const Text('전체'),
+                child: Text(tr('전체')),
               ),
             ],
           ),
@@ -691,7 +705,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       setState(() {
         _loading = true;
         _error = null;
-        _loadPhase = '앨범 목록 불러오는 중…';
+        _loadPhase = tr('앨범 목록 불러오는 중…');
         _loadDone = 0;
         _loadTotal = 0;
       });
@@ -751,9 +765,11 @@ class _GalleryScreenState extends State<GalleryScreen> {
           favorite: fav,
         );
       }
-      if (mounted) _toast(context, fav ? '즐겨찾기 추가' : '즐겨찾기 해제');
+      if (mounted) _toast(context, fav ? tr('즐겨찾기 추가') : tr('즐겨찾기 해제'));
     } catch (e) {
-      if (mounted) _toast(context, '즐겨찾기 실패: $e');
+      if (mounted) {
+        _toast(context, tr('즐겨찾기 실패: {e}').replaceAll('{e}', '$e'));
+      }
     }
     _exitSelect();
   }
@@ -769,7 +785,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       } catch (_) {}
     }
     if (files.isEmpty) {
-      if (mounted) _toast(context, '공유할 파일이 없습니다');
+      if (mounted) _toast(context, tr('공유할 파일이 없습니다'));
       return;
     }
     await SharePlus.instance.share(ShareParams(files: files));
@@ -782,16 +798,18 @@ class _GalleryScreenState extends State<GalleryScreen> {
     final bool? ok = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('삭제'),
-        content: Text('선택한 ${ids.length}개 항목을 삭제할까요?'),
+        title: Text(tr('삭제')),
+        content: Text(
+          tr('선택한 {n}개 항목을 삭제할까요?').replaceAll('{n}', '${ids.length}'),
+        ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('취소'),
+            child: Text(tr('취소')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('삭제'),
+            child: Text(tr('삭제')),
           ),
         ],
       ),
@@ -799,9 +817,11 @@ class _GalleryScreenState extends State<GalleryScreen> {
     if (ok != true) return;
     try {
       await PhotoManager.editor.deleteWithIds(ids);
-      if (mounted) _toast(context, '삭제되었습니다');
+      if (mounted) _toast(context, tr('삭제되었습니다'));
     } catch (e) {
-      if (mounted) _toast(context, '삭제 실패: $e');
+      if (mounted) {
+        _toast(context, tr('삭제 실패: {e}').replaceAll('{e}', '$e'));
+      }
     }
     _exitSelect();
     await _init();
@@ -840,7 +860,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
                   icon: s.galleryLayout == GalleryLayout.grid
                       ? Icons.view_module_outlined
                       : Icons.view_agenda_outlined,
-                  label: s.galleryLayout == GalleryLayout.grid ? '격자' : '엇갈림',
+                  label: s.galleryLayout == GalleryLayout.grid
+                      ? tr('격자')
+                      : tr('엇갈림'),
                   onTap: () => s.setGalleryLayout(
                     s.galleryLayout == GalleryLayout.grid
                         ? GalleryLayout.staggered
@@ -856,13 +878,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
                 _toolButton(
                   context,
                   icon: Icons.zoom_out,
-                  label: '작게',
+                  label: tr('작게'),
                   onTap: () => _stepColumns(1),
                 ),
                 _toolButton(
                   context,
                   icon: Icons.zoom_in,
-                  label: '크게',
+                  label: tr('크게'),
                   onTap: () => _stepColumns(-1),
                 ),
                 _toolButton(
@@ -870,13 +892,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
                   icon: s.photoLabelsEnabled
                       ? Icons.label
                       : Icons.label_off_outlined,
-                  label: '라벨',
+                  label: tr('라벨'),
                   onTap: () => s.setPhotoLabelsEnabled(!s.photoLabelsEnabled),
                 ),
                 _toolButton(
                   context,
                   icon: Icons.search,
-                  label: '검색',
+                  label: tr('검색'),
                   onTap: () {
                     widget.chrome.show();
                     setState(() => _searching = true);
@@ -1014,7 +1036,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
         if (widget.albumIds == null)
           IconButton(
             icon: const Icon(Icons.folder_open_outlined),
-            tooltip: '불러올 폴더 선택',
+            tooltip: tr('불러올 폴더 선택'),
             onPressed: _showAlbumPicker,
           ),
         IconButton(
@@ -1047,20 +1069,20 @@ class _GalleryScreenState extends State<GalleryScreen> {
         icon: const Icon(Icons.close),
         onPressed: _exitSelect,
       ),
-      title: Text('${_selected.length}개 선택'),
+      title: Text('${_selected.length}${tr('개 선택')}'),
       actions: <Widget>[
         IconButton(
-          tooltip: '즐겨찾기',
+          tooltip: tr('즐겨찾기'),
           icon: const Icon(Icons.favorite_border),
           onPressed: _actFavorite,
         ),
         IconButton(
-          tooltip: '공유',
+          tooltip: tr('공유'),
           icon: const Icon(Icons.share_outlined),
           onPressed: _actShare,
         ),
         IconButton(
-          tooltip: '삭제',
+          tooltip: tr('삭제'),
           icon: const Icon(Icons.delete_outline),
           onPressed: _actDelete,
         ),
@@ -1084,8 +1106,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
         controller: _searchCtrl,
         autofocus: true,
         style: TextStyle(color: scheme.onSurface),
-        decoration: const InputDecoration(
-          hintText: '파일명 검색',
+        decoration: InputDecoration(
+          hintText: tr('파일명 검색'),
           border: InputBorder.none,
         ),
         onChanged: (String v) => setState(() => _query = v),
@@ -1093,7 +1115,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
       actions: <Widget>[
         IconButton(
           icon: const Icon(Icons.date_range),
-          tooltip: '기간 검색',
+          tooltip: tr('기간 검색'),
           onPressed: _pickRange,
         ),
         if (_dateRange != null)
@@ -1154,7 +1176,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: Text(
-            '${results.length}개 결과'
+            '${results.length}${tr('개 결과')}'
             '${range != null ? ' · ${range.start.year}.${range.start.month}.${range.start.day}~${range.end.year}.${range.end.month}.${range.end.day}' : ''}',
             style: TextStyle(
               fontSize: 12,
@@ -1164,7 +1186,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
         ),
         Expanded(
           child: results.isEmpty
-              ? const Center(child: Text('결과가 없습니다'))
+              ? Center(child: Text(tr('결과가 없습니다')))
               : GridView.builder(
                   padding: EdgeInsets.zero,
                   gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
@@ -1174,7 +1196,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                   ),
                   itemCount: results.length,
                   itemBuilder: (BuildContext context, int i) => GestureDetector(
-                    onTap: () => _openReading(results, i, title: '검색 결과'),
+                    onTap: () => _openReading(results, i, title: tr('검색 결과')),
                     child: AssetThumb(
                       asset: results[i],
                       sort: sort,
@@ -1212,15 +1234,15 @@ class _GalleryScreenState extends State<GalleryScreen> {
               fit: StackFit.expand,
               children: <Widget>[
                 _unsupported
-                    ? const _Message(
+                    ? _Message(
                         icon: Icons.devices_other,
-                        title: '이 플랫폼에서는 기기 갤러리를 지원하지 않습니다',
-                        subtitle: 'Android/iOS 실기기에서 사진 접근이 동작합니다.',
+                        title: tr('이 플랫폼에서는 기기 갤러리를 지원하지 않습니다'),
+                        subtitle: tr('Android/iOS 실기기에서 사진 접근이 동작합니다.'),
                       )
                     : _error != null
                     ? _Message(
                         icon: Icons.error_outline,
-                        title: '사진을 불러오지 못했습니다',
+                        title: tr('사진을 불러오지 못했습니다'),
                         subtitle: _error!,
                       )
                     : _denied
@@ -1558,10 +1580,10 @@ class _TimelineState extends State<_Timeline> {
 
   /// 열 수에 맞는 스크러버 단위 이름.
   List<String> get _unitLabels => SettingsStore.instance.galleryColumns >= 24
-      ? const <String>['연']
+      ? <String>[tr('연')]
       : (SettingsStore.instance.galleryColumns >= 7
-            ? const <String>['연', '월']
-            : const <String>['연', '월', '일']);
+            ? <String>[tr('연'), tr('월')]
+            : <String>[tr('연'), tr('월'), tr('일')]);
 
   List<ScrubberMark> _scrubberTicks(int unit, double from, double to) {
     final double contentExtent = _contentExtent;
@@ -1587,11 +1609,13 @@ class _TimelineState extends State<_Timeline> {
       };
       if (major) {
         final String label = switch (IndexUnit.values[unit]) {
-          IndexUnit.year => '${date.year}년',
+          IndexUnit.year => tr('{n}년').replaceAll('{n}', '${date.year}'),
           IndexUnit.month =>
             previous != null && date.year == previous.year
-                ? '${date.month}월'
-                : '${date.year}년 ${date.month}월',
+                ? tr('{n}월').replaceAll('{n}', '${date.month}')
+                : tr('{y}년 {m}월')
+                      .replaceAll('{y}', '${date.year}')
+                      .replaceAll('{m}', '${date.month}'),
           IndexUnit.day => '${date.month}/${date.day}',
         };
         marks.add(ScrubberMark(_fractionForDayIndex(i), label));
@@ -1602,13 +1626,22 @@ class _TimelineState extends State<_Timeline> {
   }
 
   String _unitLabel(DateTime d, IndexUnit u, int refYear) => switch (u) {
-    IndexUnit.year => '${d.year}년',
+    IndexUnit.year => tr('{n}년').replaceAll('{n}', '${d.year}'),
     IndexUnit.month =>
-      d.year == refYear ? '${d.month}월' : '${d.year}년 ${d.month}월',
+      d.year == refYear
+          ? tr('{n}월').replaceAll('{n}', '${d.month}')
+          : tr('{y}년 {m}월')
+                .replaceAll('{y}', '${d.year}')
+                .replaceAll('{m}', '${d.month}'),
     IndexUnit.day =>
       d.year == refYear
-          ? '${d.month}월 ${d.day}일'
-          : '${d.year}년 ${d.month}월 ${d.day}일',
+          ? tr('{m}월 {d}일')
+                .replaceAll('{m}', '${d.month}')
+                .replaceAll('{d}', '${d.day}')
+          : tr('{y}년 {m}월 {d}일')
+                .replaceAll('{y}', '${d.year}')
+                .replaceAll('{m}', '${d.month}')
+                .replaceAll('{d}', '${d.day}'),
   };
 
   void _jumpToDate(DateTime target) {
@@ -1636,7 +1669,7 @@ class _TimelineState extends State<_Timeline> {
   @override
   Widget build(BuildContext context) {
     if (widget.days.isEmpty) {
-      return const Center(child: Text('사진이 없습니다'));
+      return Center(child: Text(tr('사진이 없습니다')));
     }
     if (SettingsStore.instance.galleryLayout != GalleryLayout.grid ||
         SettingsStore.instance.galleryAxis != GalleryAxis.vertical) {
@@ -1743,7 +1776,9 @@ class _TimelineState extends State<_Timeline> {
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Text(
-                              '${_yearValue[i]}년',
+                              tr(
+                                '{n}년',
+                              ).replaceAll('{n}', '${_yearValue[i]}'),
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 11,
@@ -1808,10 +1843,10 @@ class _TimelineState extends State<_Timeline> {
             children: <Widget>[
               const Icon(Icons.lock_open_outlined, size: 18),
               const SizedBox(width: 8),
-              const Expanded(child: Text('일부 사진만 표시 중입니다')),
+              Expanded(child: Text(tr('일부 사진만 표시 중입니다'))),
               TextButton(
                 onPressed: widget.onPickMore,
-                child: const Text('더 선택'),
+                child: Text(tr('더 선택')),
               ),
             ],
           ),
@@ -1998,7 +2033,7 @@ class _NameTimelineState extends State<_NameTimeline> {
   @override
   Widget build(BuildContext context) {
     if (widget.assets.isEmpty) {
-      return const Center(child: Text('사진이 없습니다'));
+      return Center(child: Text(tr('사진이 없습니다')));
     }
     if (SettingsStore.instance.galleryLayout != GalleryLayout.grid ||
         SettingsStore.instance.galleryAxis != GalleryAxis.vertical) {
@@ -2084,7 +2119,7 @@ class _NameTimelineState extends State<_NameTimeline> {
                     minSpan: viewport + max > 0
                         ? (viewport / (viewport + max)).clamp(0.0, 1.0)
                         : 0.0,
-                    unitLabels: const <String>['초성', '첫글자', '이름'],
+                    unitLabels: <String>[tr('초성'), tr('첫글자'), tr('이름')],
                     unitForSpan: _unitForScrollSpan,
                     labelFor: (double fraction, int unit) => _labelFor(
                       _indexForOffset(
@@ -2437,11 +2472,13 @@ class _GalleryFlow extends StatelessWidget {
         };
         if (changed) {
           final String label = switch (unit) {
-            0 => '${date.year}년',
+            0 => tr('{n}년').replaceAll('{n}', '${date.year}'),
             1 =>
               previous != null && date.year == previous.year
-                  ? '${date.month}월'
-                  : '${date.year}년 ${date.month}월',
+                  ? tr('{n}월').replaceAll('{n}', '${date.month}')
+                  : tr('{y}년 {m}월')
+                        .replaceAll('{y}', '${date.year}')
+                        .replaceAll('{m}', '${date.month}'),
             _ => '${date.month}/${date.day}',
           };
           result.add(
@@ -2523,9 +2560,11 @@ class _GalleryFlow extends StatelessWidget {
     final DateTime? date = current?.date;
     if (date == null) return '';
     return switch (unit) {
-      0 => '${date.year}년',
-      1 => '${date.month}월',
-      _ => '${date.month}월 ${date.day}일',
+      0 => tr('{n}년').replaceAll('{n}', '${date.year}'),
+      1 => tr('{n}월').replaceAll('{n}', '${date.month}'),
+      _ => tr('{m}월 {d}일')
+          .replaceAll('{m}', '${date.month}')
+          .replaceAll('{d}', '${date.day}'),
     };
   }
 
@@ -2604,12 +2643,12 @@ class _GalleryFlow extends StatelessWidget {
               position: position,
               minSpan: minSpan,
               unitLabels: sort == PhotoSort.nameAsc
-                  ? const <String>['초성', '첫글자', '이름']
+                  ? <String>[tr('초성'), tr('첫글자'), tr('이름')]
                   : SettingsStore.instance.galleryColumns >= 24
-                  ? const <String>['연']
+                  ? <String>[tr('연')]
                   : (SettingsStore.instance.galleryColumns >= 7
-                        ? const <String>['연', '월']
-                        : const <String>['연', '월', '일']),
+                        ? <String>[tr('연'), tr('월')]
+                        : <String>[tr('연'), tr('월'), tr('일')]),
               unitForSpan: unitForSpan,
               labelFor: (double fraction, int unit) => _labelAtOffset(
                 geometry,
@@ -2816,7 +2855,7 @@ class _DaySection extends StatelessWidget {
                 ),
                 const Spacer(),
                 Text(
-                  '${assets.length}개',
+                  '${assets.length}${tr('개')}',
                   style: TextStyle(
                     fontSize: 12,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -3093,17 +3132,17 @@ class _AlbumPickerSheetState extends State<_AlbumPickerSheet> {
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
               child: Row(
                 children: <Widget>[
-                  const Expanded(
+                  Expanded(
                     child: Text(
-                      '불러올 폴더 선택',
-                      style: TextStyle(
+                      tr('불러올 폴더 선택'),
+                      style: const TextStyle(
                         fontSize: 16,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
                   ),
                   Text(
-                    '${_selected.length}개 선택',
+                    '${_selected.length}${tr('개 선택')}',
                     style: TextStyle(
                       fontSize: 12,
                       color: scheme.onSurfaceVariant,
@@ -3115,8 +3154,8 @@ class _AlbumPickerSheetState extends State<_AlbumPickerSheet> {
             ListTile(
               dense: true,
               leading: const Icon(Icons.all_inclusive),
-              title: const Text('전체 사진'),
-              subtitle: const Text('모든 폴더에서 불러오기'),
+              title: Text(tr('전체 사진')),
+              subtitle: Text(tr('모든 폴더에서 불러오기')),
               trailing: Icon(
                 _selected.isEmpty
                     ? Icons.radio_button_checked
@@ -3128,9 +3167,9 @@ class _AlbumPickerSheetState extends State<_AlbumPickerSheet> {
             const Divider(height: 1),
             Flexible(
               child: _albums.isEmpty
-                  ? const Padding(
-                      padding: EdgeInsets.all(24),
-                      child: Text('앨범이 없습니다'),
+                  ? Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(tr('앨범이 없습니다')),
                     )
                   : ListView.builder(
                       itemCount: _albums.length,
@@ -3182,13 +3221,13 @@ class _AlbumPickerSheetState extends State<_AlbumPickerSheet> {
                             builder: (
                               BuildContext context,
                               AsyncSnapshot<int> snap,
-                            ) => Text('${snap.data ?? 0}개'),
+                            ) => Text('${snap.data ?? 0}${tr('개')}'),
                           ),
                           trailing: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               IconButton(
-                                tooltip: '이 폴더만 열기',
+                                tooltip: tr('이 폴더만 열기'),
                                 icon: const Icon(Icons.open_in_new, size: 20),
                                 onPressed: () => Navigator.of(context).pop(
                                   _AlbumPickerResult(_selected, openPath: p),
@@ -3212,14 +3251,18 @@ class _AlbumPickerSheetState extends State<_AlbumPickerSheet> {
                 children: <Widget>[
                   TextButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('취소'),
+                    child: Text(tr('취소')),
                   ),
                   const Spacer(),
                   FilledButton(
                     onPressed: () =>
                         Navigator.of(context)
                             .pop(_AlbumPickerResult(_selected)),
-                    child: Text(_selected.isEmpty ? '전체 불러오기' : '선택한 폴더만 불러오기'),
+                    child: Text(
+                      _selected.isEmpty
+                          ? tr('전체 불러오기')
+                          : tr('선택한 폴더만 불러오기'),
+                    ),
                   ),
                 ],
               ),
@@ -3293,20 +3336,20 @@ class _PermissionPrompt extends StatelessWidget {
           children: <Widget>[
             const Icon(Icons.photo_library_outlined, size: 56),
             const SizedBox(height: 16),
-            const Text(
-              '사진 접근 권한이 필요합니다',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            Text(
+              tr('사진 접근 권한이 필요합니다'),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
             const SizedBox(height: 8),
-            const Text(
-              '기기 사진과 동영상을 표시하려면 권한을 허용해 주세요.',
+            Text(
+              tr('기기 사진과 동영상을 표시하려면 권한을 허용해 주세요.'),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 20),
             FilledButton.icon(
               onPressed: limited ? onPickMore : onRetry,
               icon: const Icon(Icons.check),
-              label: Text(limited ? '사진 더 선택' : '권한 허용'),
+              label: Text(limited ? tr('사진 더 선택') : tr('권한 허용')),
             ),
           ],
         ),

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/settings_store.dart';
 
 /// 사용자가 고를 수 있는 목록 보기 키(자세히/간결은 줌으로만 들어간다).
@@ -68,31 +69,31 @@ void applyTileView(SettingsStore s, String value) {
 PopupMenuButton<String> tileViewButton(SettingsStore s, {Widget? child}) {
   return PopupMenuButton<String>(
     icon: child == null ? Icon(tileViewIcon(s)) : null,
-    tooltip: '보기 방식',
+    tooltip: tr('보기 방식'),
     onSelected: (String v) => applyTileView(s, v),
     itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
       tileViewItem(
         value: 'grid',
         icon: Icons.grid_view,
-        label: '그리드',
+        label: tr('그리드'),
         checked: tileViewKey(s) == 'grid',
       ),
       tileViewItem(
         value: 'staggered-h',
         icon: Icons.view_day,
-        label: '엇갈림 가로',
+        label: tr('엇갈림 가로'),
         checked: tileViewKey(s) == 'staggered-h',
       ),
       tileViewItem(
         value: 'staggered-v',
         icon: Icons.view_week,
-        label: '엇갈림 세로',
+        label: tr('엇갈림 세로'),
         checked: tileViewKey(s) == 'staggered-v',
       ),
       tileViewItem(
         value: 'staggered-b',
         icon: Icons.view_quilt,
-        label: '엇갈림 양방',
+        label: tr('엇갈림 양방'),
         checked: tileViewKey(s) == 'staggered-b',
       ),
     ],

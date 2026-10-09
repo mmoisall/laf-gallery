@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../data/app_text.dart';
 import '../data/gallery_request.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart';
@@ -216,9 +217,9 @@ class _HomeShellState extends State<HomeShell> {
     if (now - _exitArmedAt < 2000) return true;
     _exitArmedAt = now;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('한 번 더 누르면 종료합니다'),
-        duration: Duration(seconds: 2),
+      SnackBar(
+        content: Text(tr('한 번 더 누르면 종료합니다')),
+        duration: const Duration(seconds: 2),
       ),
     );
     return false;
@@ -487,10 +488,11 @@ class _TabMeta {
 }
 
 _TabMeta _tabMeta(String id) => switch (id) {
-      AppTab.home => const _TabMeta(Icons.home_outlined, Icons.home, '홈'),
-      AppTab.explorer => const _TabMeta(
-          Icons.folder_outlined, Icons.folder, '탐색기'),
-      AppTab.history => const _TabMeta(
-          Icons.history_outlined, Icons.history, '히스토리'),
-      _ => const _TabMeta(Icons.star_border, Icons.star, '즐겨찾기'),
+      AppTab.home =>
+        _TabMeta(Icons.home_outlined, Icons.home, tr('홈')),
+      AppTab.explorer => _TabMeta(
+          Icons.folder_outlined, Icons.folder, tr('탐색기')),
+      AppTab.history => _TabMeta(
+          Icons.history_outlined, Icons.history, tr('히스토리')),
+      _ => _TabMeta(Icons.star_border, Icons.star, tr('즐겨찾기')),
     };

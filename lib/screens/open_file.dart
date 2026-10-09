@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/archive_utils.dart';
 import '../data/external_open.dart';
 import '../data/file_kinds.dart';
@@ -84,18 +85,19 @@ Future<void> openBookReading(
           title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
           content: Text(
             e.pageCount > 0
-                ? '보던 ${e.lastPage}페이지 (${e.lastPage} / ${e.pageCount} · '
+                ? '${tr('보던 ')}${e.lastPage}${tr('페이지')} '
+                    '(${e.lastPage} / ${e.pageCount} · '
                     '${(e.lastPage / e.pageCount * 100).round()}%)'
-                : '보던 ${e.lastPage}페이지',
+                : '${tr('보던 ')}${e.lastPage}${tr('페이지')}',
           ),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(0),
-              child: const Text('처음부터'),
+              child: Text(tr('처음부터')),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(1),
-              child: const Text('이어보기'),
+              child: Text(tr('이어보기')),
             ),
           ],
         ),
@@ -148,7 +150,7 @@ Future<void> openWithExternal(
     ok = false;
   }
   if (!context.mounted) return;
-  if (!ok) _toast(context, '이 파일을 열 수 있는 앱이 없습니다');
+  if (!ok) _toast(context, tr('이 파일을 열 수 있는 앱이 없습니다'));
 }
 
 void _toast(BuildContext context, String message) {
