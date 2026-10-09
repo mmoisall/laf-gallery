@@ -10,6 +10,7 @@ import '../data/cover_cache.dart';
 import '../data/external_open.dart';
 import '../data/favorites_store.dart';
 import '../data/file_kinds.dart';
+import '../data/history_store.dart';
 import '../data/local_fs.dart';
 import '../data/path_utils.dart';
 import '../data/settings_store.dart';
@@ -475,6 +476,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       mode: SettingsStore.instance.entryViewMode,
       columns: SettingsStore.instance.entryColumns,
       shrinkWrap: true,
+      // 갤모드 일반 미디어와 같은 타일: 모서리 라운딩 없음.
+      tileRadius: 0,
       invertLabelOnBright: invert,
       onZoomIn: SettingsStore.instance.zoomInEntries,
       onZoomOut: SettingsStore.instance.zoomOutEntries,
@@ -549,18 +552,74 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   }
 
   EntryItem _item(BuildContext context, FavoriteEntry e) {
+    final bool bookmark = e.kind == FavoriteKind.bookmark;
     return EntryItem(
       id: e.id,
-      title: e.name,
-      subtitle: _subtitleOf(e),
+      // 북마크는 담긴 책/폴더 이름을 제목으로, '3/300'처럼 페이지를 부제로.
+      title: bookmark ? _containerName(e) : e.name,
+      subtitle: bookmark ? _bookmarkProgress(e) : _subtitleOf(e),
       // 자세히 목록에서는 담고 있는 폴더 경로까지 보여 준다.
       detail: e.location.isEmpty ? null : e.location,
-      // 책은 표지처럼 세로로 길어 스태거드에서 엇갈리게 둔다.
-      aspect: _isBook(e) ? tileAspectFor(FileKind.book) : 1,
+      // 갤모드 타일과 같은 규칙: 책은 표지 비율, 그 밖은 종류별 비율.
+      aspect: _isBook(e)
+          ? tileAspectFor(FileKind.book)
+          : (bookmark ? tileAspectFor(fileKindOf(e.name)) : 1),
       selected: _selected.contains(e.id),
       trailing: _selecting ? null : _menuButton(context, e),
-      onTap: () => _selecting ? _toggleSelected(e) : _openPreview(context, e),
+      onTap: () => _selecting
+          ? _toggleSelected(e)
+          : (bookmark ? _openBookmark(context, e) : _openPreview(context, e)),
       onLongPress: () => _toggleSelected(e, force: true),
+    );
+  }
+
+  /// 즐겨찾기가 가리키는 담긴 대상 이름(책 파일 이름 또는 폴더 이름).
+  String _containerName(FavoriteEntry e) {
+    final String path = _pathOf(e);
+    final int i = path.lastIndexOf(RegExp(r'[/\\]'));
+    final String base = i >= 0 ? path.substring(i + 1) : path;
+    return base.isEmpty ? e.name : base;
+  }
+
+  /// 북마크 부제: '3/300'(현재/전체). 전체를 모르면 현재 페이지만.
+  String _bookmarkProgress(FavoriteEntry e) {
+    final int page = e.index + 1;
+    final int total = HistoryStore.instance.byId(_pathOf(e))?.pageCount ?? 0;
+    return total > 1 ? '$page/$total' : '$page';
+  }
+
+  /// 북마크를 누르면 미리보기 없이 리딩모드로 그 페이지/항목을 바로 연다.
+  Future<void> _openBookmark(BuildContext context, FavoriteEntry e) async {
+    final String path = _pathOf(e);
+    if (_isBook(e)) {
+      await openBookReading(
+        context,
+        path: path,
+        name: _containerName(e),
+        ask: false,
+        startPage: e.index,
+      );
+      return;
+    }
+    // 폴더 안 미디어: 그 폴더의 미디어 목록으로 리딩모드를 열고 그 순번에서 시작한다.
+    final List<LocalEntry> media = await _mediaIn(path);
+    if (media.isEmpty) {
+      if (context.mounted) _toast(context, tr('이 항목을 열 수 없습니다'));
+      return;
+    }
+    if (!context.mounted) return;
+    final List<ReadingItem> items = <ReadingItem>[
+      for (final LocalEntry m in media)
+        ReadingItem.lazy(m.name, _kindOfName(m.name), () => _localPathOf(m.id, m.name)),
+    ];
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext _) => ReadingModeScreen(
+          items: items,
+          start: e.index.clamp(0, items.length - 1),
+          title: _containerName(e),
+        ),
+      ),
     );
   }
 
@@ -956,7 +1015,7 @@ class _FavoriteThumbState extends State<_FavoriteThumb> {
       future: _path,
       builder: (BuildContext context, AsyncSnapshot<String?> snap) {
         final String? path = snap.data;
-        final Widget base = path == null || path.isEmpty
+        return path == null || path.isEmpty
             ? fallback
             : FileThumb(
                 path: path,
@@ -964,14 +1023,6 @@ class _FavoriteThumbState extends State<_FavoriteThumb> {
                 fit: BoxFit.cover,
                 fallback: fallback,
                 overlay: _videoOverlay(path),
-              );
-        // 책 페이지 북마크는 그림을 못 그려도 페이지 번호를 보여 준다.
-        final Widget? badge = _pageBadge();
-        return badge == null
-            ? base
-            : Stack(
-                fit: StackFit.expand,
-                children: <Widget>[base, badge],
               );
       },
     );
@@ -987,31 +1038,6 @@ class _FavoriteThumbState extends State<_FavoriteThumb> {
           ),
         )
       : null;
-
-  /// 책 페이지 북마크에 붙이는 페이지 번호 배지(아니면 null).
-  Widget? _pageBadge() {
-    final FavoriteEntry e = widget.entry;
-    if (e.kind != FavoriteKind.bookmark || !_isBook(e)) return null;
-    return Align(
-      alignment: Alignment.bottomRight,
-      child: Container(
-        margin: const EdgeInsets.all(4),
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: Colors.black.withValues(alpha: 0.6),
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Text(
-          '${e.index + 1}',
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-      ),
-    );
-  }
 
   /// 썸네일을 못 그릴 때의 아이콘.
   Widget _fallback(BuildContext context) {

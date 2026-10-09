@@ -191,7 +191,8 @@ void main() {
     // 바로가기는 종류를, 북마크는 위치를 부제로 보여 준다.
     expect(find.text('폴더'), findsOneWidget);
     expect(find.text('CBZ'), findsOneWidget);
-    expect(find.text('3페이지'), findsOneWidget);
+    expect(find.text('none2.cbz'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
 
     // 표지를 못 얻으면 조용히 아이콘.
     expect(find.byIcon(Icons.folder), findsOneWidget);
@@ -239,7 +240,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('북마크(책 페이지)를 누르면 책 미리보기가 그 페이지로 뜬다',
+  testWidgets('북마크(책 페이지)를 누르면 리딩모드가 그 페이지로 바로 뜬다',
       (WidgetTester tester) async {
     final File book = writeZip('book.cbz', 5);
     await seed(<FavoriteEntry>[
@@ -253,13 +254,69 @@ void main() {
     await pump(tester);
     await settle(tester);
 
-    await tester.tap(find.text('book.cbz 3페이지'));
+    await tester.tap(find.text('book.cbz'));
     await tester.pump();
     await settle(tester);
 
-    expect(find.byType(BookPreviewScreen), findsOneWidget);
-    expect(find.textContaining('/ 5'), findsOneWidget);
+    // 미리보기 없이 바로 리딩모드가 그 페이지로 열린다.
+    expect(find.byType(ReadingModeScreen), findsOneWidget);
+    expect(find.byType(BookPreviewScreen), findsNothing);
+    expect(find.textContaining('3 / 5'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('북마크(폴더 안 미디어)를 누르면 리딩모드가 그 항목으로 바로 뜬다',
+      (WidgetTester tester) async {
+    final String folder = writePhotoFolder(count: 4);
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.bookmark(
+        path: folder,
+        name: 'p2.png',
+        index: 1,
+        location: dir.path,
+      ),
+    ]);
+    await pump(tester);
+    await settle(tester);
+
+    // 제목은 담긴 폴더 이름, 부제는 페이지(순번).
+    expect(find.text('clips'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
+
+    await tester.tap(find.text('clips'));
+    await tester.pump();
+    await settle(tester);
+
+    final ReadingModeScreen reader = tester.widget<ReadingModeScreen>(
+      find.byType(ReadingModeScreen),
+    );
+    expect(reader.items.length, 4);
+    expect(reader.start, 1);
+  });
+
+  testWidgets('북마크 부제는 현재/전체 페이지로 보인다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 5);
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.bookmark(
+        path: book.path,
+        name: 'book.cbz 3페이지',
+        index: 2,
+        location: dir.path,
+      ),
+    ]);
+    // 읽던 위치(전체 5페이지)를 기록해 두면 부제가 3/5가 된다.
+    HistoryStore.instance.record(
+      id: book.path,
+      name: 'book.cbz',
+      kind: HistoryKind.book,
+      pageCount: 5,
+      lastPage: 3,
+    );
+    await pump(tester);
+    await settle(tester);
+
+    expect(find.text('book.cbz'), findsOneWidget);
+    expect(find.text('3/5'), findsOneWidget);
   });
 
   testWidgets('선택모드 더보기 메뉴에서 즐겨찾기에서 제거', (WidgetTester tester) async {
@@ -411,7 +468,8 @@ void main() {
 
     // 바로가기 섹션이 사라지고 북마크만 남는다.
     expect(find.text('바로가기'), findsNothing);
-    expect(find.text('book.cbz 2페이지'), findsOneWidget);
+    expect(find.text('book.cbz'), findsOneWidget);
+    expect(find.text('2'), findsOneWidget);
     expect(find.text('총 1개'), findsOneWidget);
   });
 
@@ -462,7 +520,7 @@ void main() {
     await pump(tester);
     await settle(tester);
 
-    await tester.longPress(find.text('book.cbz'));
+    await tester.longPress(find.text('book.cbz').first);
     await tester.pump();
     expect(find.text('1개 선택'), findsOneWidget);
 
