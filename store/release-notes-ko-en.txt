@@ -1,0 +1,24 @@
+LAF Gallery — 출시 노트(릴리스 노트) 한국어 / English
+Play Console > (버전 만들기) > 출시 노트 칸에 언어별로 붙여넣습니다. 각 500자 이내.
+
+[ko]
+Google Play 첫 출시입니다.
+
+• 갤러리모드: 격자·엇갈림·목록 배치, 열 수 조절, 스크러버 빠른 이동, 새 폴더·이름 변경·삭제
+• 리딩모드: ZIP/CBZ·RAR/CBR·PDF·7z 만화, 웹툰 스크롤/페이지 보기, 2페이지, 여백 자르기, 프리셋
+• 썸네일이 나오는 즐겨찾기: 바로가기·페이지 북마크, 검색·정렬·필터·일괄 열기
+• 폴더·책 미리보기, 공유, 홈 화면 바로가기
+• 내 기기·SAF 폴더·SMB/FTP/SFTP 서버
+• 언어: 한국어 / English
+• 광고·분석·데이터 수집 없음
+
+[en-US]
+First release on Google Play.
+
+• Gallery mode: grid, staggered or list layouts, column count, scrubber, create folder, rename, delete
+• Reading mode: ZIP/CBZ, RAR/CBR, PDF, 7z comics; webtoon scroll or page view, two-page spread, margin crop, presets
+• Favorites with thumbnails: shortcuts, page bookmarks, search, sort, filter, batch open
+• Folder and book previews, share intent, home-screen shortcuts
+• Local storage, SAF folders, SMB/FTP/SFTP servers
+• Language: 한국어 / English
+• No ads, no analytics, no data collection
