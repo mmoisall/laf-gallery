@@ -1747,12 +1747,11 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                   child: InteractiveViewer(
                     transformationController: _zoomTc,
                     minScale: 1,
-                    maxScale: 6,
+                    maxScale: 8,
                     // 1배에서는 넘김/스크롤이 그대로, 확대했을 때만 끌어서 이동.
                     panEnabled: _zoomed,
-                    // 확대했을 때 사방으로 밀어 볼 수 있게 여유를 준다.
-                    boundaryMargin:
-                        EdgeInsets.all(MediaQuery.sizeOf(context).shortestSide * 0.6),
+                    // 삼성 갤러리처럼 이미지 밖으로는 넘어가지 않게 딱 맞춰 자른다.
+                    boundaryMargin: EdgeInsets.zero,
                     child: _buildBody(),
                   ),
                 ),
@@ -1924,7 +1923,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
           // 화면보다 큰 내용은 1배에서도 밀어 볼 수 있다(자르지 않음).
           ? InteractiveViewer(
               minScale: 1,
-              maxScale: 6,
+              maxScale: 8,
               constrained: false,
               child: sized,
             )

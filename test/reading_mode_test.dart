@@ -487,6 +487,41 @@ void main() {
     expect(o2 - o1, closeTo(o1 - o0, 6));
   });
 
+  testWidgets('확대 후에는 이미지 밖으로 넘어가지 않고, 1배에서는 넘김이 살아 있다(삼성식)',
+      (WidgetTester tester) async {
+    final Uint8List bytes = await makePng(tester);
+    File(img1).writeAsBytesSync(bytes);
+    await pumpScreen(tester, <ReadingItem>[ReadingItem.image('a', img1)]);
+    await openToolbar(tester);
+
+    final InteractiveViewer viewer = tester.widget<InteractiveViewer>(
+      find.byType(InteractiveViewer).first,
+    );
+    final TransformationController tc = viewer.transformationController!;
+    expect(tc.value.getMaxScaleOnAxis(), closeTo(1, 0.001));
+    // 1배에서는 끌어도 이동하지 않는다(넘김/스크롤이 그대로 쓰인다).
+    expect(viewer.panEnabled, isFalse);
+    expect(viewer.boundaryMargin, EdgeInsets.zero);
+
+    // 더블탭으로 2.5배 확대(탭한 지점 기준).
+    final Offset center = tester.getCenter(find.byType(InteractiveViewer).first);
+    await tester.tapAt(center);
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(center);
+    await tester.pump();
+    expect(tc.value.getMaxScaleOnAxis(), closeTo(2.5, 0.01));
+    expect(
+      tester.widget<InteractiveViewer>(find.byType(InteractiveViewer).first).panEnabled,
+      isTrue,
+    );
+
+    // 크게 끌어도 이미지 경계 밖으로는 나가지 않는다(삼성 갤러리식).
+    await tester.drag(find.byType(InteractiveViewer).first, const Offset(2000, 0));
+    await tester.pumpAndSettle();
+    expect(tc.value.getTranslation().x, lessThanOrEqualTo(0.5));
+
+  });
+
   testWidgets('스크러버 미리보기는 화면 안에 뜨고, 손을 떼도 남는다',
       (WidgetTester tester) async {
     final Uint8List bytes = await makePng(tester);
