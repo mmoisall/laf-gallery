@@ -23,8 +23,8 @@ Google Play 첫 출시입니다.
 First release on Google Play.
 
 • Gallery mode: grid, staggered or list layouts, column count, scrubber, create folder, rename, delete
-• Reading mode: ZIP/CBZ, RAR/CBR, PDF, 7z comics; webtoon scroll or page view, two-page spread, margin crop, presets
-• Favorites with thumbnails: shortcuts, page bookmarks, search, sort, filter, batch open
+• Reading mode: ZIP/CBZ, RAR/CBR, PDF, 7z comics; webtoon scroll or page view, two-page spread, presets
+• Favorites: shortcuts, page bookmarks, search, sort, filter
 • Folder and book previews, share intent, home-screen shortcuts
 • Local storage, SAF folders, SMB/FTP/SFTP servers
 • Language: 한국어 / English
