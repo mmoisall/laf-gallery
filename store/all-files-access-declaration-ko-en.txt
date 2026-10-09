@@ -1,0 +1,22 @@
+LAF Gallery — 모든 파일 접근(MANAGE_EXTERNAL_STORAGE) 선언 답변 (한국어 / English)
+Play Console > 앱 콘텐츠 > 민감한 권한 및 API > 모든 파일 접근 → 사용 사례: 파일 관리자(File managers)
+
+[ko] 1. 이 권한이 필요한 앱 기능 1개 설명
+앱의 핵심 기능인 '탐색기(파일 관리)'가 이 권한을 필요로 합니다.
+사용자는 기기 저장소 전체(내장 저장소, SD 카드, USB OTG)를 폴더 단위로 탐색하고, 그 안의 파일을 열어 보거나 압축 만화(ZIP/CBZ, RAR/CBR, 7z)와 PDF를 뷰어로 바로 열 수 있어야 합니다. 같은 화면에서 새 폴더 만들기, 이름 변경, 삭제도 가능해야 합니다. 이 기능은 사용자가 미리 폴더를 지정해 주지 않은 위치의 실제 파일에 읽기·쓰기로 접근하는 것을 전제로 하며, 전체 파일 접근 권한이 없으면 해당 위치의 파일은 목록에 나타나지 않고 열 수도 없습니다.
+
+[ko] 2. 저장소 액세스 프레임워크(SAF)나 Media Store API를 사용할 수 없는 이유
+1) Media Store API는 미디어 스캐너가 색인한 사진·동영상·음악만 다룰 수 있습니다. 이 앱의 주 대상인 압축 만화(ZIP/CBZ, RAR/CBR, 7z)와 PDF는 Media Store에 색인되지 않으므로 목록 표시·열기·이름 변경·삭제가 불가능합니다.
+2) SAF는 사용자가 지정한 폴더 트리 안에서만 동작합니다. Android 11부터 ACTION_OPEN_DOCUMENT_TREE로 내장 저장소 루트와 Download 폴더를 선택할 수 없도록 제한되어 있어, 기기 전체를 탐색하는 파일 관리 기능을 SAF만으로는 제공할 수 없습니다. SD 카드·USB OTG 등 볼륨별 접근도 기기/제조사에 따라 지원이 일관되지 않습니다.
+3) SAF의 DocumentFile은 실제 파일 경로를 제공하지 않습니다. 이 앱이 쓰는 RAR·7z·PDF 네이티브 디코더와 '다른 앱에서 열기', '홈 화면 바로가기'는 실제 파일 경로를 필요로 하므로 SAF URI로 대체할 수 없습니다. SAF URI로 열려면 파일 전체를 앱 캐시로 복사해야 하는데, 수 GB 압축 만화처럼 여유 공간보다 큰 파일은 이 방식으로 열 수 없습니다.
+앱은 사용자 편의를 위해 SAF 폴더 연결 기능도 함께 제공하고 있으며, 위 세 가지는 SAF로 대체할 수 없는 플랫폼 제약입니다.
+
+[en-US] 1. Describe one app feature that requires this permission
+The app's core "Explorer (file management)" feature requires this permission.
+Users browse the entire device storage (internal storage, SD card, USB OTG) folder by folder, preview any file, and open comic archives (ZIP/CBZ, RAR/CBR, 7z) and PDFs directly in the viewer. In the same screen they can create a new folder, rename and delete files. This requires read/write access to real files in locations the user has not pre-selected; without all files access, files in those locations cannot be listed or opened.
+
+[en-US] 2. Why the app cannot use the Storage Access Framework or Media Store API
+1) The Media Store API only covers photos, videos and audio indexed by the media scanner. The app's main targets — comic archives (ZIP/CBZ, RAR/CBR, 7z) and PDFs — are not indexed by Media Store, so they cannot be listed, opened, renamed or deleted through it.
+2) SAF only works inside a folder tree the user selects. Since Android 11, ACTION_OPEN_DOCUMENT_TREE no longer allows selecting the internal storage root or the Download folder, so a whole-device file manager cannot be built on SAF alone. Volume support (SD card, USB OTG) also varies by device and vendor.
+3) SAF's DocumentFile does not expose real file paths. The RAR/7z/PDF native decoders used by the app, plus "Open with another app" and "home screen shortcuts", all require a real file path, so a SAF URI cannot replace them. Opening through SAF requires copying the whole file into the app cache, which is impossible for files larger than the free space, such as multi-GB comic archives.
+The app also offers an optional SAF folder connection for convenience; the three limitations above are platform constraints that SAF cannot replace.
