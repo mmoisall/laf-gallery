@@ -38,6 +38,9 @@ class FavoriteEntry {
   /// 북마크 위치: 책은 페이지(0부터), 폴더는 미디어 순번(0부터). 바로가기는 0.
   final int index;
 
+  /// 담긴 그룹 id(없으면 null = 기본 그룹).
+  final String? groupId;
+
   const FavoriteEntry({
     required this.id,
     required this.name,
@@ -46,6 +49,7 @@ class FavoriteEntry {
     this.kind = FavoriteKind.shortcut,
     this.path = '',
     this.index = 0,
+    this.groupId,
   });
 
   /// 바로가기 한 건.
@@ -71,6 +75,7 @@ class FavoriteEntry {
     required int index,
     String location = '',
     bool isFolder = false,
+    String? groupId,
   }) =>
       FavoriteEntry(
         id: favoriteBookmarkId(path, index),
@@ -80,6 +85,19 @@ class FavoriteEntry {
         kind: FavoriteKind.bookmark,
         path: path,
         index: index,
+        groupId: groupId,
+      );
+
+  /// 그룹만 바꾼 사본.
+  FavoriteEntry copyWithGroup(String? groupId) => FavoriteEntry(
+        id: id,
+        name: name,
+        isFolder: isFolder,
+        location: location,
+        kind: kind,
+        path: path,
+        index: index,
+        groupId: groupId,
       );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -90,6 +108,7 @@ class FavoriteEntry {
         'kind': kind == FavoriteKind.bookmark ? 'b' : 's',
         'path': path,
         'idx': index,
+        if (groupId != null) 'g': groupId,
       };
 
   static FavoriteEntry? fromJson(Object? raw) {
@@ -106,7 +125,25 @@ class FavoriteEntry {
       kind: bookmark ? FavoriteKind.bookmark : FavoriteKind.shortcut,
       path: raw['path'] as String? ?? id,
       index: raw['idx'] as int? ?? 0,
+      groupId: raw['g'] as String?,
     );
+  }
+}
+
+/// 즐겨찾기 북마크 그룹.
+class FavoriteGroup {
+  final String id;
+  final String name;
+
+  const FavoriteGroup({required this.id, required this.name});
+
+  Map<String, Object?> toJson() => <String, Object?>{'id': id, 'n': name};
+
+  static FavoriteGroup? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final Object? id = raw['id'];
+    if (id is! String || id.isEmpty) return null;
+    return FavoriteGroup(id: id, name: raw['n'] as String? ?? id);
   }
 }
 
@@ -128,6 +165,11 @@ class FavoritesStore extends ChangeNotifier {
   static bool get isReady => _instance != null;
 
   List<FavoriteEntry> _entries = <FavoriteEntry>[];
+
+  List<FavoriteGroup> _groups = <FavoriteGroup>[];
+
+  /// 사용자가 만든 북마크 그룹(추가 순).
+  List<FavoriteGroup> get groups => List<FavoriteGroup>.unmodifiable(_groups);
 
   List<FavoriteEntry> get entries => List<FavoriteEntry>.unmodifiable(_entries);
 
@@ -164,7 +206,74 @@ class FavoritesStore extends ChangeNotifier {
       }
     }
     s._entries = parsed;
+    final List<String> rawGroups = p.getStringList('favGroups') ?? <String>[];
+    final List<FavoriteGroup> groups = <FavoriteGroup>[];
+    for (final String line in rawGroups) {
+      try {
+        final FavoriteGroup? g = FavoriteGroup.fromJson(jsonDecode(line) as Object?);
+        if (g != null) groups.add(g);
+      } catch (_) {
+        // 손상된 그룹은 건너뛴다.
+      }
+    }
+    s._groups = groups;
     _instance = s;
+  }
+
+  /// 새 그룹을 만든다. 빈 이름이면 무시.
+  void addGroup(String name) {
+    final String n = name.trim();
+    if (n.isEmpty) return;
+    _groups = <FavoriteGroup>[
+      ..._groups,
+      FavoriteGroup(id: 'g${DateTime.now().microsecondsSinceEpoch}', name: n),
+    ];
+    _persist();
+    notifyListeners();
+  }
+
+  void renameGroup(String id, String name) {
+    final String n = name.trim();
+    if (n.isEmpty) return;
+    for (int i = 0; i < _groups.length; i++) {
+      if (_groups[i].id == id) {
+        _groups[i] = FavoriteGroup(id: id, name: n);
+        _persist();
+        notifyListeners();
+        return;
+      }
+    }
+  }
+
+  /// 그룹을 지운다. 담겨 있던 북마크는 기본 그룹으로 돌아간다.
+  void removeGroup(String id) {
+    final int before = _groups.length;
+    _groups = <FavoriteGroup>[
+      for (final FavoriteGroup g in _groups)
+        if (g.id != id) g,
+    ];
+    if (_groups.length == before) return;
+    for (int i = 0; i < _entries.length; i++) {
+      if (_entries[i].groupId == id) {
+        _entries[i] = _entries[i].copyWithGroup(null);
+      }
+    }
+    _persist();
+    notifyListeners();
+  }
+
+  /// 북마크를 그룹에 넣는다(null = 기본 그룹).
+  void setEntryGroup(String entryId, String? groupId) {
+    bool changed = false;
+    for (int i = 0; i < _entries.length; i++) {
+      if (_entries[i].id == entryId && _entries[i].groupId != groupId) {
+        _entries[i] = _entries[i].copyWithGroup(groupId);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    _persist();
+    notifyListeners();
   }
 
   void add(FavoriteEntry entry) {
@@ -224,6 +333,10 @@ class FavoritesStore extends ChangeNotifier {
     final List<String> raw =
         _entries.map((FavoriteEntry e) => jsonEncode(e.toJson())).toList();
     SharedPreferences.getInstance()
-        .then((SharedPreferences p) => p.setStringList('favEntries', raw));
+        .then((SharedPreferences p) {
+      p.setStringList('favEntries', raw);
+      p.setStringList('favGroups',
+          _groups.map((FavoriteGroup g) => jsonEncode(g.toJson())).toList());
+    });
   }
 }

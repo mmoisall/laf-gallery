@@ -43,7 +43,7 @@ class FavoritesScreen extends StatefulWidget {
 enum _FavFilter { all, shortcuts, bookmarks }
 
 /// 툴바에서 고르는 정렬 기준.
-enum _FavSort { added, name, kind }
+enum _FavSort { added, container, name, progressAsc, progressDesc }
 
 class _FavoritesScreenState extends State<FavoritesScreen> {
   final TextEditingController _searchCtrl = TextEditingController();
@@ -51,6 +51,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   String _query = '';
   _FavFilter _filter = _FavFilter.all;
   _FavSort _sort = _FavSort.added;
+
+  /// 그룹을 고르면 그 그룹의 북마크만 보여 준다(다시 누르면 해제).
+  String? _groupFilter;
   final Set<String> _selected = <String>{};
 
   bool get _selecting => _selected.isNotEmpty;
@@ -67,6 +70,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     final List<FavoriteEntry> out = <FavoriteEntry>[
       for (final FavoriteEntry e in FavoritesStore.instance.entries)
         if (_matchFilter(e) &&
+            (_groupFilter == null ||
+                (e.kind == FavoriteKind.bookmark &&
+                    e.groupId == _groupFilter)) &&
             (q.isEmpty ||
                 e.name.toLowerCase().contains(q) ||
                 e.path.toLowerCase().contains(q)))
@@ -75,15 +81,27 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     switch (_sort) {
       case _FavSort.added:
         break;
+      case _FavSort.container:
+        out.sort((FavoriteEntry a, FavoriteEntry b) {
+          final int byOwner = naturalCompare(_containerName(a), _containerName(b));
+          return byOwner != 0 ? byOwner : a.index.compareTo(b.index);
+        });
       case _FavSort.name:
         out.sort((FavoriteEntry a, FavoriteEntry b) => naturalCompare(a.name, b.name));
-      case _FavSort.kind:
-        out.sort((FavoriteEntry a, FavoriteEntry b) {
-          final int byKind = _kindRank(a).compareTo(_kindRank(b));
-          return byKind != 0 ? byKind : naturalCompare(a.name, b.name);
-        });
+      case _FavSort.progressAsc:
+        out.sort((FavoriteEntry a, FavoriteEntry b) =>
+            _progressOf(a).compareTo(_progressOf(b)));
+      case _FavSort.progressDesc:
+        out.sort((FavoriteEntry a, FavoriteEntry b) =>
+            _progressOf(b).compareTo(_progressOf(a)));
     }
     return out;
+  }
+
+  /// 북마크 진행도(0~1). 전체 페이지를 모르면 순번으로 비교한다.
+  double _progressOf(FavoriteEntry e) {
+    final int total = HistoryStore.instance.byId(_pathOf(e))?.pageCount ?? 0;
+    return total > 1 ? (e.index + 1) / total : (e.index + 1).toDouble();
   }
 
   bool _matchFilter(FavoriteEntry e) => switch (_filter) {
@@ -92,12 +110,6 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     _FavFilter.bookmarks => e.kind == FavoriteKind.bookmark,
   };
 
-  /// 종류 정렬 순서: 폴더 → 파일 바로가기 → 책 페이지 → 폴더 안 미디어.
-  int _kindRank(FavoriteEntry e) {
-    if (e.kind == FavoriteKind.shortcut) return e.isFolder ? 0 : 1;
-    return _isBook(e) ? 2 : 3;
-  }
-
   String _filterLabel(_FavFilter f) => switch (f) {
     _FavFilter.all => tr('전체'),
     _FavFilter.shortcuts => tr('바로가기'),
@@ -105,9 +117,11 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   };
 
   String _sortLabel(_FavSort s) => switch (s) {
-    _FavSort.added => tr('추가한 순서'),
-    _FavSort.name => tr('이름'),
-    _FavSort.kind => tr('종류'),
+    _FavSort.added => tr('추가된 순'),
+    _FavSort.container => tr('소속 순'),
+    _FavSort.name => tr('이름 순'),
+    _FavSort.progressAsc => tr('진행도 ↑'),
+    _FavSort.progressDesc => tr('진행도 ↓'),
   };
 
   @override
@@ -134,8 +148,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
             for (final FavoriteEntry e in all)
               if (e.kind == FavoriteKind.bookmark) e,
           ];
-          final bool showEmptyHints =
-              _filter == _FavFilter.all && _query.trim().isEmpty;
+          final bool showEmptyHints = _filter == _FavFilter.all &&
+              _query.trim().isEmpty &&
+              _groupFilter == null;
           final bool showShortcuts = _filter != _FavFilter.bookmarks &&
               (shortcuts.isNotEmpty || showEmptyHints);
           final bool showBookmarks = _filter != _FavFilter.shortcuts &&
@@ -156,6 +171,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                   emptyHint: tr('탐색기나 미리보기에서 ★를 누르면 여기에 추가됩니다.'),
                 ),
               if (showShortcuts && showBookmarks) const SizedBox(height: 4),
+              // 그룹은 바로가기와 북마크 사이에 둔다.
+              if (_filter != _FavFilter.bookmarks) _groupSection(context),
               if (showBookmarks)
                 SectionHeader(
                   title: tr('북마크'),
@@ -365,6 +382,18 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             },
                           ),
                           tileViewButton(s),
+                          _toolIcon(
+                            key: const Key('fav_zoom_out'),
+                            label: tr('줌 아웃'),
+                            icon: Icons.zoom_out,
+                            onPressed: s.zoomOutEntries,
+                          ),
+                          _toolIcon(
+                            key: const Key('fav_zoom_in'),
+                            label: tr('줌 인'),
+                            icon: Icons.zoom_in,
+                            onPressed: s.zoomInEntries,
+                          ),
                           PopupMenuButton<_FavSort>(
                             key: const Key('fav_sort'),
                             tooltip: '${tr('정렬: ')}${_sortLabel(_sort)}',
@@ -400,6 +429,12 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                                       child: Text(_filterLabel(v)),
                                     ),
                                 ],
+                          ),
+                          _toolIcon(
+                            key: const Key('fav_group_add'),
+                            label: tr('그룹 추가'),
+                            icon: Icons.folder_special_outlined,
+                            onPressed: () => _createGroup(context),
                           ),
                           _toolIcon(
                             key: const Key('fav_select_toggle'),
@@ -871,6 +906,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           value: 'gallery',
           label: bookmark ? tr('갤모드로 그 위치 열기') : tr('갤모드로 열기'),
         ),
+      // 북마크는 그룹으로 묶어 둘 수 있다.
+      if (bookmark) (value: 'group', label: tr('그룹에 넣기…')),
       // 홈 화면 바로가기는 파일/폴더 자체를 가리키는 바로가기에만 넣는다.
       if (!bookmark) (value: 'pin', label: tr('홈 화면에 바로가기')),
       (value: 'remove', label: tr('즐겨찾기에서 제거')),
@@ -885,6 +922,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         _openReading(context, e);
       case 'gallery':
         _openGallery(context, e);
+      case 'group':
+        unawaited(_pickGroup(context, e));
       case 'pin':
         unawaited(_pinShortcut(context, e));
       case 'remove':
@@ -892,6 +931,137 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
         _toast(context, tr('즐겨찾기에서 제거했습니다'));
     }
   }
+
+  /// 북마크를 넣을 그룹을 고른다(기본 그룹 = 묶지 않음).
+  Future<void> _pickGroup(BuildContext context, FavoriteEntry e) async {
+    final List<FavoriteGroup> groups = FavoritesStore.instance.groups;
+    final String? picked = await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => SimpleDialog(
+        title: Text(tr('그룹에 넣기…')),
+        children: <Widget>[
+          for (final FavoriteGroup g in groups)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(ctx).pop(g.id),
+              child: Text(g.name),
+            ),
+          SimpleDialogOption(
+            onPressed: () => Navigator.of(ctx).pop(''),
+            child: Text(tr('그룹 없음(기본)')),
+          ),
+        ],
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+    FavoritesStore.instance.setEntryGroup(e.id, picked.isEmpty ? null : picked);
+    if (mounted) setState(() {});
+  }
+
+  /// 새 그룹을 만든다(툴바 ＋).
+  Future<void> _createGroup(BuildContext context) async {
+    final String? name = await _askText(tr('그룹 만들기'), tr('그룹 이름'));
+    if (name == null || name.trim().isEmpty) return;
+    FavoritesStore.instance.addGroup(name);
+    if (mounted) setState(() {});
+  }
+
+  /// 그룹 길게 누르기: 이름 변경 / 삭제.
+  Future<void> _groupMenu(BuildContext context, FavoriteGroup g) async {
+    final String? action = await showModalBottomSheet<String>(
+      context: context,
+      builder: (BuildContext ctx) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ListTile(
+            leading: const Icon(Icons.drive_file_rename_outline),
+            title: Text(tr('이름 변경')),
+            onTap: () => Navigator.of(ctx).pop('rename'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline),
+            title: Text(tr('삭제')),
+            onTap: () => Navigator.of(ctx).pop('delete'),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted) return;
+    if (action == 'rename') {
+      final String? name = await _askText(tr('이름 변경'), tr('그룹 이름'), initial: g.name);
+      if (name != null && name.trim().isNotEmpty) {
+        FavoritesStore.instance.renameGroup(g.id, name);
+      }
+    } else if (action == 'delete') {
+      FavoritesStore.instance.removeGroup(g.id);
+      if (_groupFilter == g.id) _groupFilter = null;
+    }
+    if (mounted) setState(() {});
+  }
+
+  /// 짧은 글자 입력 대화상자.
+  Future<String?> _askText(String title, String hint, {String initial = ''}) {
+    final TextEditingController ctrl = TextEditingController(text: initial);
+    return showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(title),
+        content: TextField(
+          controller: ctrl,
+          autofocus: true,
+          decoration: InputDecoration(hintText: hint),
+          onSubmitted: (String v) => Navigator.of(ctx).pop(v.trim()),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(tr('취소')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: Text(tr('저장')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 그룹 섹션: 그룹 목록(누르면 그 그룹 북마크만 보기, 길게 누르면 이름 변경/삭제).
+  Widget _groupSection(BuildContext context) {
+    final List<FavoriteGroup> groups = FavoritesStore.instance.groups;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        SectionHeader(title: tr('그룹'), trailing: '${groups.length}개'),
+        if (groups.isEmpty)
+          _sectionHint(
+            context,
+            tr('아직 그룹이 없습니다'),
+            tr('툴바의 그룹 추가(＋)로 북마크를 묶어 둘 수 있습니다.'),
+          )
+        else
+          for (final FavoriteGroup g in groups)
+            ListTile(
+              key: ValueKey<String>('fav_group_${g.id}'),
+              leading: const Icon(Icons.folder_special_outlined),
+              title: Text(g.name),
+              subtitle: Text('${_groupCount(g.id)}개'),
+              selected: _groupFilter == g.id,
+              trailing: _groupFilter == g.id ? const Icon(Icons.check) : null,
+              onTap: () => setState(
+                () => _groupFilter = _groupFilter == g.id ? null : g.id,
+              ),
+              onLongPress: () => unawaited(_groupMenu(context, g)),
+            ),
+        const SizedBox(height: 4),
+      ],
+    );
+  }
+
+  /// 그룹 하나에 담긴 북마크 수.
+  int _groupCount(String groupId) => FavoritesStore.instance.entries
+      .where((FavoriteEntry e) =>
+          e.kind == FavoriteKind.bookmark && e.groupId == groupId)
+      .length;
 
   /// 홈 화면에 바로가기를 추가한다(런처 아이콘).
   ///
@@ -1022,22 +1192,61 @@ class _FavoriteThumbState extends State<_FavoriteThumb> {
                 extent: widget.extent,
                 fit: BoxFit.cover,
                 fallback: fallback,
-                overlay: _videoOverlay(path),
+                overlay: _overlayOf(path),
               );
       },
     );
   }
 
-  /// 동영상 썸네일 위에 얹는 재생 아이콘.
-  Widget? _videoOverlay(String path) => isVideoName(path)
-      ? const Center(
-          child: Icon(
-            Icons.play_circle_outline,
-            size: 32,
-            color: Colors.white,
+  /// 썸네일 위에 얹는 표시(갤모드와 같은 규칙).
+  Widget? _overlayOf(String path) {
+    final FavoriteEntry e = widget.entry;
+    // 바로가기(폴더): 갤모드처럼 왼쪽 위에 폴더 아이콘.
+    if (e.kind == FavoriteKind.shortcut && e.isFolder) {
+      return const Align(
+        alignment: Alignment.topLeft,
+        child: Padding(
+          padding: EdgeInsets.all(4),
+          child: Icon(Icons.folder, size: 18, color: Color(0xFFFFB300)),
+        ),
+      );
+    }
+    // 바로가기(파일·책): 갤모드처럼 확장자 표시.
+    if (e.kind == FavoriteKind.shortcut) {
+      final String label = fileExtLabel(e.name);
+      if (label.isEmpty) return null;
+      return Align(
+        alignment: Alignment.bottomLeft,
+        child: Container(
+          margin: const EdgeInsets.all(4),
+          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.55),
+            borderRadius: BorderRadius.circular(6),
           ),
-        )
-      : null;
+          child: Text(
+            label,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 10,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ),
+      );
+    }
+    // 북마크(미디어): 동영상이면 재생 아이콘.
+    return isVideoName(path)
+        ? const Center(
+            child: Icon(
+              Icons.play_circle_outline,
+              size: 32,
+              color: Colors.white,
+            ),
+          )
+        : null;
+  }
 
   /// 썸네일을 못 그릴 때의 아이콘.
   Widget _fallback(BuildContext context) {

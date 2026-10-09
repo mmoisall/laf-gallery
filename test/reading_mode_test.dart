@@ -563,7 +563,7 @@ void main() {
     // 이름이 없던 팝업 버튼들과 새 북마크 버튼도 이름이 붙는다.
     expect(find.text('페이지'), findsOneWidget);
     expect(find.text('프리셋'), findsOneWidget);
-    expect(find.text('저장'), findsOneWidget);
+    expect(find.text('설정 저장'), findsOneWidget);
     expect(find.text('북마크'), findsOneWidget);
 
     // 잠시 뒤에는 다시 사라진다.

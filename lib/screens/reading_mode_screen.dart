@@ -3312,9 +3312,9 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   Widget _saveButton() {
     return PopupMenuButton<String>(
       key: const Key('rd_save'),
-      tooltip: tr('저장'),
+      tooltip: tr('설정 저장'),
       color: const Color(0xFF1E1E1E),
-      icon: _menuIcon(Icons.save_alt, tr('저장')),
+      icon: _menuIcon(Icons.save_alt, tr('설정 저장')),
       onSelected: (String value) => _saveTo(value == 'global'),
       itemBuilder: (BuildContext c) => <PopupMenuEntry<String>>[
         PopupMenuItem<String>(value: 'global', child: Text(tr('전역 설정으로'))),

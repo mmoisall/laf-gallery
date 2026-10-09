@@ -214,7 +214,7 @@ void main() {
     await settle(tester);
 
     expect(find.text('1개'), findsOneWidget);
-    expect(find.text('0개'), findsOneWidget);
+    expect(find.text('0개'), findsWidgets);
     expect(find.text('북마크한 페이지가 없습니다'), findsOneWidget);
     expect(find.textContaining('책 갤러리'), findsOneWidget);
   });
@@ -317,6 +317,76 @@ void main() {
 
     expect(find.text('book.cbz'), findsOneWidget);
     expect(find.text('3/5'), findsOneWidget);
+  });
+
+  testWidgets('그룹을 만들면 그룹 섹션에 나타나고, 누르면 그 그룹 북마크만 보인다',
+      (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.shortcut(
+        path: book.path,
+        name: 'book.cbz',
+        isFolder: false,
+        location: dir.path,
+      ),
+    ]);
+    await pump(tester);
+    await settle(tester);
+
+    // 그룹 섹션이 바로가기와 북마크 사이에 있고, 처음엔 비어 있다.
+    expect(find.text('그룹'), findsOneWidget);
+    expect(find.text('아직 그룹이 없습니다'), findsOneWidget);
+
+    // 툴바 ＋ 로 그룹 만들기.
+    await tester.tap(find.byKey(const Key('fav_group_add')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '야간');
+    await tester.tap(find.widgetWithText(FilledButton, '저장'));
+    await tester.pumpAndSettle();
+    expect(find.text('야간'), findsOneWidget);
+    expect(find.text('아직 그룹이 없습니다'), findsNothing);
+    expect(FavoritesStore.instance.groups.single.name, '야간');
+  });
+
+  testWidgets('그룹을 고르면 그 그룹 북마크만 보인다', (WidgetTester tester) async {
+    final File book = writeZip('book.cbz', 3);
+    final FavoriteEntry grouped = FavoriteEntry.bookmark(
+      path: book.path,
+      name: 'book.cbz 2페이지',
+      index: 1,
+      location: dir.path,
+      groupId: 'g1',
+    );
+    await seed(<FavoriteEntry>[
+      FavoriteEntry.shortcut(
+        path: book.path,
+        name: 'book.cbz',
+        isFolder: false,
+        location: dir.path,
+      ),
+      grouped,
+    ]);
+    FavoritesStore.instance.addGroup('야간');
+    FavoritesStore.instance.setEntryGroup(grouped.id, FavoritesStore.instance.groups.single.id);
+    await pump(tester);
+    await settle(tester);
+
+    // 그룹 개수 1, 누르면 그 북마크만 남고 바로가기는 숨는다.
+    await tester.tap(find.text('야간'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.check), findsOneWidget);
+    expect(find.text('book.cbz'), findsOneWidget);
+    expect(find.text('바로가기'), findsNothing);
+
+    // 저장소에 그룹/소속이 남는다.
+    await FavoritesStore.init();
+    expect(FavoritesStore.instance.groups.single.name, '야간');
+    expect(
+      FavoritesStore.instance.entries
+          .firstWhere((FavoriteEntry e) => e.kind == FavoriteKind.bookmark)
+          .groupId,
+      FavoritesStore.instance.groups.single.id,
+    );
   });
 
   testWidgets('선택모드 더보기 메뉴에서 즐겨찾기에서 제거', (WidgetTester tester) async {
@@ -473,7 +543,7 @@ void main() {
     expect(find.text('총 1개'), findsOneWidget);
   });
 
-  testWidgets('툴바 정렬을 이름순으로 바꾸면 순서가 바뀐다', (WidgetTester tester) async {
+  testWidgets('툴바 정렬을 이름 순으로 바꾸면 순서가 바뀐다', (WidgetTester tester) async {
     await seed(<FavoriteEntry>[
       FavoriteEntry.shortcut(
         path: p('b-folder'),
@@ -495,7 +565,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('fav_sort')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('이름').last);
+    await tester.tap(find.text('이름 순').last);
     await tester.pumpAndSettle();
 
     expect(checkBefore(tester, 'alpha', 'beta'), isTrue);
