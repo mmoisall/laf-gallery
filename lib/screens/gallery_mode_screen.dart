@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import '../data/app_text.dart';
 import '../data/cover_cache.dart';
 import '../data/external_open.dart';
 import '../data/favorites_store.dart';
@@ -192,10 +193,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   /// 스크러버 단위(현재 정렬 기준에 맞춘다).
   List<String> get _scrubUnits => switch (_sortBy) {
-    LocalSortBy.date => const <String>['연', '월', '일'],
-    LocalSortBy.size => const <String>['크기'],
-    LocalSortBy.type => const <String>['형식'],
-    LocalSortBy.name => const <String>['이름'],
+    LocalSortBy.date => <String>[tr('연'), tr('월'), tr('일')],
+    LocalSortBy.size => <String>[tr('크기')],
+    LocalSortBy.type => <String>[tr('형식')],
+    LocalSortBy.name => <String>[tr('이름')],
   };
 
   int _unitForSpan(double span, double center) {
@@ -266,7 +267,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         IndexUnit.values[unit.clamp(0, IndexUnit.values.length - 1)];
     return switch (_sortBy) {
       LocalSortBy.date => switch (dateUnit) {
-        IndexUnit.year => '${date.year}년',
+        IndexUnit.year => tr('{n}년').replaceAll('{n}', '${date.year}'),
         IndexUnit.month => '${date.year}.${date.month}',
         IndexUnit.day => '${date.month}/${date.day} · ${entry.name}',
       },
@@ -513,7 +514,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     if (isIOS) return DirectFsSource();
     final SettingsStore s = SettingsStore.instance;
     if (s.fsMode == 'saf' && s.safUri.isNotEmpty) {
-      return SafFsSource(s.safUri, s.safName.isEmpty ? 'SAF 폴더' : s.safName);
+      return SafFsSource(
+        s.safUri,
+        s.safName.isEmpty ? tr('SAF 폴더') : s.safName,
+      );
     }
     if (s.fsMode == 'direct') return DirectFsSource();
     return null;
@@ -617,7 +621,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       if (!mounted || token != _loadToken) return;
       setState(() {
         _entries = <GalleryEntry>[];
-        _error = '폴더를 열 수 없습니다';
+        _error = tr('폴더를 열 수 없습니다');
         _loading = false;
       });
     }
@@ -668,7 +672,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     try {
       final bool granted = await DirectFsSource.requestAccess();
       if (!granted) {
-        if (mounted) _toast('전체 파일 접근이 허용되지 않았습니다');
+        if (mounted) _toast(tr('전체 파일 접근이 허용되지 않았습니다'));
         return;
       }
       SettingsStore.instance.setFsSource('direct');
@@ -854,7 +858,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   Future<void> _openBookFile(GalleryEntry entry) async {
     final String? local = await _localPathOf(entry.path, entry.name);
     if (local == null) {
-      if (mounted) _toast('파일을 읽을 수 없습니다');
+      if (mounted) _toast(tr('파일을 읽을 수 없습니다'));
       return;
     }
     if (!mounted) return;
@@ -865,7 +869,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   Future<void> _openText(GalleryEntry entry) async {
     final String? local = await _localPathOf(entry.path, entry.name);
     if (local == null) {
-      if (mounted) _toast('파일을 읽을 수 없습니다');
+      if (mounted) _toast(tr('파일을 읽을 수 없습니다'));
       return;
     }
     if (!mounted) return;
@@ -887,14 +891,14 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     }
     final String? local = await _localPathOf(entry.path, entry.name);
     if (local == null) {
-      if (mounted) _toast('파일을 읽을 수 없습니다');
+      if (mounted) _toast(tr('파일을 읽을 수 없습니다'));
       return;
     }
     final bool ok = await ExternalOpen.openWith(
       local,
       mimeType: mimeTypeForName(entry.name),
     );
-    if (!ok && mounted) _toast('이 파일을 열 수 있는 앱이 없습니다');
+    if (!ok && mounted) _toast(tr('이 파일을 열 수 있는 앱이 없습니다'));
   }
 
   // --- 썸네일 -------------------------------------------------------------
@@ -1058,7 +1062,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         location: _current.path,
       );
     }
-    _toast(add ? '즐겨찾기 추가' : '즐겨찾기 해제');
+    _toast(add ? tr('즐겨찾기 추가') : tr('즐겨찾기 해제'));
     _exitSelect();
   }
 
@@ -1076,7 +1080,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     }
     if (!mounted) return;
     if (!supported) {
-      _toast('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다');
+      _toast(tr('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다'));
       return;
     }
     int ok = 0;
@@ -1095,7 +1099,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       if (pinned) ok++;
     }
     if (!mounted) return;
-    _toast(ok > 0 ? '홈 화면에 바로가기 $ok개를 추가했습니다' : '바로가기를 추가하지 못했습니다');
+    _toast(
+      ok > 0
+          ? tr('홈 화면에 바로가기 {n}개를 추가했습니다').replaceAll('{n}', '$ok')
+          : tr('바로가기를 추가하지 못했습니다'),
+    );
     _exitSelect();
   }
 
@@ -1104,13 +1112,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final LocalFsSource? src = _source;
     if (list.length != 1 || src == null) return;
     final GalleryEntry e = list.first;
-    final String? name = await _askName('이름 변경', initial: e.name);
+    final String? name = await _askName(tr('이름 변경'), initial: e.name);
     if (name == null || name.isEmpty || name == e.name) return;
     try {
       await src.rename(e.path, e.isDir, name);
-      if (mounted) _toast('이름을 바꿨습니다');
+      if (mounted) _toast(tr('이름을 바꿨습니다'));
     } catch (_) {
-      if (mounted) _toast('이름을 바꾸지 못했습니다');
+      if (mounted) _toast(tr('이름을 바꾸지 못했습니다'));
     }
     if (!mounted) return;
     _exitSelect();
@@ -1121,13 +1129,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   Future<void> _actNewFolder() async {
     final LocalFsSource? src = _source;
     if (src == null || !_canMutate) return;
-    final String? name = await _askName('새 폴더', initial: '새 폴더');
+    final String? name = await _askName(tr('새 폴더'), initial: tr('새 폴더'));
     if (name == null || name.isEmpty || !mounted) return;
     try {
       await src.createDir(_current.path, name);
-      if (mounted) _toast('폴더를 만들었습니다');
+      if (mounted) _toast(tr('폴더를 만들었습니다'));
     } catch (_) {
-      if (mounted) _toast('폴더를 만들지 못했습니다');
+      if (mounted) _toast(tr('폴더를 만들지 못했습니다'));
     }
     if (!mounted) return;
     await _load();
@@ -1140,16 +1148,18 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final bool? ok = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('삭제'),
-        content: Text('선택한 ${list.length}개 항목을 삭제할까요?'),
+        title: Text(tr('삭제')),
+        content: Text(
+          tr('선택한 {n}개 항목을 삭제할까요?').replaceAll('{n}', '${list.length}'),
+        ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('취소'),
+            child: Text(tr('취소')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('삭제'),
+            child: Text(tr('삭제')),
           ),
         ],
       ),
@@ -1167,7 +1177,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     _exitSelect();
     await _load();
     if (mounted) {
-      _toast(failed == 0 ? '삭제되었습니다' : '$failed개 항목을 지우지 못했습니다');
+      _toast(
+        failed == 0
+            ? tr('삭제되었습니다')
+            : tr('{n}개 항목을 지우지 못했습니다').replaceAll('{n}', '$failed'),
+      );
     }
   }
 
@@ -1181,17 +1195,17 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         content: TextField(
           controller: ctrl,
           autofocus: true,
-          decoration: const InputDecoration(hintText: '이름'),
+          decoration: InputDecoration(hintText: tr('이름')),
           onSubmitted: (String v) => Navigator.of(ctx).pop(v.trim()),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('취소'),
+            child: Text(tr('취소')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
-            child: const Text('확인'),
+            child: Text(tr('확인')),
           ),
         ],
       ),
@@ -1507,8 +1521,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                               empty: Center(
                                                 child: Text(
                                                   widget.mediaOnly
-                                                      ? '미디어가 없습니다'
-                                                      : '항목이 없습니다',
+                                                      ? tr('미디어가 없습니다')
+                                                      : tr('항목이 없습니다'),
                                                 ),
                                               ),
                                               tileRadius: 0,
@@ -1634,7 +1648,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
           subtitle: e.isDir ? null : _fmtSize(e.size),
           // 스태거드가 실제로 엇갈리도록 종류별 비율을 준다(폴더는 정사각형).
           aspect: _tileAspect(e),
-          group: split ? (e.isDir ? '폴더' : '파일') : null,
+          group: split ? (e.isDir ? tr('폴더') : tr('파일')) : null,
           detail: detail ? _detailLine(e) : null,
           // 종류별 설정한 줌 단계를 넘으면 이름 라벨을 그리지 않는다(0 = 항상 표시).
           showLabel: _labelVisible(e.kind),
@@ -1679,36 +1693,38 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     return AppBar(
       leading: IconButton(
         icon: const Icon(Icons.close),
-        tooltip: '선택 해제',
+        tooltip: tr('선택 해제'),
         onPressed: _exitSelect,
       ),
-      title: Text('${_selected.length}개 선택'),
+      title: Text(
+        tr('{n}개 선택').replaceAll('{n}', '${_selected.length}'),
+      ),
       actions: <Widget>[
         IconButton(
-          tooltip: '즐겨찾기',
+          tooltip: tr('즐겨찾기'),
           icon: Icon(allFavorite ? Icons.star : Icons.star_border),
           onPressed: list.isEmpty ? null : _actFavorite,
         ),
         IconButton(
-          tooltip: '홈 화면에 바로가기',
+          tooltip: tr('홈 화면에 바로가기'),
           icon: const Icon(Icons.add_to_home_screen),
           onPressed: list.isEmpty ? null : _actPinShortcut,
         ),
         // 네트워크 저장공간은 이름 변경·삭제를 지원하지 않으므로 즐겨찾기만 보여준다.
         if (touchable)
           IconButton(
-            tooltip: '이름 변경',
+            tooltip: tr('이름 변경'),
             icon: const Icon(Icons.drive_file_rename_outline),
             onPressed: list.length == 1 ? _actRename : null,
           ),
         if (touchable)
           IconButton(
-            tooltip: '삭제',
+            tooltip: tr('삭제'),
             icon: const Icon(Icons.delete_outline),
             onPressed: list.isEmpty ? null : _actDelete,
           ),
         IconButton(
-          tooltip: allSelected ? '전체 해제' : '전체 선택',
+          tooltip: allSelected ? tr('전체 해제') : tr('전체 선택'),
           icon: Icon(allSelected ? Icons.deselect : Icons.select_all),
           onPressed: _toggleSelectAll,
         ),
@@ -1730,11 +1746,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final Widget bar = _selecting
         ? _selectionAppBar(context, visible)
         : AppBar(
-            title: Text(hasSource ? _current.name : '갤러리모드'),
+            title: Text(hasSource ? _current.name : tr('갤러리모드')),
             leading: (hasSource && _canBack)
                 ? IconButton(
                     icon: const Icon(Icons.arrow_back),
-                    tooltip: '상위 폴더',
+                    tooltip: tr('상위 폴더'),
                     onPressed: _back,
                   )
                 : null,
@@ -1742,13 +1758,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
               if (hasSource && !_searching)
                 IconButton(
                   icon: const Icon(Icons.arrow_forward),
-                  tooltip: '앞으로',
+                  tooltip: tr('앞으로'),
                   onPressed: _canForward ? _forward : null,
                 ),
               if (hasSource)
                 IconButton(
                   icon: const Icon(Icons.refresh),
-                  tooltip: '새로고침',
+                  tooltip: tr('새로고침'),
                   onPressed: _load,
                 ),
             ],
@@ -1912,7 +1928,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                   textInputAction: TextInputAction.search,
                   onChanged: (String v) => setState(() => _query = v),
                   decoration: InputDecoration(
-                    hintText: '이 폴더에서 이름 검색',
+                    hintText: tr('이 폴더에서 이름 검색'),
                     prefixIcon: const Icon(Icons.search),
                     isDense: true,
                     border: OutlineInputBorder(
@@ -1935,7 +1951,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                       child: Row(
                         children: <Widget>[
                           _toolIcon(
-                            label: '검색',
+                            label: tr('검색'),
                             icon: _searching ? Icons.close : Icons.search,
                             onPressed: () {
                               setState(() {
@@ -1950,22 +1966,22 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                           // 로컬 소스(내 기기/SAF)에서만 폴더를 만들 수 있다.
                           if (_canMutate)
                             _toolIcon(
-                              label: '새 폴더',
+                              label: tr('새 폴더'),
                               icon: Icons.create_new_folder_outlined,
-                              tooltip: '이 폴더에 새 폴더 만들기',
+                              tooltip: tr('이 폴더에 새 폴더 만들기'),
                               onPressed: _actNewFolder,
                             ),
                           tileViewButton(s),
                           _toolIcon(
                             label: s.galleryAxis == GalleryAxis.vertical
-                                ? '세로 스크롤'
-                                : '가로 스크롤',
+                                ? tr('세로 스크롤')
+                                : tr('가로 스크롤'),
                             icon: s.galleryAxis == GalleryAxis.vertical
                                 ? Icons.swap_vert
                                 : Icons.swap_horiz,
                             tooltip: s.galleryAxis == GalleryAxis.vertical
-                                ? '스크롤 방향: 세로 (누르면 가로)'
-                                : '스크롤 방향: 가로 (누르면 세로)',
+                                ? tr('스크롤 방향: 세로 (누르면 가로)')
+                                : tr('스크롤 방향: 가로 (누르면 세로)'),
                             onPressed: () => s.setGalleryAxis(
                               s.galleryAxis == GalleryAxis.vertical
                                   ? GalleryAxis.horizontal
@@ -1974,7 +1990,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                           ),
                           PopupMenuButton<String>(
                             icon: const Icon(Icons.sort),
-                            tooltip: '정렬',
+                            tooltip: tr('정렬'),
                             onSelected: (String v) {
                               setState(() {
                                 if (v == 'asc' || v == 'desc') {
@@ -1995,60 +2011,62 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                   CheckedPopupMenuItem<String>(
                                     value: 'name',
                                     checked: _sortBy == LocalSortBy.name,
-                                    child: const Text('이름'),
+                                    child: Text(tr('이름')),
                                   ),
                                   CheckedPopupMenuItem<String>(
                                     value: 'size',
                                     checked: _sortBy == LocalSortBy.size,
-                                    child: const Text('크기'),
+                                    child: Text(tr('크기')),
                                   ),
                                   CheckedPopupMenuItem<String>(
                                     value: 'type',
                                     checked: _sortBy == LocalSortBy.type,
-                                    child: const Text('종류'),
+                                    child: Text(tr('종류')),
                                   ),
                                   CheckedPopupMenuItem<String>(
                                     value: 'date',
                                     checked: _sortBy == LocalSortBy.date,
-                                    child: const Text('날짜'),
+                                    child: Text(tr('날짜')),
                                   ),
                                   const PopupMenuDivider(),
                                   CheckedPopupMenuItem<String>(
                                     value: 'asc',
                                     checked: _sortAsc,
-                                    child: const Text('오름차순'),
+                                    child: Text(tr('오름차순')),
                                   ),
                                   CheckedPopupMenuItem<String>(
                                     value: 'desc',
                                     checked: !_sortAsc,
-                                    child: const Text('내림차순'),
+                                    child: Text(tr('내림차순')),
                                   ),
                                 ],
                           ),
                           _toolIcon(
-                            label: '줌 아웃',
+                            label: tr('줌 아웃'),
                             icon: Icons.zoom_out,
                             onPressed: s.zoomOutEntries,
                           ),
                           _toolIcon(
-                            label: '줌 인',
+                            label: tr('줌 인'),
                             icon: Icons.zoom_in,
                             onPressed: s.zoomInEntries,
                           ),
                           _toolIcon(
-                            label: s.galleryContentLabels ? '라벨 끄기' : '라벨 켜기',
+                            label: s.galleryContentLabels
+                                ? tr('라벨 끄기')
+                                : tr('라벨 켜기'),
                             icon: s.galleryContentLabels
                                 ? Icons.label
                                 : Icons.label_off_outlined,
                             tooltip: s.galleryContentLabels
-                                ? '사진·동영상 라벨 끄기'
-                                : '사진·동영상 라벨 켜기',
+                                ? tr('사진·동영상 라벨 끄기')
+                                : tr('사진·동영상 라벨 켜기'),
                             onPressed: () => s.setGalleryContentLabels(
                               !s.galleryContentLabels,
                             ),
                           ),
                           _toolIcon(
-                            label: '폴더/파일 분리',
+                            label: tr('폴더/파일 분리'),
                             icon: s.gallerySplitFolders
                                 ? Icons.folder_copy
                                 : Icons.folder_copy_outlined,
@@ -2064,7 +2082,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                   Padding(
                     padding: const EdgeInsets.only(right: 12),
                     child: Text(
-                      '$count개',
+                      tr('{n}개').replaceAll('{n}', '$count'),
                       style: TextStyle(
                         fontSize: 12,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -2143,13 +2161,13 @@ class _Setup extends StatelessWidget {
       children: <Widget>[
         const Icon(Icons.photo_library_outlined, size: 48),
         const SizedBox(height: 12),
-        const Text(
-          '로컬 저장소 연결',
+        Text(
+          tr('로컬 저장소 연결'),
           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 6),
         Text(
-          'Android 11+ 보안 정책상 폴더 권한(SAF)을 부여하거나 전체 파일 접근을 허용해야 합니다.',
+          tr('Android 11+ 보안 정책상 폴더 권한(SAF)을 부여하거나 전체 파일 접근을 허용해야 합니다.'),
           style: TextStyle(
             fontSize: 12,
             color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -2159,14 +2177,14 @@ class _Setup extends StatelessWidget {
         FilledButton.icon(
           onPressed: busy ? null : onDirect,
           icon: const Icon(Icons.sd_storage),
-          label: const Text('전체 파일 접근 허용'),
+          label: Text(tr('전체 파일 접근 허용')),
           style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(48)),
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(
           onPressed: busy ? null : onSaf,
           icon: const Icon(Icons.folder_open),
-          label: const Text('폴더 선택'),
+          label: Text(tr('폴더 선택')),
           style: OutlinedButton.styleFrom(
             minimumSize: const Size.fromHeight(48),
           ),

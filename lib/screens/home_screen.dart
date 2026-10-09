@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../data/albums_store.dart';
+import '../data/app_text.dart';
 import '../data/gallery_request.dart';
 import '../data/network_store.dart';
 import '../widgets/shell_insets.dart';
@@ -47,10 +48,10 @@ class HomeScreen extends StatelessWidget {
         child: Padding(
           padding: EdgeInsets.only(top: strip),
           child: AppBar(
-            title: const Text('홈'),
+            title: Text(tr('홈')),
             actions: <Widget>[
               IconButton(
-                tooltip: '설정',
+                tooltip: tr('설정'),
                 icon: const Icon(Icons.settings_outlined),
                 onPressed: () => _pushHere(context, const SettingsScreen()),
               ),
@@ -66,12 +67,12 @@ class HomeScreen extends StatelessWidget {
             Expanded(
               child: _group(
                 context,
-                title: '내 미디어',
+                title: tr('내 미디어'),
                 items: <_HomeItem>[
                   _HomeItem(
                     icon: Icons.photo_library_outlined,
-                    label: '메인갤러리',
-                    subtitle: '기기 사진 전체',
+                    label: tr('메인갤러리'),
+                    subtitle: tr('기기 사진 전체'),
                     // 예전처럼 MediaStore 기반 기기 사진 갤러리를 연다.
                     onTap: () => onOpenInExplorer(
                       const GalleryRequest.devicePhotos(),
@@ -79,8 +80,8 @@ class HomeScreen extends StatelessWidget {
                   ),
                   _HomeItem(
                     icon: Icons.perm_media_outlined,
-                    label: '미디어 탐색기',
-                    subtitle: '탐색기에서 미디어만',
+                    label: tr('미디어 탐색기'),
+                    subtitle: tr('탐색기에서 미디어만'),
                     // 저장소를 폴더로 훑으면서 사진·동영상만 걸러 보여 준다.
                     onTap: () => onOpenInExplorer(
                       const GalleryRequest.deviceMedia(),
@@ -88,15 +89,15 @@ class HomeScreen extends StatelessWidget {
                   ),
                   _HomeItem(
                     icon: Icons.photo_album_outlined,
-                    label: '앨범',
-                    subtitle: '등록한 사진 폴더',
+                    label: tr('앨범'),
+                    subtitle: tr('등록한 사진 폴더'),
                     onTap: () =>
                         _pushHere(context, const AlbumsScreen()),
                   ),
                   _HomeItem(
                     icon: Icons.folder_zip,
-                    label: '라이브러리',
-                    subtitle: 'zip · 7z · cbz 폴더',
+                    label: tr('라이브러리'),
+                    subtitle: tr('zip · 7z · cbz 폴더'),
                     onTap: () => _pushHere(
                       context,
                       const AlbumsScreen(kind: CollectionKind.book),
@@ -109,19 +110,19 @@ class HomeScreen extends StatelessWidget {
             Expanded(
               child: _group(
                 context,
-                title: '연결',
+                title: tr('연결'),
                 items: <_HomeItem>[
                   _HomeItem(
                     icon: Icons.folder_outlined,
-                    label: '로컬',
-                    subtitle: '내장 · 외부 저장소',
+                    label: tr('로컬'),
+                    subtitle: tr('내장 · 외부 저장소'),
                     onTap: () => onOpenInExplorer(
                       const GalleryRequest.folder(),
                     ),
                   ),
                   _HomeItem(
                     icon: Icons.dns_outlined,
-                    label: '네트워크',
+                    label: tr('네트워크'),
                     subtitle: 'SMB · FTP · SSH',
                     onTap: () => _pushHere(
                       context,
@@ -134,17 +135,17 @@ class HomeScreen extends StatelessWidget {
                   _HomeItem(
                     icon: Icons.usb,
                     label: 'USB',
-                    subtitle: 'OTG 저장소',
+                    subtitle: tr('OTG 저장소'),
                     onTap: () => _toast(
                       context,
-                      'USB 저장소는 탐색기 갤러리모드에서 폴더로 접근합니다.',
+                      tr('USB 저장소는 탐색기 갤러리모드에서 폴더로 접근합니다.'),
                     ),
                   ),
                   _HomeItem(
                     icon: Icons.cloud_outlined,
-                    label: '클라우드',
-                    subtitle: '구글 드라이브 등',
-                    onTap: () => _toast(context, '클라우드 연동은 준비 중입니다.'),
+                    label: tr('클라우드'),
+                    subtitle: tr('구글 드라이브 등'),
+                    onTap: () => _toast(context, tr('클라우드 연동은 준비 중입니다.')),
                   ),
                 ],
               ),

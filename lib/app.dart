@@ -1,11 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
+import 'data/app_text.dart';
 import 'data/settings_store.dart';
 import 'screens/home_shell.dart';
 import 'theme.dart';
 
 /// Global navigator key so incoming share/view intents can open files.
 final GlobalKey<NavigatorState> lafNavigatorKey = GlobalKey<NavigatorState>();
+
+/// 설정값과 기기 언어로 지금 쓸 언어를 정한다(영어인가).
+bool resolveEnglish(AppLanguage setting) => switch (setting) {
+  AppLanguage.english => true,
+  AppLanguage.korean => false,
+  AppLanguage.system =>
+    WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'en',
+};
 
 class LafGalleryApp extends StatelessWidget {
   const LafGalleryApp({super.key});
@@ -14,15 +24,28 @@ class LafGalleryApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: SettingsStore.instance,
-      builder: (BuildContext context, _) => MaterialApp(
-        title: 'LAF Gallery',
-        debugShowCheckedModeBanner: false,
-        navigatorKey: lafNavigatorKey,
-        theme: buildLightTheme(),
-        darkTheme: buildDarkTheme(),
-        themeMode: SettingsStore.instance.themeMode,
-        home: const HomeShell(),
-      ),
+      builder: (BuildContext context, _) {
+        final bool english = resolveEnglish(SettingsStore.instance.appLanguage);
+        // 글자를 그리는 함수가 전역 값을 읽으므로, 언어가 바뀌면 트리를 새로 만든다.
+        setAppTextEnglish(english);
+        final Locale locale = Locale(english ? 'en' : 'ko');
+        return MaterialApp(
+          title: 'LAF Gallery',
+          debugShowCheckedModeBanner: false,
+          navigatorKey: lafNavigatorKey,
+          theme: buildLightTheme(),
+          darkTheme: buildDarkTheme(),
+          themeMode: SettingsStore.instance.themeMode,
+          locale: locale,
+          supportedLocales: const <Locale>[Locale('ko'), Locale('en')],
+          localizationsDelegates: const <LocalizationsDelegate<Object>>[
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: HomeShell(key: ValueKey<String>(locale.languageCode)),
+        );
+      },
     );
   }
 }

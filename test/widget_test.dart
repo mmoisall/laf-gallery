@@ -15,6 +15,13 @@ import 'package:laf_gallery/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  // 기본 언어가 '시스템 따름'이므로, 테스트 환경(en_US)에서 영어로 그려지지 않게 한국어로 고정한다.
+  setUp(() {
+    TestWidgetsFlutterBinding.ensureInitialized()
+        .platformDispatcher
+        .localeTestValue = const Locale('ko');
+  });
+
   testWidgets('LAF Gallery shell renders the bottom tabs', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await LibraryStore.init();

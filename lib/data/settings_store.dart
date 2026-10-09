@@ -1,5 +1,7 @@
 import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/material.dart';
+
+import 'app_text.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// How photos are ordered and grouped in the gallery timeline.
@@ -87,6 +89,9 @@ class SettingsStore extends ChangeNotifier {
   }
 
   ThemeMode _themeMode = ThemeMode.system;
+
+  /// 앱 표시 언어(시스템 따름 / 한국어 / English).
+  AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
   GalleryLayout _galleryLayout = GalleryLayout.grid;
   GalleryAxis _galleryAxis = GalleryAxis.vertical;
@@ -157,6 +162,15 @@ class SettingsStore extends ChangeNotifier {
   String _lastTabId = AppTab.home;
 
   ThemeMode get themeMode => _themeMode;
+
+  AppLanguage get appLanguage => _appLanguage;
+
+  void setAppLanguage(AppLanguage v) {
+    if (_appLanguage == v) return;
+    _appLanguage = v;
+    _persist();
+    notifyListeners();
+  }
   int get galleryColumns => _galleryColumns;
   GalleryLayout get galleryLayout => _galleryLayout;
   GalleryAxis get galleryAxis => _galleryAxis;
@@ -257,6 +271,8 @@ class SettingsStore extends ChangeNotifier {
     final SharedPreferences p = await SharedPreferences.getInstance();
     final SettingsStore s = SettingsStore._();
     s._themeMode = ThemeMode.values[(p.getInt('themeMode') ?? 0).clamp(0, 2)];
+    s._appLanguage = AppLanguage.values[(p.getInt('appLanguage') ?? 0)
+        .clamp(0, AppLanguage.values.length - 1)];
     s._galleryColumns = snapColumns(p.getInt('galleryColumns') ?? 4);
     s._galleryLayout =
         GalleryLayout.values[(p.getInt('galleryLayout') ?? 0).clamp(
@@ -742,6 +758,7 @@ class SettingsStore extends ChangeNotifier {
   void _persist() {
     SharedPreferences.getInstance().then((SharedPreferences p) {
       p.setInt('themeMode', _themeMode.index);
+      p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryLayout', _galleryLayout.index);
       p.setInt('galleryAxis', _galleryAxis.index);

@@ -14,6 +14,7 @@ import 'package:flutter/rendering.dart'
         SliverLayoutDimensions;
 import 'package:video_player/video_player.dart';
 
+import '../data/app_text.dart';
 import '../data/archive_cache.dart';
 import '../data/book_document.dart';
 import '../data/cover_cache.dart';
@@ -461,7 +462,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
 
   void _load() {
     if (widget.items.isEmpty) {
-      setState(() => _imageError = '표시할 항목이 없습니다');
+      setState(() => _imageError = tr('표시할 항목이 없습니다'));
       return;
     }
     final ReadingItem item = _current;
@@ -481,7 +482,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       if (!mounted) return;
       _resolving = false;
       if (path == null || path.isEmpty) {
-        setState(() => _resolveError = '파일 경로를 확인할 수 없습니다');
+        setState(() => _resolveError = tr('파일 경로를 확인할 수 없습니다'));
         return;
       }
       _resolvedPath = path;
@@ -496,7 +497,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       if (!mounted) return;
       setState(() {
         _resolving = false;
-        _resolveError = '파일 경로를 확인할 수 없습니다';
+        _resolveError = tr('파일 경로를 확인할 수 없습니다');
       });
     });
   }
@@ -668,13 +669,16 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
 
   void _loadImage() {
     if (_imageItems.isEmpty) {
-      setState(() => _imageError = '표시할 이미지가 없습니다');
+      setState(() => _imageError = tr('표시할 이미지가 없습니다'));
       return;
     }
     for (final ReadingItem it in _imageItems) {
       if (it.resolvePath != null) continue; // 지연 경로는 페이지에서 해석
       if (!File(it.path).existsSync()) {
-        setState(() => _imageError = '파일을 찾을 수 없습니다\n${it.path}');
+        setState(
+          () => _imageError =
+              tr('파일을 찾을 수 없습니다\n{path}').replaceAll('{path}', it.path),
+        );
         return;
       }
     }
@@ -730,22 +734,22 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     final String? password = await showDialog<String>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('비밀번호 필요'),
+        title: Text(tr('비밀번호 필요')),
         content: TextField(
           controller: controller,
           obscureText: true,
           autofocus: true,
-          decoration: const InputDecoration(hintText: '압축 비밀번호'),
+          decoration: InputDecoration(hintText: tr('압축 비밀번호')),
           onSubmitted: (String v) => Navigator.of(ctx).pop(v),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('취소'),
+            child: Text(tr('취소')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: const Text('열기'),
+            child: Text(tr('열기')),
           ),
         ],
       ),
@@ -1041,7 +1045,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       context: context,
       builder: (BuildContext ctx) => StatefulBuilder(
         builder: (BuildContext ctx, StateSetter setLocal) => AlertDialog(
-          title: const Text('커스텀 여백'),
+          title: Text(tr('커스텀 여백')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1053,8 +1057,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
               const SizedBox(height: 4),
               Text(
                 _settings.axis == ReadingAxis.horizontal
-                    ? '위아래 여백을 얼마나 없앨지 (100% = 담기 그대로)'
-                    : '좌우 여백을 얼마나 없앨지 (100% = 담기 그대로)',
+                    ? tr('위아래 여백을 얼마나 없앨지 (100% = 담기 그대로)')
+                    : tr('좌우 여백을 얼마나 없앨지 (100% = 담기 그대로)'),
                 style: Theme.of(ctx).textTheme.bodySmall,
               ),
               Slider(
@@ -1070,11 +1074,11 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('취소'),
+              child: Text(tr('취소')),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(value),
-              child: const Text('적용'),
+              child: Text(tr('적용')),
             ),
           ],
         ),
@@ -1091,7 +1095,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       context: context,
       builder: (BuildContext ctx) => StatefulBuilder(
         builder: (BuildContext ctx, StateSetter setLocal) => AlertDialog(
-          title: const Text('페이지 간격'),
+          title: Text(tr('페이지 간격')),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
@@ -1112,11 +1116,11 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('취소'),
+              child: Text(tr('취소')),
             ),
             FilledButton(
               onPressed: () => Navigator.of(ctx).pop(value),
-              child: const Text('적용'),
+              child: Text(tr('적용')),
             ),
           ],
         ),
@@ -1133,7 +1137,9 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       await store.saveForContent(_contentKey, _settings);
     }
     if (!mounted) return;
-    _snack(global ? '전역 설정으로 저장했습니다' : '이 콘텐츠에 저장했습니다');
+    _snack(
+      global ? tr('전역 설정으로 저장했습니다') : tr('이 콘텐츠에 저장했습니다'),
+    );
   }
 
   Future<void> _savePresetDialog() async {
@@ -1141,21 +1147,21 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     final String? name = await showDialog<String>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('프리셋 이름'),
+        title: Text(tr('프리셋 이름')),
         content: TextField(
           controller: controller,
           autofocus: true,
-          decoration: const InputDecoration(hintText: '예: 야간 만화'),
+          decoration: InputDecoration(hintText: tr('예: 야간 만화')),
           onSubmitted: (String v) => Navigator.of(ctx).pop(v),
         ),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('취소'),
+            child: Text(tr('취소')),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(controller.text),
-            child: const Text('저장'),
+            child: Text(tr('저장')),
           ),
         ],
       ),
@@ -1164,7 +1170,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     await ReadingSettingsStore.instance.savePreset(name, _settings);
     if (!mounted) return;
     setState(() {});
-    _snack('프리셋 "${name.trim()}"을(를) 저장했습니다');
+    _snack(
+      tr('프리셋 "{name}"을(를) 저장했습니다')
+          .replaceAll('{name}', name.trim()),
+    );
   }
 
   Future<void> _deletePresetDialog() async {
@@ -1172,13 +1181,13 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         .where((ReadingPreset p) => !p.builtIn)
         .toList(growable: false);
     if (user.isEmpty) {
-      _snack('삭제할 프리셋이 없습니다');
+      _snack(tr('삭제할 프리셋이 없습니다'));
       return;
     }
     final String? name = await showDialog<String>(
       context: context,
       builder: (BuildContext ctx) => SimpleDialog(
-        title: const Text('프리셋 삭제'),
+        title: Text(tr('프리셋 삭제')),
         children: <Widget>[
           for (final ReadingPreset p in user)
             SimpleDialogOption(
@@ -1192,7 +1201,9 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     await ReadingSettingsStore.instance.deletePreset(name);
     if (!mounted) return;
     setState(() {});
-    _snack('프리셋 "$name"을(를) 삭제했습니다');
+    _snack(
+      tr('프리셋 "{name}"을(를) 삭제했습니다').replaceAll('{name}', name),
+    );
   }
 
   // ------------------------------------------------------------ open with
@@ -1259,7 +1270,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       ok = false;
     }
     if (!mounted) return;
-    if (!ok) _snack('연결 프로그램을 실행하지 못했습니다');
+    if (!ok) _snack(tr('연결 프로그램을 실행하지 못했습니다'));
   }
 
   Future<void> _shortcutDialog() async {
@@ -1274,12 +1285,12 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       await showDialog<void>(
         context: context,
         builder: (BuildContext ctx) => AlertDialog(
-          title: const Text('바로가기'),
-          content: const Text('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다.'),
+          title: Text(tr('바로가기')),
+          content: Text(tr('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다.')),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('확인'),
+              child: Text(tr('확인')),
             ),
           ],
         ),
@@ -1289,15 +1300,15 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     final String? target = await showDialog<String>(
       context: context,
       builder: (BuildContext ctx) => SimpleDialog(
-        title: const Text('바로가기 추가'),
+        title: Text(tr('바로가기 추가')),
         children: <Widget>[
           SimpleDialogOption(
             onPressed: () => Navigator.of(ctx).pop('laf'),
-            child: const Text('LAF 리딩모드로 열기'),
+            child: Text(tr('LAF 리딩모드로 열기')),
           ),
           SimpleDialogOption(
             onPressed: () => Navigator.of(ctx).pop('external'),
-            child: const Text('다른앱으로 열기'),
+            child: Text(tr('다른앱으로 열기')),
           ),
         ],
       ),
@@ -1316,7 +1327,9 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       ok = false;
     }
     if (!mounted) return;
-    _snack(ok ? '바로가기를 추가했습니다' : '바로가기를 추가하지 못했습니다');
+    _snack(
+      ok ? tr('바로가기를 추가했습니다') : tr('바로가기를 추가하지 못했습니다'),
+    );
   }
 
   void _snack(String message) {
@@ -1831,7 +1844,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
 
   Widget _buildBody() {
     if (widget.items.isEmpty) {
-      return _errorView('표시할 항목이 없습니다');
+      return _errorView(tr('표시할 항목이 없습니다'));
     }
     if (_resolveError != null) return _errorView(_resolveError!);
     if (_resolving) {
@@ -2366,17 +2379,17 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     }
     if (_bookError != null) {
       return _errorView(
-        '책을 열지 못했습니다\n${_bookError is FormatException ? (_bookError! as FormatException).message : _bookError}',
+        '${tr('책을 열지 못했습니다')}\n${_bookError is FormatException ? (_bookError! as FormatException).message : _bookError}',
         extraAction: _bookNeedsPassword
             ? FilledButton(
                 onPressed: _promptBookPassword,
-                child: const Text('비밀번호 입력'),
+                child: Text(tr('비밀번호 입력')),
               )
             : null,
       );
     }
     final BookDocument? doc = _book;
-    if (doc == null) return _errorView('책을 열지 못했습니다');
+    if (doc == null) return _errorView(tr('책을 열지 못했습니다'));
     final Size vp = MediaQuery.sizeOf(context);
     final Axis axis = _settings.axis == ReadingAxis.vertical
         ? Axis.vertical
@@ -2497,7 +2510,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (_textError || _text == null) {
-      return _errorView('텍스트를 읽지 못했습니다\n$_path');
+      return _errorView('${tr('텍스트를 읽지 못했습니다')}\n$_path');
     }
     return SingleChildScrollView(
       key: const Key('rd_text'),
@@ -2518,7 +2531,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
 
   Widget _buildVideoBody() {
     if (_videoItems.isEmpty) {
-      return _errorView('표시할 동영상이 없습니다');
+      return _errorView(tr('표시할 동영상이 없습니다'));
     }
     return PageView.builder(
       key: const Key('rd_video_pager'),
@@ -2549,7 +2562,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     if (!_videoReady || _video == null) {
       if (_videoError) {
         return _errorView(
-          '동영상을 재생할 수 없습니다\n${_videoItems[_videoIndex].name}',
+          '${tr('동영상을 재생할 수 없습니다')}\n${_videoItems[_videoIndex].name}',
         );
       }
       return const Center(child: CircularProgressIndicator());
@@ -2624,7 +2637,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
               style: const TextStyle(color: Colors.white70),
             ),
             const SizedBox(height: 16),
-            FilledButton(onPressed: _retry, child: const Text('다시 시도')),
+            FilledButton(onPressed: _retry, child: Text(tr('다시 시도'))),
             if (extraAction != null) ...<Widget>[
               const SizedBox(height: 8),
               extraAction,
@@ -2694,13 +2707,13 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   String get _kindLabel {
     switch (_current.kind) {
       case ReadingItemKind.image:
-        return '이미지';
+        return tr('이미지');
       case ReadingItemKind.video:
-        return '동영상';
+        return tr('동영상');
       case ReadingItemKind.book:
-        return '책';
+        return tr('책');
       case ReadingItemKind.text:
-        return '텍스트';
+        return tr('텍스트');
     }
   }
 
@@ -2761,7 +2774,9 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   String _bookmarkName(String container) {
     final ReadingItem item = _current;
     if (item.kind == ReadingItemKind.book) {
-      return '${item.name} ${_bookPage + 1}페이지';
+      return tr('{name} {page}페이지')
+          .replaceAll('{name}', item.name)
+          .replaceAll('{page}', '${_bookPage + 1}');
     }
     return item.name;
   }
@@ -2770,7 +2785,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   void _toggleBookmark() {
     final String? path = _bookmarkPath;
     if (path == null) {
-      _snack('이 항목은 북마크할 수 없습니다');
+      _snack(tr('이 항목은 북마크할 수 없습니다'));
       return;
     }
     final bool on = FavoritesStore.instance.toggleBookmark(
@@ -2780,7 +2795,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       location: parentOf(path),
     );
     setState(() {});
-    _snack(on ? '북마크에 추가했습니다' : '북마크에서 제거했습니다');
+    _snack(on ? tr('북마크에 추가했습니다') : tr('북마크에서 제거했습니다'));
   }
 
   Widget _buildToolbarRow() {
@@ -2795,9 +2810,9 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
           children: <Widget>[
             _iconButton(
               key: const Key('rd_back'),
-              tooltip: '뒤로',
+              tooltip: tr('뒤로'),
               icon: Icons.arrow_back,
-              label: '뒤로',
+              label: tr('뒤로'),
               onPressed: _back,
             ),
             Expanded(
@@ -2808,11 +2823,11 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                   _iconButton(
                     key: const Key('rd_axis'),
                     tooltip: _settings.axis == ReadingAxis.horizontal
-                        ? '읽기방향: 좌우'
-                        : '읽기방향: 상하',
+                        ? tr('읽기방향: 좌우')
+                        : tr('읽기방향: 상하'),
                     label: _settings.axis == ReadingAxis.horizontal
-                        ? '좌우'
-                        : '상하',
+                        ? tr('좌우')
+                        : tr('상하'),
                     icon: _settings.axis == ReadingAxis.horizontal
                         ? Icons.swap_horiz
                         : Icons.swap_vert,
@@ -2827,9 +2842,11 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                   _iconButton(
                     key: const Key('rd_flow'),
                     tooltip: _settings.flow == ReadingFlow.paged
-                        ? '방식: 넘김'
-                        : '방식: 스크롤',
-                    label: _settings.flow == ReadingFlow.paged ? '넘김' : '스크롤',
+                        ? tr('방식: 넘김')
+                        : tr('방식: 스크롤'),
+                    label: _settings.flow == ReadingFlow.paged
+                        ? tr('넘김')
+                        : tr('스크롤'),
                     icon: _settings.flow == ReadingFlow.paged
                         ? Icons.menu_book
                         : Icons.swipe_vertical,
@@ -2846,8 +2863,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                   if (FavoritesStore.isReady)
                     _iconButton(
                       key: const Key('rd_bookmark'),
-                      tooltip: _bookmarked ? '북마크 해제' : '이 위치를 북마크',
-                      label: '북마크',
+                      tooltip: _bookmarked
+                          ? tr('북마크 해제')
+                          : tr('이 위치를 북마크'),
+                      label: tr('북마크'),
                       active: _bookmarked,
                       icon: _bookmarked
                           ? Icons.bookmark
@@ -2856,14 +2875,15 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                     ),
                   _iconButton(
                     key: const Key('rd_gap'),
-                    tooltip: '간격',
-                    label: '간격',
+                    tooltip: tr('간격'),
+                    label: tr('간격'),
                     icon: Icons.space_bar,
                     onPressed: _editGap,
                   ),
                   _iconButton(
                     key: const Key('rd_fit'),
-                    tooltip: '맞춤: ${_fitLabel(_settings.fit)}',
+                    tooltip: tr('맞춤: {fit}')
+                        .replaceAll('{fit}', _fitLabel(_settings.fit)),
                     label: _fitLabel(_settings.fit),
                     active: _settings.fit != ReadingFit.contain,
                     icon: _fitIcon(_settings.fit),
@@ -2872,7 +2892,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                   if (_settings.fit == ReadingFit.custom)
                     _iconButton(
                       key: const Key('rd_fit_scale'),
-                      tooltip: '커스텀 여백',
+                      tooltip: tr('커스텀 여백'),
                       label: '${(_settings.customScale * 100).round()}%',
                       icon: Icons.photo_size_select_large,
                       onPressed: _editCustomScale,
@@ -2880,8 +2900,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                   if (isText) ...<Widget>[
                     _iconButton(
                       key: const Key('rd_text_minus'),
-                      tooltip: '글자 작게',
-                      label: '글자−',
+                      tooltip: tr('글자 작게'),
+                      label: tr('글자−'),
                       icon: Icons.text_decrease,
                       onPressed: () => _apply(
                         _settings.copyWith(
@@ -2891,8 +2911,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                     ),
                     _iconButton(
                       key: const Key('rd_text_plus'),
-                      tooltip: '글자 크게',
-                      label: '글자+',
+                      tooltip: tr('글자 크게'),
+                      label: tr('글자+'),
                       icon: Icons.text_increase,
                       onPressed: () => _apply(
                         _settings.copyWith(
@@ -2905,15 +2925,15 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                   _saveButton(),
                   _iconButton(
                     key: const Key('rd_open_with'),
-                    tooltip: '연결프로그램',
-                    label: '앱으로',
+                    tooltip: tr('연결프로그램'),
+                    label: tr('앱으로'),
                     icon: Icons.open_in_new,
                     onPressed: _openWithSheet,
                   ),
                   _iconButton(
                     key: const Key('rd_shortcut'),
-                    tooltip: '바로가기',
-                    label: '바로가기',
+                    tooltip: tr('바로가기'),
+                    label: tr('바로가기'),
                     icon: Icons.add_to_home_screen,
                     onPressed: _shortcutDialog,
                   ),
@@ -3225,26 +3245,26 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   Widget _pagesButton() {
     return PopupMenuButton<ReadingPages>(
       key: const Key('rd_pages'),
-      tooltip: '페이지',
+      tooltip: tr('페이지'),
       color: const Color(0xFF1E1E1E),
-      icon: _menuIcon(Icons.grid_view, '페이지'),
+      icon: _menuIcon(Icons.grid_view, tr('페이지')),
       onSelected: (ReadingPages p) => _apply(_settings.copyWith(pages: p)),
-      itemBuilder: (BuildContext c) => const <PopupMenuEntry<ReadingPages>>[
+      itemBuilder: (BuildContext c) => <PopupMenuEntry<ReadingPages>>[
         PopupMenuItem<ReadingPages>(
           value: ReadingPages.off,
-          child: Text('끄기'),
+          child: Text(tr('끄기')),
         ),
         PopupMenuItem<ReadingPages>(
           value: ReadingPages.one,
-          child: Text('1페이지'),
+          child: Text(tr('1페이지')),
         ),
         PopupMenuItem<ReadingPages>(
           value: ReadingPages.two,
-          child: Text('2페이지'),
+          child: Text(tr('2페이지')),
         ),
         PopupMenuItem<ReadingPages>(
           value: ReadingPages.auto,
-          child: Text('자동'),
+          child: Text(tr('자동')),
         ),
       ],
     );
@@ -3254,9 +3274,9 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     final List<ReadingPreset> presets = ReadingSettingsStore.instance.presets;
     return PopupMenuButton<String>(
       key: const Key('rd_preset'),
-      tooltip: '프리셋',
+      tooltip: tr('프리셋'),
       color: const Color(0xFF1E1E1E),
-      icon: _menuIcon(Icons.bookmarks_outlined, '프리셋'),
+      icon: _menuIcon(Icons.bookmarks_outlined, tr('프리셋')),
       onSelected: (String value) {
         if (value == '__save__') {
           _savePresetDialog();
@@ -3277,13 +3297,13 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         for (final ReadingPreset p in presets)
           PopupMenuItem<String>(value: p.name, child: Text(p.name)),
         const PopupMenuDivider(),
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           value: '__save__',
-          child: Text('이름 붙여 저장…'),
+          child: Text(tr('이름 붙여 저장…')),
         ),
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           value: '__delete__',
-          child: Text('프리셋 삭제…'),
+          child: Text(tr('프리셋 삭제…')),
         ),
       ],
     );
@@ -3292,13 +3312,13 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   Widget _saveButton() {
     return PopupMenuButton<String>(
       key: const Key('rd_save'),
-      tooltip: '저장',
+      tooltip: tr('저장'),
       color: const Color(0xFF1E1E1E),
-      icon: _menuIcon(Icons.save_alt, '저장'),
+      icon: _menuIcon(Icons.save_alt, tr('저장')),
       onSelected: (String value) => _saveTo(value == 'global'),
-      itemBuilder: (BuildContext c) => const <PopupMenuEntry<String>>[
-        PopupMenuItem<String>(value: 'global', child: Text('전역 설정으로')),
-        PopupMenuItem<String>(value: 'content', child: Text('이 콘텐츠에만')),
+      itemBuilder: (BuildContext c) => <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(value: 'global', child: Text(tr('전역 설정으로'))),
+        PopupMenuItem<String>(value: 'content', child: Text(tr('이 콘텐츠에만'))),
       ],
     );
   }
@@ -3418,13 +3438,13 @@ class _MissingFile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
+    return Center(
       child: Padding(
-        padding: EdgeInsets.all(16),
+        padding: const EdgeInsets.all(16),
         child: Text(
-          '파일을 찾을 수 없습니다',
+          tr('파일을 찾을 수 없습니다'),
           textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.white70),
+          style: const TextStyle(color: Colors.white70),
         ),
       ),
     );
@@ -3470,10 +3490,10 @@ Size readingContentSize(ReadingSettings s, Size vp, double aspect) {
 
 /// 맞춤 방식 이름(툴바 라벨/툴팁).
 String _fitLabel(ReadingFit fit) => switch (fit) {
-      ReadingFit.contain => '담기',
-      ReadingFit.fitWidth => '좌우',
-      ReadingFit.fitHeight => '상하',
-      ReadingFit.custom => '커스텀',
+      ReadingFit.contain => tr('담기'),
+      ReadingFit.fitWidth => tr('좌우'),
+      ReadingFit.fitHeight => tr('상하'),
+      ReadingFit.custom => tr('커스텀'),
     };
 
 /// 맞춤 방식 아이콘.
