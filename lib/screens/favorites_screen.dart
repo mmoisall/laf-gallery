@@ -1247,12 +1247,12 @@ class _FavoriteThumbState extends State<_FavoriteThumb> {
         ),
       );
     }
-    // 바로가기(파일·책): 갤모드처럼 확장자 표시.
+    // 바로가기(파일·책): 갤모드처럼 확장자를 왼쪽 위에(아래쪽은 이름 자리).
     if (e.kind == FavoriteKind.shortcut) {
       final String label = fileExtLabel(e.name);
       if (label.isEmpty) return null;
       return Align(
-        alignment: Alignment.bottomLeft,
+        alignment: Alignment.topLeft,
         child: Container(
           margin: const EdgeInsets.all(4),
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),

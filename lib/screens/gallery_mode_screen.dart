@@ -2534,8 +2534,9 @@ class _CoverThumb extends StatelessWidget {
               );
             },
           ),
+          // 확장자는 왼쪽 위에(아래쪽은 이름 라벨 자리라 겹친다).
           if (label.isNotEmpty)
-            Positioned(right: 4, bottom: 24, child: _LabelChip(text: label)),
+            Positioned(left: 4, top: 4, child: _LabelChip(text: label)),
         ],
       ),
     );
