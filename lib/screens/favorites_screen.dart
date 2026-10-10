@@ -437,14 +437,6 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                             icon: Icons.folder_special_outlined,
                             onPressed: () => _createGroup(context),
                           ),
-                          _toolIcon(
-                            key: const Key('fav_select_toggle'),
-                            label: tr('선택'),
-                            icon: _selecting
-                                ? Icons.check_circle
-                                : Icons.check_circle_outline,
-                            onPressed: _toggleSelectMode,
-                          ),
                         ],
                       ),
                     ),
@@ -512,6 +504,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       mode: SettingsStore.instance.entryViewMode,
       columns: SettingsStore.instance.entryColumns,
       staggerKind: SettingsStore.instance.entryStaggerKind,
+      labelFontScale: SettingsStore.instance.favoritesLabelFontScale,
       shrinkWrap: true,
       // 갤모드 일반 미디어와 같은 타일: 모서리 라운딩 없음.
       tileRadius: 0,
@@ -648,7 +641,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     final int total = HistoryStore.instance.byId(_pathOf(e))?.pageCount ?? 0;
     if (total <= 1) return '$page';
     final int pct = (page / total * 100).round();
-    return '$page/$total · $pct%';
+    return '$page/$total - $pct%';
   }
 
   /// 북마크를 누르면 미리보기 없이 리딩모드로 그 페이지/항목을 바로 연다.
@@ -664,13 +657,17 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       );
       return;
     }
-    // 폴더 안 미디어: 그 폴더의 미디어 목록으로 리딩모드를 열고 그 순번에서 시작한다.
+    // 폴더 안 미디어: 그 폴더를 리딩모드로 열고 '담아 둔 그 항목'에서 시작한다.
+    // 순번은 담은 뒤 폴더 내용이 바뀌었을 수 있으니 이름으로 다시 찾는다.
     final List<LocalEntry> media = await _mediaIn(path);
     if (media.isEmpty) {
       if (context.mounted) _toast(context, tr('이 항목을 열 수 없습니다'));
       return;
     }
     if (!context.mounted) return;
+    int start = e.index.clamp(0, media.length - 1);
+    final int byName = media.indexWhere((LocalEntry m) => m.name == e.name);
+    if (byName >= 0) start = byName;
     final List<ReadingItem> items = <ReadingItem>[
       for (final LocalEntry m in media)
         ReadingItem.lazy(m.name, _kindOfName(m.name), () => _localPathOf(m.id, m.name)),
@@ -679,7 +676,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       MaterialPageRoute<void>(
         builder: (BuildContext _) => ReadingModeScreen(
           items: items,
-          start: e.index.clamp(0, items.length - 1),
+          start: start,
           title: _containerName(e),
         ),
       ),

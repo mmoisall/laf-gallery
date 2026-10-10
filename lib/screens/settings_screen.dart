@@ -446,6 +446,51 @@ class SettingsScreen extends StatelessWidget {
               value: s.invertLabelOnBright,
               onChanged: s.setInvertLabelOnBright,
             ),
+            SwitchListTile(
+              secondary: const Icon(Icons.text_fields),
+              title: Text(tr('탭마다 라벨 크기 따로 조절')),
+              subtitle: Text(
+                tr('끄면 하나의 값이 모든 탭에, 켜면 갤러리/즐겨찾기를 따로 조절합니다'),
+              ),
+              value: s.labelFontPerTab,
+              onChanged: s.setLabelFontPerTab,
+            ),
+            if (!s.labelFontPerTab)
+              _SliderRow(
+                icon: Icons.format_size,
+                title: tr('라벨 글자 크기(모든 탭)'),
+                valueText: '${(s.labelFontScale * 100).round()}%',
+                value: s.labelFontScale,
+                min: 0.7,
+                max: 1.8,
+                divisions: 11,
+                sliderLabel: tr('라벨 글자 크기'),
+                onChanged: s.setLabelFontScale,
+              )
+            else ...<Widget>[
+              _SliderRow(
+                icon: Icons.format_size,
+                title: tr('라벨 글자 크기(갤러리)'),
+                valueText: '${(s.labelFontScaleGallery * 100).round()}%',
+                value: s.labelFontScaleGallery,
+                min: 0.7,
+                max: 1.8,
+                divisions: 11,
+                sliderLabel: tr('갤러리 라벨 글자 크기'),
+                onChanged: s.setLabelFontScaleGallery,
+              ),
+              _SliderRow(
+                icon: Icons.format_size,
+                title: tr('라벨 글자 크기(즐겨찾기)'),
+                valueText: '${(s.labelFontScaleFavorites * 100).round()}%',
+                value: s.labelFontScaleFavorites,
+                min: 0.7,
+                max: 1.8,
+                divisions: 11,
+                sliderLabel: tr('즐겨찾기 라벨 글자 크기'),
+                onChanged: s.setLabelFontScaleFavorites,
+              ),
+            ],
             _SliderRow(
               icon: Icons.folder_outlined,
               title: tr('폴더 라벨 숨김 열'),

@@ -96,6 +96,9 @@ class EntryView extends StatelessWidget {
   /// 타일 모서리 라운딩(0이면 각진 모양).
   final double tileRadius;
 
+  /// 라벨(이름/부제) 글자 크기 배율(1 = 기본).
+  final double labelFontScale;
+
   /// 타일이 밝으면 라벨 글자색을 뒤집을지(옵션).
   final bool invertLabelOnBright;
 
@@ -132,6 +135,7 @@ class EntryView extends StatelessWidget {
     this.onZoomIn,
     this.shrinkWrap = false,
     this.tileRadius = 6,
+    this.labelFontScale = 1,
     this.invertLabelOnBright = false,
     this.scrollPadding = EdgeInsets.zero,
     this.controller,
@@ -527,7 +531,7 @@ class EntryView extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: titleColor,
-                          fontSize: 9,
+                          fontSize: 9 * labelFontScale,
                           fontWeight: FontWeight.w600,
                           shadows: titleShadows,
                         ),
@@ -539,7 +543,7 @@ class EntryView extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             color: subColor,
-                            fontSize: 9,
+                            fontSize: 9 * labelFontScale,
                             shadows: subShadows,
                           ),
                         ),

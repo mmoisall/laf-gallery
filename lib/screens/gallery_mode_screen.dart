@@ -1519,6 +1519,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                               columns: columns,
                                               axis: axis,
                                               staggerKind: kind,
+                                              labelFontScale: SettingsStore
+                                                  .instance
+                                                  .galleryLabelFontScale,
                                               onZoomIn: settings.zoomInEntries,
                                               onZoomOut:
                                                   settings.zoomOutEntries,
@@ -2331,6 +2334,7 @@ class _FolderThumb extends StatelessWidget {
 }
 
 /// 이미지/동영상 타일.
+/// 사진 타일은 모서리 라운딩 없이 꽉 채운다(갤모드 사진 전용).
 class _ImageThumb extends StatelessWidget {
   final Future<String?> path;
   final bool isVideo;
@@ -2349,8 +2353,9 @@ class _ImageThumb extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    // 사진은 모서리를 깎지 않는다(설정값과 무관하게 0).
     return ClipRRect(
-      borderRadius: BorderRadius.circular(radius),
+      borderRadius: BorderRadius.zero,
       child: ColoredBox(
         color: scheme.surfaceContainerHighest,
         child: FutureBuilder<String?>(

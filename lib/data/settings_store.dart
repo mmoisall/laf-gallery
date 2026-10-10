@@ -140,6 +140,12 @@ class SettingsStore extends ChangeNotifier {
   /// - book: 책파일·텍스트
   /// - supported: 앱에서 열 수 있는 파일(사진·동영상 등)
   /// - unsupported: 그 밖의 파일(연결프로그램으로 넘기는 것)
+  /// 라벨 글자 크기 배율(1.0 = 기본). 탭마다 따로 조절할 수도 있다.
+  double _labelFontScale = 1;
+  double _labelFontScaleGallery = 1;
+  double _labelFontScaleFavorites = 1;
+  bool _labelFontPerTab = false;
+
   int _labelMinColumnsFolder = 0;
   int _labelMinColumnsBook = 0;
   int _labelMinColumnsSupported = 0;
@@ -218,6 +224,26 @@ class SettingsStore extends ChangeNotifier {
   bool get invertLabelOnBright => _invertLabelOnBright;
 
   /// 종류별 라벨 감춤 단계(열 수). 0 = 감추지 않음.
+  /// 탭마다 따로 조절하는가(끄면 하나의 값이 모든 탭에 적용된다).
+  bool get labelFontPerTab => _labelFontPerTab;
+
+  /// 갤러리 탭에 적용될 라벨 글자 배율.
+  double get galleryLabelFontScale =>
+      _labelFontPerTab ? _labelFontScaleGallery : _labelFontScale;
+
+  /// 즐겨찾기 탭에 적용될 라벨 글자 배율.
+  double get favoritesLabelFontScale =>
+      _labelFontPerTab ? _labelFontScaleFavorites : _labelFontScale;
+
+  /// 전체(모든 탭) 라벨 글자 배율.
+  double get labelFontScale => _labelFontScale;
+
+  /// 갤러리 탭 라벨 글자 배율(탭별 조절용).
+  double get labelFontScaleGallery => _labelFontScaleGallery;
+
+  /// 즐겨찾기 탭 라벨 글자 배율(탭별 조절용).
+  double get labelFontScaleFavorites => _labelFontScaleFavorites;
+
   int get labelMinColumnsFolder => _labelMinColumnsFolder;
   int get labelMinColumnsBook => _labelMinColumnsBook;
   int get labelMinColumnsSupported => _labelMinColumnsSupported;
@@ -362,6 +388,10 @@ class SettingsStore extends ChangeNotifier {
     s._gallerySplitFolders = p.getBool('gallerySplitFolders') ?? true;
     s._galleryContentLabels = p.getBool('galleryContentLabels') ?? true;
     s._invertLabelOnBright = p.getBool('invertLabelOnBright') ?? false;
+    s._labelFontScale = _scale(p.getDouble('labelFontScale'));
+    s._labelFontScaleGallery = _scale(p.getDouble('labelFontScaleGallery'));
+    s._labelFontScaleFavorites = _scale(p.getDouble('labelFontScaleFavorites'));
+    s._labelFontPerTab = p.getBool('labelFontPerTab') ?? false;
     s._labelMinColumnsFolder = (p.getInt('labelMinColumnsFolder') ?? 0).clamp(
       0,
       24,
@@ -409,6 +439,53 @@ class SettingsStore extends ChangeNotifier {
   void setGalleryContentLabels(bool v) {
     if (_galleryContentLabels == v) return;
     _galleryContentLabels = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 라벨 글자 배율을 0.7~1.8로 자른다(0이하/비정상 값은 1).
+  static double _scale(double? v) {
+    if (v == null || !v.isFinite || v <= 0) return 1;
+    return v.clamp(0.7, 1.8);
+  }
+
+  /// 전체(모든 탭) 라벨 글자 배율.
+  void setLabelFontScale(double v) => _setLabelFont(
+    v,
+    () => _labelFontScale,
+    (double n) => _labelFontScale = n,
+  );
+
+  /// 갤러리 탭 라벨 글자 배율(탭별 조절용).
+  void setLabelFontScaleGallery(double v) => _setLabelFont(
+    v,
+    () => _labelFontScaleGallery,
+    (double n) => _labelFontScaleGallery = n,
+  );
+
+  /// 즐겨찾기 탭 라벨 글자 배율(탭별 조절용).
+  void setLabelFontScaleFavorites(double v) => _setLabelFont(
+    v,
+    () => _labelFontScaleFavorites,
+    (double n) => _labelFontScaleFavorites = n,
+  );
+
+  /// 탭마다 따로 조절할지(끄면 하나의 값이 모든 탭에 적용).
+  void setLabelFontPerTab(bool v) {
+    if (_labelFontPerTab == v) return;
+    _labelFontPerTab = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void _setLabelFont(
+    double v,
+    double Function() read,
+    void Function(double) apply,
+  ) {
+    final double next = _scale(v);
+    if (read() == next) return;
+    apply(next);
     _persist();
     notifyListeners();
   }
@@ -791,6 +868,10 @@ class SettingsStore extends ChangeNotifier {
       p.setBool('gallerySplitFolders', _gallerySplitFolders);
       p.setBool('galleryContentLabels', _galleryContentLabels);
       p.setBool('invertLabelOnBright', _invertLabelOnBright);
+      p.setDouble('labelFontScale', _labelFontScale);
+      p.setDouble('labelFontScaleGallery', _labelFontScaleGallery);
+      p.setDouble('labelFontScaleFavorites', _labelFontScaleFavorites);
+      p.setBool('labelFontPerTab', _labelFontPerTab);
       p.setInt('labelMinColumnsFolder', _labelMinColumnsFolder);
       p.setInt('labelMinColumnsBook', _labelMinColumnsBook);
       p.setInt('labelMinColumnsSupported', _labelMinColumnsSupported);

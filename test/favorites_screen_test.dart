@@ -317,7 +317,7 @@ void main() {
     await settle(tester);
 
     expect(find.text('book.cbz'), findsOneWidget);
-    expect(find.text('3/5 · 60%'), findsOneWidget);
+    expect(find.text('3/5 - 60%'), findsOneWidget);
   });
 
   testWidgets('북마크 타일은 갤모드처럼 책 비율로 엇갈리고, 부제에 퍼센트가 붙는다',
@@ -344,7 +344,7 @@ void main() {
     await settle(tester);
 
     // 12/81 · 15%
-    expect(find.text('12/81 · 15%'), findsOneWidget);
+    expect(find.text('12/81 - 15%'), findsOneWidget);
 
     // 책 타일은 세로로 길다(갤모드의 책 타일과 같은 1.45 비율).
     final Rect tile = tester.getRect(
@@ -659,7 +659,8 @@ void main() {
     await pump(tester);
     await settle(tester);
 
-    await tester.tap(find.byKey(const Key('fav_select_toggle')));
+    // 하단바의 선택 버튼은 없어졌다: 길게 눌러 선택모드로 들어간다.
+    await tester.longPress(find.text('book.cbz').first);
     await tester.pump();
     await tester.tap(find.byKey(const Key('fav_select_all')));
     await tester.pump();
