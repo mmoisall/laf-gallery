@@ -203,6 +203,8 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
   void _blockSwipe(bool v) => widget.onSwipeBlock?.call(v);
 
   void _startRailDrag(DragStartDetails details) {
+    // 손잡이를 잡고 있으면 레일 드래그는 하지 않는다(같은 손가락 이중 조작 방지).
+    if (_dragging) return;
     _blockSwipe(true);
     // 우리 드래그가 인정됐다: 잡아 둔 아레나를 풀어 준다.
     _releaseAllArenas();
@@ -215,11 +217,13 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
   }
 
   void _updateRailDrag(DragUpdateDetails details) {
+    if (_dragging) return;
     _railDrag?.update(details);
     _showRailSoon();
   }
 
   void _endRailDrag(DragEndDetails details) {
+    if (_dragging) return;
     _blockSwipe(false);
     _releaseAllArenas();
     final Drag? drag = _railDrag;
@@ -229,6 +233,7 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
   }
 
   void _cancelRailDrag() {
+    if (_dragging) return;
     _blockSwipe(false);
     _releaseAllArenas();
     final Drag? drag = _railDrag;
