@@ -411,8 +411,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 스크롤할 내용이 있는가(스크러버 표시 여부).
   bool _canScrub = false;
 
-  /// 스크러버를 잡고 있는 동안인가(그리드 스크롤을 잠근다).
+  /// 스크러버를 잡고 있는 동안인가(그리드 스크롤 잠금 + 비율 반영 보류).
   bool _scrubbing = false;
+
+  /// 훑는 동안 미뤄 둔 비율 반영이 있는가(손을 떼면 한 번에 다시 그린다).
+  bool _aspectsPending = false;
 
   /// 바 자동 표시를 이미 했는가(폴더마다 한 번만).
   bool _autoShownChrome = false;
@@ -437,11 +440,34 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   List<_ScrubberEntry> _scrubberEntries = <_ScrubberEntry>[];
   bool _scrubberSyncQueued = false;
 
-  /// 스크러버를 잡는 동안 탭 스와이프와 그리드 스크롤을 잠근다.
+  /// 비율 하나를 반영한다(훑는 중이면 미뤘다가 손을 뗄 때 한 번에).
+  void _applyAspect(String key, double value) {
+    _aspects[key] = value;
+    _refreshAspects();
+  }
+
+  /// 비율 변화를 화면에 반영한다. 스크러버로 훑는 중에는 미룬다.
+  void _refreshAspects() {
+    if (_scrubbing) {
+      _aspectsPending = true;
+      return;
+    }
+    if (!mounted) return;
+    setState(() {});
+  }
+
+  /// 스크러버를 잡는 동안 탭 스와이프와 그리드 스크롤을 잠그고,
+  /// 비율(항목 높이)을 새로 반영하지 않아 레이아웃을 고정한다.
+  ///
+  /// 훑는 도중 높이가 바뀌면 같은 픽셀이 다른 항목을 가리켜 화면이 A/B로
+  /// 번쩍이며 번갈아 보인다(깜빡임). 손을 떼면 한 번에 반영한다.
   void _setScrubbing(bool v) {
     widget.chrome.setSwipeBlocked(v);
     if (_scrubbing == v) return;
-    setState(() => _scrubbing = v);
+    setState(() {
+      _scrubbing = v;
+      if (!v) _aspectsPending = false;
+    });
   }
 
   void _queueScrubberSync() {
@@ -968,7 +994,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       _aspectProbing.remove(key);
       if (!mounted) return;
       WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-        if (mounted) setState(() => _aspects[key] = saved);
+        if (mounted) _applyAspect(key, saved);
       });
       return;
     }
@@ -981,7 +1007,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     if (!mounted || size == null || size.width <= 0 || size.height <= 0) return;
     _aspects[key] = size.aspect;
     AspectStore.instance.put(key, size.aspect);
-    setState(() {});
+    _refreshAspects();
   }
 
   /// 타일에 쓸 이미지 경로. 네트워크/SAF는 작은 썸네일 파일로 줄여 캐시한다.
@@ -2242,7 +2268,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       if (!mounted) return;
       // 빌드 중에 불릴 수 있으니 다음 프레임에 반영한다.
       WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-        if (mounted) setState(() => _aspects[e.path] = saved);
+        if (mounted) _applyAspect(e.path, saved);
       });
       return;
     }
@@ -2254,7 +2280,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         if (!mounted) return;
         _aspects[e.path] = fromHead;
         AspectStore.instance.put(e.path, fromHead);
-        setState(() {});
+        _refreshAspects();
         return;
       }
     }
@@ -2273,7 +2299,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     if (!mounted || size == null || size.width <= 0 || size.height <= 0) return;
     _aspects[e.path] = size.aspect;
     AspectStore.instance.put(e.path, size.aspect);
-    setState(() {});
+    _refreshAspects();
   }
 
   /// 사진들의 실제 가로/세로 비를 백그라운드로 읽어 스태거드 배치에 반영한다.
