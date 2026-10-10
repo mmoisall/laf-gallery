@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/aspect_store.dart';
 import 'package:laf_gallery/data/gallery_request.dart';
+import 'package:laf_gallery/data/thumb_disk_cache.dart';
 import 'package:laf_gallery/data/local_fs.dart';
 import 'package:laf_gallery/data/network_store.dart';
 import 'package:laf_gallery/data/settings_store.dart';
@@ -88,6 +89,7 @@ void main() {
   });
 
   tearDown(() {
+    ThumbDiskCache.debugDirOverride = null;
     PaintingBinding.instance.imageCache
       ..clear()
       ..clearLiveImages();
@@ -166,6 +168,49 @@ void main() {
       item.aspect,
       closeTo(2.0, 0.01),
       reason: '네트워크 항목도 저장해 둔 비율로 배치돼야 한다',
+    );
+  });
+  testWidgets('같은 네트워크 파일은 디스크 캐시에서 다시 쓴다(재다운로드 없음)',
+      (WidgetTester tester) async {
+    ThumbDiskCache.debugDirOverride =
+        Directory('\${cacheDir.path}\${Platform.pathSeparator}thumbs');
+    await ThumbDiskCache.init();
+    // 상한을 크게 두어 이 테스트에서는 지워지지 않게 한다.
+    ThumbDiskCache.instance.maxBytes = 10 * 1024 * 1024;
+
+    final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
+      '': <LocalEntry>[
+        const LocalEntry(name: 'a.png', id: 'a.png', isDir: false),
+      ],
+    }, cacheDir);
+
+    Future<void> openOnce() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: GalleryModeScreen(
+            chrome: ScrollChromeController(),
+            source: src,
+            startPath: '',
+          ),
+        ),
+      );
+      for (int i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+      }
+    }
+
+    await openOnce();
+    expect(src.reads.length, 1, reason: '처음에는 한 번 받는다');
+
+    // 화면을 새로 열어도(방문 기록 없음) 디스크 캐시에서 꺼내 쓴다.
+    await openOnce();
+    expect(
+      src.reads.length,
+      1,
+      reason: '디스크 캐시가 있으면 다시 내려받지 않는다',
     );
   });
   testWidgets('네트워크는 미디어 전용 폴더 확인을 하지 않는다(원격 조회 최소화)',

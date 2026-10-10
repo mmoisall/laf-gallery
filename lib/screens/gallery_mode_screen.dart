@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../data/app_text.dart';
+import '../data/thumb_disk_cache.dart';
 import '../data/aspect_store.dart';
 import '../data/cover_cache.dart';
 import '../data/external_open.dart';
@@ -884,6 +885,16 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         .push(MaterialPageRoute<void>(builder: (BuildContext _) => screen));
   }
 
+  /// 경로별 크기/수정시각(디스크 캐시 키에 쓴다).
+  (int?, int?)? _stampOf(String path) {
+    for (final GalleryEntry e in _entries) {
+      if (e.path == path && !e.isDir) {
+        return (e.size, e.mtimeMs > 0 ? e.mtimeMs : null);
+      }
+    }
+    return null;
+  }
+
   Future<String?> _localPathOf(String path, String name) {
     final LocalFsSource? src = _source;
     // 직접 파일 경로(direct)는 그대로 쓰고, SAF/네트워크는 캐시로 내려받아 쓴다.
@@ -891,8 +902,23 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       return Future<String?>.value(path);
     }
     return _localPaths.putIfAbsent(path, () async {
+      final (int?, int?)? stamp = _stampOf(path);
+      // 한 번 받은 파일은 디스크 캐시에서 바로 쓴다(재방문 시 재다운로드 없음).
+      final String? cached = ThumbDiskCache.instance.pathOf(
+        path,
+        sizeBytes: stamp?.$1,
+        mtimeMs: stamp?.$2,
+      );
+      if (cached != null) return cached;
       try {
-        return await src.readToCache(path, name);
+        final String? got = await src.readToCache(path, name);
+        if (got == null) return null;
+        return await ThumbDiskCache.instance.put(
+          path,
+          got,
+          sizeBytes: stamp?.$1,
+          mtimeMs: stamp?.$2,
+        );
       } catch (_) {
         return null;
       }
