@@ -11,6 +11,7 @@ import '../data/external_open.dart';
 import '../data/favorites_store.dart';
 import '../data/file_kinds.dart';
 import '../data/history_store.dart';
+import '../data/image_size_probe.dart';
 import '../data/local_fs.dart';
 import '../data/path_utils.dart';
 import '../data/settings_store.dart';
@@ -596,10 +597,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       subtitle: bookmark ? _bookmarkProgress(e) : _subtitleOf(e),
       // 자세히 목록에서는 담고 있는 폴더 경로까지 보여 준다.
       detail: e.location.isEmpty ? null : e.location,
-      // 갤모드 타일과 같은 규칙: 책은 표지 비율, 그 밖은 종류별 비율.
-      aspect: _isBook(e)
-          ? tileAspectFor(FileKind.book)
-          : (bookmark ? tileAspectFor(fileKindOf(e.name)) : 1),
+      // 갤모드 타일과 같은 규칙: 책은 표지 비율, 그림은 실제 그림 비율.
+      aspect: _tileAspectOf(e),
       selected: _selected.contains(e.id),
       trailing: _selecting ? null : _menuButton(context, e),
       onTap: () => _selecting
@@ -615,6 +614,32 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     final int i = path.lastIndexOf(RegExp(r'[/\\]'));
     final String base = i >= 0 ? path.substring(i + 1) : path;
     return base.isEmpty ? e.name : base;
+  }
+
+  /// 그림 북마크의 실제 비율(갤모드처럼) — 알아낸 것만 담는다.
+  final Map<String, double> _aspects = <String, double>{};
+  final Set<String> _probing = <String>{};
+
+  /// 타일 세로/가로 비. 책은 표지 비율, 그림은 실제 그림 비율, 그 밖은 종류별 비율.
+  double _tileAspectOf(FavoriteEntry e) {
+    if (_isBook(e)) return tileAspectFor(FileKind.book);
+    if (e.kind != FavoriteKind.bookmark) return 1;
+    final double? known = _aspects[e.id];
+    if (known != null) return known;
+    _probeAspect(e);
+    return tileAspectFor(fileKindOf(e.name));
+  }
+
+  /// 그려질 그림의 실제 비율을 한 번만 알아내 타일 모양을 맞춘다.
+  void _probeAspect(FavoriteEntry e) {
+    if (!_probing.add(e.id)) return;
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) async {
+      final String? p = await _bookmarkMediaPath(e);
+      if (p == null || p.isEmpty) return;
+      final ImageSize? size = await ImageSizeProbe.instance.size(p);
+      if (!mounted || size == null || size.width <= 0 || size.height <= 0) return;
+      setState(() => _aspects[e.id] = size.aspect);
+    });
   }
 
   /// 북마크 부제: '12/81 · 15%'(현재/전체 + 진행률). 전체를 모르면 현재 페이지만.

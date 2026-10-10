@@ -858,6 +858,58 @@ void main() {
     await tester.pump(const Duration(seconds: 7));
   });
 
+  testWidgets('두 손가락이 닿으면 넘김이 잠겨 확대가 먼저 잡힌다', (WidgetTester tester) async {
+    await writeImages(tester);
+    await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+      ReadingItem.image('b', img2),
+    ]);
+    PageView pager() =>
+        tester.widget<PageView>(find.byKey(const Key('rd_pager')));
+    expect(pager().physics, isNull);
+
+    // 두 손가락이 닿는 순간 넘김/스크롤이 잠긴다(핀치가 먼저 인식된다).
+    final TestGesture g1 = await tester.startGesture(const Offset(400, 600));
+    final TestGesture g2 = await tester.startGesture(const Offset(500, 700));
+    await tester.pump();
+    expect(pager().physics, isA<NeverScrollableScrollPhysics>());
+
+    await g1.up();
+    await g2.up();
+    await tester.pump();
+    expect(pager().physics, isNull, reason: '손을 떼면 다시 넘길 수 있다');
+  });
+
+  testWidgets('확대 중에는 경계에 닿기 전까지 페이지가 넘어가지 않는다', (WidgetTester tester) async {
+    await writeImages(tester);
+    final ReadingModeScreenState state = await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+      ReadingItem.image('b', img2),
+    ]);
+    await settleAsync(tester);
+
+    // 두 번 탭으로 확대한다.
+    await tester.tapAt(const Offset(400, 600));
+    await tester.pump(const Duration(milliseconds: 60));
+    await tester.tapAt(const Offset(400, 600));
+    await tester.pump();
+
+    // 조금 끌면 이동만 하고 페이지는 그대로다.
+    await tester.dragFrom(const Offset(400, 600), const Offset(-60, 0));
+    await tester.pumpAndSettle();
+    expect(state.imageIndex, 0, reason: '경계에 닿기 전에는 넘기지 않는다');
+
+    // 경계까지 밀고 계속 밀면 다음 페이지로 넘어간다(실제 손가락처럼 여러 번).
+    final TestGesture g = await tester.startGesture(const Offset(400, 600));
+    for (int i = 0; i < 14; i++) {
+      await g.moveBy(const Offset(-150, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await g.up();
+    await tester.pumpAndSettle();
+    expect(state.imageIndex, 1, reason: '경계에 닿은 뒤 더 밀면 넘어간다');
+  });
+
   testWidgets('북마크를 담으면 잠깐 그룹으로 옮기기 버튼이 뜨고, 그룹을 고르면 옮겨진다',
       (WidgetTester tester) async {
     final String cbz = await writeBook(tester);

@@ -228,6 +228,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   String? _pendingGroupBookmark;
   Timer? _groupHintTimer;
 
+
+
   /// 스트립 높이(빌드에서 계산) — 큰 미리보기와 겹치지 않게 쓴다.
   double _previewStripH = 150;
   final LinkedHashMap<String, Uint8List?> _thumbCache =
@@ -369,10 +371,69 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
 
   /// 리딩 화면 본문 전체에 하나만 거는 확대 컨트롤러.
   final TransformationController _zoomTc = TransformationController();
-  Duration? _zoomLastDown;
+  /// 마지막으로 '탭'으로 끝난 손가락을 뗀 시각(끌기는 탭으로 치지 않는다).
+  Duration? _zoomLastTapUp;
   Offset _zoomLastPoint = Offset.zero;
+  Offset _zoomDownPoint = Offset.zero;
+  bool _zoomMoved = false;
   Offset _zoomTapPoint = Offset.zero;
   bool _zoomed = false;
+
+  /// 화면에 닿아 있는 손가락 수(두 손가락 확대를 넘김보다 먼저 잡기 위해).
+  int _pointers = 0;
+
+  /// 두 손가락 이상이 닿아 있는가(확대/축소 중에는 넘김/스크롤을 잠근다).
+  bool _pinching = false;
+
+  /// 확대 상태에서 경계에 닿은 뒤 넘김으로 넘어가기 위해 모은 이동량.
+  double _edgePull = 0;
+  double _lastZoomTx = 0;
+
+  /// 넘김/스크롤을 잠글지(핀치 중이거나 확대 중에는 끌기로 페이지가 넘어가지 않는다).
+  bool get _pagerLocked => _pinching || _zoomed;
+
+  /// 손가락 수를 세어 핀치 여부를 갱신한다.
+  void _countPointer(int delta) {
+    _pointers = (_pointers + delta).clamp(0, 10);
+    final bool pinch = _pointers >= 2;
+    if (pinch != _pinching && mounted) setState(() => _pinching = pinch);
+  }
+
+  /// 확대 상태에서 경계에 닿은 뒤 더 끌면 페이지를 넘긴다(삼성 갤러리식).
+  void _onZoomInteractionUpdate(ScaleUpdateDetails d) {
+    final double tx = _zoomTc.value.getTranslation().x;
+    final double moved = tx - _lastZoomTx;
+    _lastZoomTx = tx;
+    if (!_zoomed || d.pointerCount > 1) {
+      _edgePull = 0;
+      return;
+    }
+    final double want = d.focalPointDelta.dx;
+    final double stuck = want - moved; // 경계에 막혀 실제로 못 움직인 양
+    if (want.abs() < 0.5 || stuck.abs() < 0.5) {
+      _edgePull = 0;
+      return;
+    }
+    _edgePull += stuck;
+    if (_edgePull.abs() >= 80) {
+      final int dir = _edgePull < 0 ? 1 : -1; // 왼쪽으로 밀면 다음 페이지
+      _edgePull = 0;
+      _turnPage(dir);
+    }
+  }
+
+  /// 지금 붙어 있는 페이저로 한 쪽 넘긴다.
+  void _turnPage(int dir) {
+    final PageController? pager = _activePager();
+    if (pager == null || !pager.hasClients) return;
+    final int target = (pager.page ?? 0).round() + dir;
+    if (target < 0) return;
+    pager.animateToPage(
+      target,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
 
   /// 두 번 누름으로 볼 시간/거리(Flutter 기본 더블탭 기준과 비슷하게).
   static const Duration _zoomWindow = Duration(milliseconds: 400);
@@ -423,11 +484,13 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   ///
   /// 스크롤/넘김이 움직이는 중이면 무시한다(스크롤하다 실수로 확대되는 것 방지).
   void _onZoomPointerDown(PointerDownEvent e) {
-    if (_scrollActive || _recentlyScrolled) {
-      _zoomLastDown = null;
+    _zoomDownPoint = e.localPosition;
+    _zoomMoved = false;
+    if (_pointers >= 2 || _scrollActive || _recentlyScrolled) {
+      _zoomLastTapUp = null;
       return;
     }
-    final Duration? last = _zoomLastDown;
+    final Duration? last = _zoomLastTapUp;
     final Duration t = e.timeStamp;
     final Duration gap = last == null ? Duration.zero : t - last;
     final bool isDouble = last != null &&
@@ -435,13 +498,26 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         gap <= _zoomWindow &&
         (e.localPosition - _zoomLastPoint).distance <= _zoomSlop;
     if (isDouble) {
-      _zoomLastDown = null;
+      _zoomLastTapUp = null;
+      // 이번 손가락으로 이미 확대/축소했으니 다시 두 번 탭으로 이어지지 않게 한다.
+      _zoomMoved = true;
       _zoomTapPoint = e.localPosition;
       _toggleZoom();
       return;
     }
-    _zoomLastDown = t;
     _zoomLastPoint = e.localPosition;
+  }
+
+  /// 손가락이 움직였으면 '탭' 후보에서 뺀다(끌고 난 뒤 확대가 풀리지 않게).
+  void _onZoomPointerMove(PointerMoveEvent e) {
+    if (!_zoomMoved && (e.localPosition - _zoomDownPoint).distance > 24) {
+      _zoomMoved = true;
+    }
+  }
+
+  /// 손을 뗄 때 움직이지 않았으면 탭으로 기록한다.
+  void _onZoomPointerUp(PointerEvent e) {
+    if (!_zoomMoved) _zoomLastTapUp = e.timeStamp;
   }
 
   void _toggleZoom() {
@@ -1748,7 +1824,16 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                 onTap: _toggleChrome,
                 // 화면 전체를 한 번에 확대한다(항목별이 아님). 두 손가락 확대도 된다.
                 child: Listener(
-                  onPointerDown: _onZoomPointerDown,
+                  onPointerDown: (PointerDownEvent e) {
+                    _countPointer(1);
+                    _onZoomPointerDown(e);
+                  },
+                  onPointerMove: _onZoomPointerMove,
+                  onPointerUp: (PointerUpEvent e) {
+                    _onZoomPointerUp(e);
+                    _countPointer(-1);
+                  },
+                  onPointerCancel: (PointerCancelEvent e) => _countPointer(-1),
                   child: InteractiveViewer(
                     transformationController: _zoomTc,
                     minScale: 1,
@@ -1757,6 +1842,12 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                     panEnabled: _zoomed,
                     // 삼성 갤러리처럼 이미지 밖으로는 넘어가지 않게 딱 맞춰 자른다.
                     boundaryMargin: EdgeInsets.zero,
+                    onInteractionStart: (ScaleStartDetails d) {
+                      _edgePull = 0;
+                      _lastZoomTx = _zoomTc.value.getTranslation().x;
+                    },
+                    onInteractionUpdate: _onZoomInteractionUpdate,
+                    onInteractionEnd: (ScaleEndDetails d) => _edgePull = 0,
                     child: _buildBody(),
                   ),
                 ),
@@ -1877,6 +1968,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         key: const Key('rd_pager'),
         controller: _imageController,
         scrollDirection: vertical ? Axis.vertical : Axis.horizontal,
+        physics: _pagerLocked ? const NeverScrollableScrollPhysics() : null,
         itemCount: _imageItems.length,
         onPageChanged: (int i) {
           setState(() => _imageIndex = i);
@@ -1894,6 +1986,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     return ListView.builder(
       key: const Key('rd_scroller'),
       controller: _imageScroll,
+        physics: _pagerLocked ? const NeverScrollableScrollPhysics() : null,
       scrollDirection: vertical ? Axis.vertical : Axis.horizontal,
       // 항목 크기를 미리 알려 주어(비율 기반) 아직 만들지 않은 항목까지
       // 정확한 위치로 바로 이동할 수 있게 한다. 이래야 로딩 중에 화면이
@@ -2404,6 +2497,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       return ListView.builder(
         key: const Key('rd_book_scroller'),
         controller: _bookScroll,
+        physics: _pagerLocked ? const NeverScrollableScrollPhysics() : null,
         scrollDirection: axis,
         // 페이지 비율로 크기를 미리 알려 준다(로딩 중 화면 밀림 방지).
         itemExtentBuilder: (int i, SliverLayoutDimensions _) => _extentAt(i, vp),
@@ -2427,6 +2521,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       return PageView.builder(
         key: const Key('rd_book_pager'),
         controller: _bookController,
+        physics: _pagerLocked ? const NeverScrollableScrollPhysics() : null,
         scrollDirection: axis,
         itemCount: spreads.length,
         onPageChanged: (int i) {
@@ -2519,6 +2614,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     return SingleChildScrollView(
       key: const Key('rd_text'),
       controller: _textScroll,
+        physics: _pagerLocked ? const NeverScrollableScrollPhysics() : null,
       padding: const EdgeInsets.fromLTRB(16, 24, 16, 48),
       child: Text(
         _text!,
@@ -2540,6 +2636,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     return PageView.builder(
       key: const Key('rd_video_pager'),
       controller: _videoController,
+        physics: _pagerLocked ? const NeverScrollableScrollPhysics() : null,
       scrollDirection: _settings.axis == ReadingAxis.vertical
           ? Axis.vertical
           : Axis.horizontal,
@@ -2853,7 +2950,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     final bool isText = _current.kind == ReadingItemKind.text;
     return SizedBox(
       key: const Key('reading_toolbar'),
-      height: 56,
+      // '그룹으로 옮기기'가 뜨면 그만큼 아래로 늘어난다(북마크 버튼 바로 아래).
+      height: _pendingGroupBookmark == null ? 56 : 100,
       child: Listener(
         // 툴바를 만지면 아이콘 아래 이름이 잠깐 나타난다.
         onPointerDown: (_) => _revealToolbarLabels(),
@@ -2912,26 +3010,32 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
                   _pagesButton(),
                   // 즐겨찾기 저장소가 준비된 뒤에만 북마크 버튼을 보여 준다.
                   if (FavoritesStore.isReady)
-                    _iconButton(
-                      key: const Key('rd_bookmark'),
-                      tooltip: _bookmarked
-                          ? tr('북마크 해제')
-                          : tr('이 위치를 북마크'),
-                      label: tr('북마크'),
-                      active: _bookmarked,
-                      icon: _bookmarked
-                          ? Icons.bookmark
-                          : Icons.bookmark_border,
-                      onPressed: _toggleBookmark,
-                    ),
-                  // 방금 북마크를 추가했으면 잠깐 '그룹으로 옮기기'를 띄운다.
-                  if (_pendingGroupBookmark != null)
-                    _iconButton(
-                      key: const Key('rd_bookmark_group'),
-                      tooltip: tr('그룹으로 옮기기'),
-                      label: tr('그룹'),
-                      icon: Icons.folder_special_outlined,
-                      onPressed: _moveBookmarkToGroup,
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        _iconButton(
+                          key: const Key('rd_bookmark'),
+                          tooltip: _bookmarked
+                              ? tr('북마크 해제')
+                              : tr('이 위치를 북마크'),
+                          label: tr('북마크'),
+                          active: _bookmarked,
+                          icon: _bookmarked
+                              ? Icons.bookmark
+                              : Icons.bookmark_border,
+                          onPressed: _toggleBookmark,
+                        ),
+                        // 담은 직후에만 북마크 버튼 '바로 아래'에 잠깐 뜬다.
+                        if (_pendingGroupBookmark != null)
+                          _iconButton(
+                            key: const Key('rd_bookmark_group'),
+                            tooltip: tr('그룹으로 옮기기'),
+                            label: tr('그룹'),
+                            icon: Icons.folder_special_outlined,
+                            onPressed: _moveBookmarkToGroup,
+                          ),
+                      ],
                     ),
                   _iconButton(
                     key: const Key('rd_gap'),
