@@ -151,6 +151,49 @@ void main() {
     expect(server.restOffset, 100);
   });
 
+  test('같은 서버는 연결을 재사용한다(로그인 1회)', () async {
+    await FtpRangeReader.reset();
+    final Uint8List file = Uint8List.fromList(
+      List<int>.generate(1000, (int i) => i % 251),
+    );
+    final _FakeFtpServer server = _FakeFtpServer(file);
+    await server.start();
+    addTearDown(() async {
+      await FtpRangeReader.reset();
+      await server.stop();
+    });
+
+    final Uint8List? a = await FtpRangeReader.read(
+      host: '127.0.0.1',
+      user: 'u',
+      pass: 'p',
+      port: server.port,
+      path: '/a.png',
+      length: 128,
+    );
+    final Uint8List? b = await FtpRangeReader.read(
+      host: '127.0.0.1',
+      user: 'u',
+      pass: 'p',
+      port: server.port,
+      path: '/b.png',
+      length: 128,
+    );
+
+    expect(a, isNotNull);
+    expect(b, isNotNull);
+    expect(
+      server.commands.where((String c) => c == 'USER').length,
+      1,
+      reason: '두 번째 요청은 쉬는 연결을 다시 쓴다',
+    );
+    expect(
+      server.commands.where((String c) => c == 'RETR').length,
+      2,
+      reason: '다운로드는 매번 새로 한다',
+    );
+  });
+
   test('연결 실패/빈 경로면 null(호출자가 폴백)', () async {
     expect(
       await FtpRangeReader.read(

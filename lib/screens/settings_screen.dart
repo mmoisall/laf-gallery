@@ -450,9 +450,7 @@ class SettingsScreen extends StatelessWidget {
             SwitchListTile(
               secondary: const Icon(Icons.text_fields),
               title: Text(tr('탭마다 라벨 크기 따로 조절')),
-              subtitle: Text(
-                tr('끄면 하나의 값이 모든 탭에, 켜면 갤러리/즐겨찾기를 따로 조절합니다'),
-              ),
+              subtitle: Text(tr('끄면 하나의 값이 모든 탭에, 켜면 갤러리/즐겨찾기를 따로 조절합니다')),
               value: s.labelFontPerTab,
               onChanged: s.setLabelFontPerTab,
             ),
@@ -679,9 +677,7 @@ class SettingsScreen extends StatelessWidget {
             SwitchListTile(
               secondary: const Icon(Icons.swipe),
               title: Text(tr('미리보기를 자유롭게 흐르기')),
-              subtitle: Text(
-                tr('켜면 손가락 따라 부드럽게 흐르고, 끄면 항목에 맞춰 붙습니다'),
-              ),
+              subtitle: Text(tr('켜면 손가락 따라 부드럽게 흐르고, 끄면 항목에 맞춰 붙습니다')),
               value: s.previewStripFlow,
               onChanged: s.setPreviewStripFlow,
             ),
@@ -766,32 +762,52 @@ class _NetworkCacheRowState extends State<_NetworkCacheRow> {
     if (!mounted) return;
     setState(() => _busy = false);
     _refresh();
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(content: Text(tr('네트워크 캐시를 비웠습니다'))),
-    );
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(tr('네트워크 캐시를 비웠습니다'))));
+  }
+
+  void _setLimit(double mb) {
+    SettingsStore.instance.setThumbCacheMb(mb.round());
+    ThumbDiskCache.instance.applyLimitFromSettings(mb.round());
+    _refresh();
   }
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      key: const Key('settings_net_cache'),
-      leading: const Icon(Icons.cleaning_services_outlined),
-      title: Text(tr('네트워크 캐시')),
-      subtitle: Text(
-        tr('받아 둔 파일: {n}개 · {mb}MB')
-            .replaceAll('{n}', '$_count')
-            .replaceAll('{mb}', _mb),
-      ),
-      trailing: _busy
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            )
-          : TextButton(
-              onPressed: _clear,
-              child: Text(tr('비우기')),
-            ),
+    final int limitMb = SettingsStore.instance.thumbCacheMb;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        _SliderRow(
+          icon: Icons.sd_storage_outlined,
+          title: tr('네트워크 캐시 상한'),
+          valueText: '$limitMb MB',
+          value: limitMb.toDouble(),
+          min: 50,
+          max: 2000,
+          divisions: 39,
+          sliderLabel: '$limitMb MB',
+          hint: tr('받아 둔 파일이 이 용량을 넘으면 오래된 것부터 지웁니다.'),
+          onChanged: _setLimit,
+        ),
+        ListTile(
+          key: const Key('settings_net_cache'),
+          leading: const Icon(Icons.cleaning_services_outlined),
+          title: Text(tr('네트워크 캐시')),
+          subtitle: Text(
+            tr('받아 둔 파일: {n}개 · {mb}MB')
+                .replaceAll('{n}', '$_count')
+                .replaceAll('{mb}', _mb),
+          ),
+          trailing: _busy
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : TextButton(onPressed: _clear, child: Text(tr('비우기'))),
+        ),
+      ],
     );
   }
 }

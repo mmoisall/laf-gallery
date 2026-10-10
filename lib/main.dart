@@ -29,6 +29,9 @@ Future<void> main() async {
   await NetworkStore.init();
   await HistoryStore.init();
   await ThumbDiskCache.init();
+  ThumbDiskCache.instance.applyLimitFromSettings(
+    SettingsStore.instance.thumbCacheMb,
+  );
   await AspectStore.init();
   await FavoritesStore.init();
   // 리딩모드 설정/프리셋(전역·콘텐츠별)을 읽어 둔다. 이걸 빼먹으면

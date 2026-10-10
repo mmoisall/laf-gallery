@@ -10,6 +10,41 @@ import 'dart:typed_data';
 class FtpRangeReader {
   FtpRangeReader._();
 
+  /// 쉬는 제어 연결(같은 서버·계정이면 다시 로그인하지 않는다).
+  static final Map<String, _Idle> _idle = <String, _Idle>{};
+
+  /// 쉬는 연결 유지 시간.
+  static const Duration _keepAlive = Duration(seconds: 20);
+
+  static String _keyOf(String host, int? port, String user) =>
+      '$host:${(port == null || port == 0) ? 21 : port}|$user';
+
+  /// 풀을 비운다(테스트/서버 전환).
+  static Future<void> reset() async {
+    for (final _Idle i in _idle.values) {
+      await i.close();
+    }
+    _idle.clear();
+  }
+
+  /// 쉬는 연결을 꺼낸다(만료됐으면 버린다).
+  static _Idle? _takeIdle(String key) {
+    final _Idle? i = _idle.remove(key);
+    if (i == null) return null;
+    if (DateTime.now().difference(i.usedAt) > _keepAlive) {
+      unawaited(i.close());
+      return null;
+    }
+    return i;
+  }
+
+  static void _putIdle(String key, _Idle i) {
+    final _Idle? old = _idle.remove(key);
+    if (old != null && !identical(old, i)) unawaited(old.close());
+    i.usedAt = DateTime.now();
+    _idle[key] = i;
+  }
+
   /// [host]:[port]에서 [path]의 [offset]부터 [length]바이트를 읽는다.
   static Future<Uint8List?> read({
     required String host,
@@ -22,22 +57,38 @@ class FtpRangeReader {
     Duration timeout = const Duration(seconds: 6),
   }) async {
     if (path.isEmpty || length <= 0) return null;
+    final String poolKey = _keyOf(host, port, user);
     Socket? ctrl;
     Socket? data;
     final List<int> out = <int>[];
+    bool reuse = false;
+    _FtpLines? used;
     try {
-      ctrl = await Socket.connect(
-        host,
-        (port == null || port == 0) ? 21 : port,
-        timeout: timeout,
-      );
+      // 쉬는 연결이 있으면 로그인을 건너뛴다(헤더 요청이 많을 때 비용 절감).
+      final _Idle? idle = _takeIdle(poolKey);
+      late final _FtpLines lines;
+      if (idle != null) {
+        ctrl = idle.socket;
+        lines = idle.lines;
+        reuse = true;
+      } else {
+        ctrl = await Socket.connect(
+          host,
+          (port == null || port == 0) ? 21 : port,
+          timeout: timeout,
+        );
+      }
       final Socket control = ctrl;
-      final _FtpLines lines = _FtpLines(control);
-      await lines.expect(220);
-
-      await _cmd(lines, control, 'USER $user', const <int>[230, 331]);
-      await _cmd(lines, control, 'PASS $pass', const <int>[230, 202]);
-      await _cmd(lines, control, 'TYPE I', const <int>[200]);
+      if (!reuse) {
+        lines = _FtpLines(control);
+      }
+      used = lines;
+      if (!reuse) {
+        await lines.expect(220);
+        await _cmd(lines, control, 'USER $user', const <int>[230, 331]);
+        await _cmd(lines, control, 'PASS $pass', const <int>[230, 202]);
+        await _cmd(lines, control, 'TYPE I', const <int>[200]);
+      }
 
       final String pasv = await _cmd(lines, control, 'PASV', const <int>[227]);
       final (InternetAddress, int)? addr = _pasvAddress(pasv);
@@ -64,6 +115,10 @@ class FtpRangeReader {
         if (out.length >= length) break;
       }
       if (out.isEmpty) return null;
+      // 전송 완료(226)까지 읽어 두어야 다음 요청이 응답을 헷갈리지 않는다.
+      try {
+        await lines.expect(226, timeout: const Duration(seconds: 2));
+      } catch (_) {}
       return Uint8List.fromList(
         out.length > length ? out.sublist(0, length) : out,
       );
@@ -73,13 +128,29 @@ class FtpRangeReader {
       try {
         await data?.close();
       } catch (_) {}
-      try {
-        ctrl?.write('QUIT\r\n');
-        await ctrl?.flush();
-      } catch (_) {}
-      try {
-        await ctrl?.close();
-      } catch (_) {}
+      final Socket? c = ctrl;
+      if (c != null) {
+        // 성공했으면 다음 요청을 위해 남겨 두고, 실패했으면 닫는다.
+        if (out.isNotEmpty) {
+          // 이번 요청에 쓴 라인 리더를 그대로 넘겨야 한다(한 소켓에 하나만).
+          final _FtpLines? l = used;
+          if (l != null) {
+            _putIdle(poolKey, _Idle.withLines(c, l));
+          } else {
+            try {
+              await c.close();
+            } catch (_) {}
+          }
+        } else {
+          try {
+            c.write('QUIT\r\n');
+            await c.flush();
+          } catch (_) {}
+          try {
+            await c.close();
+          } catch (_) {}
+        }
+      }
     }
   }
 
@@ -117,6 +188,27 @@ class FtpRangeReader {
     socket.write('$command\r\n');
     await socket.flush();
     return lines.expect(ok.first, also: ok);
+  }
+}
+
+/// 쉬는 FTP 제어 연결(읽기 버퍼까지 함께 재사용한다).
+class _Idle {
+  _Idle(this.socket) : lines = _FtpLines(socket);
+
+  _Idle.withLines(this.socket, this.lines);
+
+  final Socket socket;
+  final _FtpLines lines;
+  DateTime usedAt = DateTime.now();
+
+  Future<void> close() async {
+    try {
+      socket.write('QUIT\r\n');
+      await socket.flush();
+    } catch (_) {}
+    try {
+      await socket.close();
+    } catch (_) {}
   }
 }
 
@@ -205,9 +297,9 @@ class _FtpLines {
   }
 
   /// [code]로 시작하는 응답을 기다린다([also]가 있으면 그 중 하나).
-  Future<String> expect(int code, {List<int>? also}) async {
+  Future<String> expect(int code, {List<int>? also, Duration? timeout}) async {
     while (true) {
-      final String reply = await next();
+      final String reply = await next(timeout: timeout);
       final int got =
           int.tryParse(reply.length >= 3 ? reply.substring(0, 3) : '') ?? 0;
       final List<int> ok = also ?? <int>[code];

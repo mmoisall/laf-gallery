@@ -912,7 +912,15 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         if (local == null || local.isEmpty) return null;
         // 표지 비율을 알면 폴더 타일도 스태거드 배치에 참여한다.
         unawaited(_rememberAspect(dir.path, local, f.size, f.mtimeMs));
-        return local;
+        // 표지도 작은 썸네일로 줄여 두고 쓴다(다음 방문이 가벼워진다).
+        final String? small = await ThumbDownscale.instance.smallOf(
+          id: f.id,
+          originalPath: local,
+          px: 256,
+          sizeBytes: f.size,
+          mtimeMs: f.mtimeMs,
+        );
+        return small ?? local;
       }
     } catch (_) {
       return null;

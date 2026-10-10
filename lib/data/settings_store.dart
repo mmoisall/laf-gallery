@@ -143,6 +143,9 @@ class SettingsStore extends ChangeNotifier {
   /// 네트워크에서 동시에 받아올 파일 수(2~12).
   int _networkConcurrency = 8;
 
+  /// 네트워크 캐시 상한(MB, 50~2000).
+  int _thumbCacheMb = 200;
+
   /// 라벨 글자 크기 배율(1.0 = 기본). 탭마다 따로 조절할 수도 있다.
   double _labelFontScale = 1;
   double _labelFontScaleGallery = 1;
@@ -229,6 +232,9 @@ class SettingsStore extends ChangeNotifier {
   /// 종류별 라벨 감춤 단계(열 수). 0 = 감추지 않음.
   /// 네트워크 동시 요청 수(2~12).
   int get networkConcurrency => _networkConcurrency;
+
+  /// 네트워크 캐시 상한(MB).
+  int get thumbCacheMb => _thumbCacheMb;
 
   /// 탭마다 따로 조절하는가(끄면 하나의 값이 모든 탭에 적용된다).
   bool get labelFontPerTab => _labelFontPerTab;
@@ -396,6 +402,7 @@ class SettingsStore extends ChangeNotifier {
     s._invertLabelOnBright = p.getBool('invertLabelOnBright') ?? false;
     s._networkConcurrency =
         (p.getInt('networkConcurrency') ?? 8).clamp(2, 12);
+    s._thumbCacheMb = (p.getInt('thumbCacheMb') ?? 200).clamp(50, 2000);
     s._labelFontScale = _scale(p.getDouble('labelFontScale'));
     s._labelFontScaleGallery = _scale(p.getDouble('labelFontScaleGallery'));
     s._labelFontScaleFavorites = _scale(p.getDouble('labelFontScaleFavorites'));
@@ -479,6 +486,15 @@ class SettingsStore extends ChangeNotifier {
   );
 
   /// 탭마다 따로 조절할지(끄면 하나의 값이 모든 탭에 적용).
+  /// 네트워크 캐시 상한(MB, 50~2000).
+  void setThumbCacheMb(int v) {
+    final int next = v.clamp(50, 2000);
+    if (_thumbCacheMb == next) return;
+    _thumbCacheMb = next;
+    _persist();
+    notifyListeners();
+  }
+
   /// 네트워크 동시 요청 수(2~12).
   void setNetworkConcurrency(int v) {
     final int next = v.clamp(2, 12);
@@ -886,6 +902,7 @@ class SettingsStore extends ChangeNotifier {
       p.setBool('galleryContentLabels', _galleryContentLabels);
       p.setBool('invertLabelOnBright', _invertLabelOnBright);
       p.setInt('networkConcurrency', _networkConcurrency);
+      p.setInt('thumbCacheMb', _thumbCacheMb);
       p.setDouble('labelFontScale', _labelFontScale);
       p.setDouble('labelFontScaleGallery', _labelFontScaleGallery);
       p.setDouble('labelFontScaleFavorites', _labelFontScaleFavorites);

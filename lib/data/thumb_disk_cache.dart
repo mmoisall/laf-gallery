@@ -178,6 +178,17 @@ class ThumbDiskCache {
     }
   }
 
+  /// 상한을 바꾸고 바로 정리한다(설정에서 호출).
+  void setLimit(int megabytes) {
+    final int mb = megabytes < 1 ? 1 : megabytes;
+    maxBytes = mb * 1024 * 1024;
+    _evict();
+    _scheduleSave();
+  }
+
+  /// 설정값(네트워크 캐시 상한)을 적용한다.
+  void applyLimitFromSettings(int megabytes) => setLimit(megabytes);
+
   /// 캐시 전체를 비운다(설정에서 호출).
   Future<void> clear() async {
     final Directory? dir = _dir;
