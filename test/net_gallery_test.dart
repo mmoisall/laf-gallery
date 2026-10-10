@@ -168,6 +168,39 @@ void main() {
       reason: '네트워크 항목도 저장해 둔 비율로 배치돼야 한다',
     );
   });
+  testWidgets('네트워크는 미디어 전용 폴더 확인을 하지 않는다(원격 조회 최소화)',
+      (WidgetTester tester) async {
+    final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
+      '': <LocalEntry>[
+        const LocalEntry(name: 'sub', id: 'sub', isDir: true),
+        const LocalEntry(name: 'a.png', id: 'a.png', isDir: false),
+      ],
+      'sub': <LocalEntry>[
+        const LocalEntry(name: 'note.txt', id: 'sub/note.txt', isDir: false),
+      ],
+    }, cacheDir);
+
+    // 폴더 미리보기처럼 미디어 전용으로 열어도 하위 폴더를 뒤지지 않는다.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GalleryModeScreen(
+          chrome: ScrollChromeController(),
+          source: src,
+          startPath: '',
+          mediaOnly: true,
+        ),
+      ),
+    );
+    for (int i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+
+    expect(src.lists, <String>[''], reason: '현재 폴더만 조회해야 한다');
+    expect(find.text('sub'), findsOneWidget, reason: '감춤 없이 그대로 보인다');
+  });
   testWidgets('네트워크 항목을 누르면 리딩모드가 지연 경로로 열린다',
       (WidgetTester tester) async {
     final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{

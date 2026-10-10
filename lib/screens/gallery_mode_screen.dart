@@ -704,6 +704,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 목록에 보이는 폴더들을 확인해 둔다(없으면 그때 목록에서 사라진다).
   void _scanEmptyFolders() {
     if (!widget.mediaOnly) return;
+    // 네트워크는 미디어 전용 모드를 쓰지 않는다. 폴더마다 원격 조회가 필요해
+    // 폴더 미리보기로 들어와도 확인하지 않는다.
+    if (_source?.kind == 'net') return;
     final List<String> dirs = <String>[
       for (final GalleryEntry e in _entries)
         if (e.isDir) e.path,
