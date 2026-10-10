@@ -42,6 +42,17 @@ class ScrollChromeController extends ChangeNotifier {
   bool _visible = true;
   double _accum = 0;
 
+  /// 탭 좌우 스와이프를 잠글지(스크러버를 잡고 있는 동안 등).
+  bool _swipeBlocked = false;
+  bool get swipeBlocked => _swipeBlocked;
+
+  /// 탭 스와이프 잠금을 켜고 끈다.
+  void setSwipeBlocked(bool v) {
+    if (_swipeBlocked == v) return;
+    _swipeBlocked = v;
+    notifyListeners();
+  }
+
   bool get visible => _visible;
 
   /// 사용자 스크롤 알림을 반영한다. 처리했으면 true.

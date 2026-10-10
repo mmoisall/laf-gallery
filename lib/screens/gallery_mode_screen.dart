@@ -1908,6 +1908,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                               onJump: _jumpToFraction,
                                               onStep: _stepScreen,
                                               railScrollController: _scroll,
+                                              // 스크러버를 잡는 동안 탭 좌우 스와이프를 잠근다.
+                                              onSwipeBlock: widget.chrome.setSwipeBlocked,
                                             ),
                                           ),
                                         ),

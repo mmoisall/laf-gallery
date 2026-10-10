@@ -261,7 +261,8 @@ class _HomeShellState extends State<HomeShell> {
     final int index = _index.clamp(0, tabs.isEmpty ? 0 : tabs.length - 1);
     final TabStack? activeStack = tabs.isEmpty ? null : _stackFor(tabs[index]);
     final bool rootOnly = activeStack == null || activeStack.isAtRoot;
-    final bool swipeEnabled = tabs.isNotEmpty && rootOnly;
+    final bool swipeEnabled =
+        tabs.isNotEmpty && rootOnly && !_chrome.swipeBlocked;
 
     return PopScope(
       canPop: false,

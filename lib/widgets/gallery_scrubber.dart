@@ -119,6 +119,9 @@ class GalleryScrubber extends StatefulWidget {
   final VoidCallback? onDragEnd;
   final ScrollController? railScrollController;
 
+  /// 탭 좌우 스와이프 잠금을 알린다(값이 바뀌면 호출).
+  final ValueChanged<bool>? onSwipeBlock;
+
   const GalleryScrubber({
     super.key,
     required this.axis,
@@ -133,6 +136,7 @@ class GalleryScrubber extends StatefulWidget {
     this.railScrollController,
     this.onDragStart,
     this.onDragEnd,
+    this.onSwipeBlock,
   });
 
   @override
@@ -177,6 +181,7 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
 
   @override
   void dispose() {
+    _blockSwipe(false);
     _releaseAllArenas();
     _hideRailTimer?.cancel();
     _railDrag?.cancel();
@@ -196,7 +201,11 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
     });
   }
 
+  /// 탭 좌우 스와이프 잠금을 알린다(스크러버를 잡는 동안 탭이 넘어가지 않게).
+  void _blockSwipe(bool v) => widget.onSwipeBlock?.call(v);
+
   void _startRailDrag(DragStartDetails details) {
+    _blockSwipe(true);
     // 우리 드래그가 인정됐다: 잡아 둔 아레나를 풀어 준다.
     _releaseAllArenas();
     final ScrollController? controller = widget.railScrollController;
@@ -213,6 +222,7 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
   }
 
   void _endRailDrag(DragEndDetails details) {
+    _blockSwipe(false);
     _releaseAllArenas();
     final Drag? drag = _railDrag;
     _railDrag = null;
@@ -221,6 +231,7 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
   }
 
   void _cancelRailDrag() {
+    _blockSwipe(false);
     _releaseAllArenas();
     final Drag? drag = _railDrag;
     _railDrag = null;
@@ -322,6 +333,7 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
       GestureBinding.instance.gestureArena.hold(e.pointer);
       _heldPointers.add(e.pointer);
       _handlePointer = e.pointer;
+      _blockSwipe(true);
       _startPanAt(e.position, size);
     },
     onPointerMove: (PointerMoveEvent e) {
@@ -333,12 +345,14 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
       _handlePointer = null;
       _releaseArena(e.pointer);
       _endPan();
+      _blockSwipe(false);
     },
     onPointerCancel: (PointerCancelEvent e) {
       if (e.pointer != _handlePointer) return;
       _handlePointer = null;
       _releaseArena(e.pointer);
       _endPan();
+      _blockSwipe(false);
     },
     child: child,
   );
