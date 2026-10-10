@@ -445,6 +445,8 @@ const Map<String, String> _en = <String, String>{
   '작게': 'Smaller',
   '크게': 'Larger',
   '라벨': 'Labels',
+  '수정된 날짜': 'Date modified',
+  '생성된 날짜': 'Date created',
   '이동': 'Move',
   '복사': 'Copy',
   '이동할 폴더 선택': 'Choose a folder to move to',

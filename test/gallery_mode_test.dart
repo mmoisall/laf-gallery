@@ -520,7 +520,7 @@ void main() {
 
     await tester.tap(find.byTooltip('정렬'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('날짜').last, warnIfMissed: false);
+    await tester.tap(find.text('수정된 날짜').last, warnIfMissed: false);
     await tester.pumpAndSettle();
     expect(
       tester.widget<GalleryScrubber>(find.byType(GalleryScrubber)).unitLabels,

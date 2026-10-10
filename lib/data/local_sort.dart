@@ -1,7 +1,7 @@
 import 'local_fs.dart';
 
 /// 파일 목록 정렬 기준.
-enum LocalSortBy { name, size, type, date }
+enum LocalSortBy { name, size, type, date, created }
 
 /// 이름의 첫 글자에서 초성을 뽑는다(한글 음절 → ㄱ~ㅎ, 그 밖은 첫 글자).
 ///
@@ -33,6 +33,8 @@ List<LocalEntry> sortEntries(
   required LocalSortBy by,
   required bool asc,
   bool foldersFirst = true,
+  /// 경로 -> 생성 시각(ms). [LocalSortBy.created]에만 쓴다(없으면 수정 시각).
+  Map<String, int>? createdMs,
 }) {
   final List<LocalEntry> list = <LocalEntry>[...entries];
   int extensionRank(LocalEntry e) => e.isDir ? 0 : 1;
@@ -51,6 +53,11 @@ List<LocalEntry> sortEntries(
         final int am = a.mtimeMs ?? 0;
         final int bm = b.mtimeMs ?? 0;
         c = am.compareTo(bm);
+      case LocalSortBy.created:
+        // 생성 시각을 모르면 수정 시각으로 대신한다(0으로 밀리지 않게).
+        final int ac = createdMs?[a.id] ?? a.mtimeMs ?? 0;
+        final int bc = createdMs?[b.id] ?? b.mtimeMs ?? 0;
+        c = ac.compareTo(bc);
       case LocalSortBy.type:
         final int ra = extensionRank(a);
         final int rb = extensionRank(b);

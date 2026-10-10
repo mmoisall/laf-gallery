@@ -201,13 +201,14 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 스크러버 단위(현재 정렬 기준에 맞춘다).
   List<String> get _scrubUnits => switch (_sortBy) {
     LocalSortBy.date => <String>[tr('연'), tr('월'), tr('일')],
+    LocalSortBy.created => <String>[tr('연'), tr('월'), tr('일')],
     LocalSortBy.size => <String>[tr('크기')],
     LocalSortBy.type => <String>[tr('형식')],
     LocalSortBy.name => <String>[tr('이름')],
   };
 
   int _unitForSpan(double span, double center) {
-    if (_sortBy != LocalSortBy.date) return 0;
+    if (_sortBy != LocalSortBy.date && _sortBy != LocalSortBy.created) return 0;
     final double half = span / 2;
     final GalleryEntry? first = _entryAtFraction(
       (center - half).clamp(0.0, 1.0),
@@ -249,12 +250,22 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         : after.entry;
   }
 
+  /// 정렬 기준에 맞는 시각(수정/생성).
+  int _dateMsOf(GalleryEntry entry) => _sortBy == LocalSortBy.created
+      ? (_createdMs[entry.path] ?? entry.mtimeMs)
+      : entry.mtimeMs;
+
   String _tickKey(GalleryEntry entry, int unit) {
-    final DateTime date = DateTime.fromMillisecondsSinceEpoch(entry.mtimeMs);
+    final DateTime date = DateTime.fromMillisecondsSinceEpoch(_dateMsOf(entry));
     final IndexUnit dateUnit =
         IndexUnit.values[unit.clamp(0, IndexUnit.values.length - 1)];
     return switch (_sortBy) {
       LocalSortBy.date => switch (dateUnit) {
+        IndexUnit.year => '${date.year}',
+        IndexUnit.month => '${date.year}.${date.month}',
+        IndexUnit.day => '${date.month}/${date.day}',
+      },
+      LocalSortBy.created => switch (dateUnit) {
         IndexUnit.year => '${date.year}',
         IndexUnit.month => '${date.year}.${date.month}',
         IndexUnit.day => '${date.month}/${date.day}',
@@ -269,11 +280,16 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   String _scrubLabel(double contentFraction, int unit) {
     final GalleryEntry? entry = _entryAtFraction(contentFraction);
     if (entry == null) return '';
-    final DateTime date = DateTime.fromMillisecondsSinceEpoch(entry.mtimeMs);
+    final DateTime date = DateTime.fromMillisecondsSinceEpoch(_dateMsOf(entry));
     final IndexUnit dateUnit =
         IndexUnit.values[unit.clamp(0, IndexUnit.values.length - 1)];
     return switch (_sortBy) {
       LocalSortBy.date => switch (dateUnit) {
+        IndexUnit.year => tr('{n}년').replaceAll('{n}', '${date.year}'),
+        IndexUnit.month => '${date.year}.${date.month}',
+        IndexUnit.day => '${date.month}/${date.day} · ${entry.name}',
+      },
+      LocalSortBy.created => switch (dateUnit) {
         IndexUnit.year => tr('{n}년').replaceAll('{n}', '${date.year}'),
         IndexUnit.month => '${date.year}.${date.month}',
         IndexUnit.day => '${date.month}/${date.day} · ${entry.name}',
@@ -809,6 +825,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
           ),
       ],
       by: _sortBy,
+      createdMs: _createdMs,
       asc: _sortAsc,
       // 영역을 나눌 때만 폴더를 위로 모은다. 안 나누면 기준대로 한 줄로.
       foldersFirst: split,
@@ -2400,6 +2417,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                   _sortBy = LocalSortBy.type;
                                 } else if (v == 'date') {
                                   _sortBy = LocalSortBy.date;
+                                } else if (v == 'created') {
+                                  _sortBy = LocalSortBy.created;
                                 }
                               });
                             },
@@ -2423,7 +2442,12 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                   CheckedPopupMenuItem<String>(
                                     value: 'date',
                                     checked: _sortBy == LocalSortBy.date,
-                                    child: Text(tr('날짜')),
+                                    child: Text(tr('수정된 날짜')),
+                                  ),
+                                  CheckedPopupMenuItem<String>(
+                                    value: 'created',
+                                    checked: _sortBy == LocalSortBy.created,
+                                    child: Text(tr('생성된 날짜')),
                                   ),
                                   const PopupMenuDivider(),
                                   CheckedPopupMenuItem<String>(

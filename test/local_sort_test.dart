@@ -79,6 +79,30 @@ void main() {
     expect(same.first.isDir, isTrue);
   });
 
+  test('created 정렬은 생성 시각을 쓰고, 모르면 수정 시각으로 대신한다', () {
+    final List<LocalEntry> list = <LocalEntry>[
+      LocalEntry(name: 'a', id: 'a', isDir: false, mtimeMs: 100),
+      LocalEntry(name: 'b', id: 'b', isDir: false, mtimeMs: 900),
+      LocalEntry(name: 'c', id: 'c', isDir: false, mtimeMs: 500),
+    ];
+    // a와 c만 생성 시각을 안다(a=300, c=50), b는 모른다 → b는 수정 시각(900).
+    final List<LocalEntry> sorted = sortEntries(
+      list,
+      by: LocalSortBy.created,
+      asc: true,
+      createdMs: <String, int>{'a': 300, 'c': 50},
+    );
+    expect(sorted.map((LocalEntry e) => e.name).toList(), <String>['c', 'a', 'b']);
+
+    // 내림차순이면 반대.
+    final List<LocalEntry> desc = sortEntries(
+      list,
+      by: LocalSortBy.created,
+      asc: false,
+      createdMs: <String, int>{'a': 300, 'c': 50},
+    );
+    expect(desc.map((LocalEntry e) => e.name).toList(), <String>['b', 'a', 'c']);
+  });
   test('date 정렬은 수정 시각을 쓰고 시각이 없으면 0으로 본다', () {
     final List<LocalEntry> list = <LocalEntry>[
       LocalEntry(name: 'old.txt', id: 'old.txt', isDir: false, mtimeMs: 100),
