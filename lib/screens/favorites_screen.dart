@@ -594,9 +594,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       aspect: _tileAspectOf(e),
       selected: _selected.contains(e.id),
       trailing: _selecting ? null : _menuButton(context, e),
-      onTap: () => _selecting
-          ? _toggleSelected(e)
-          : (bookmark ? _openBookmark(context, e) : _openPreview(context, e)),
+      // 히스토리와 같은 흐름 하나로 연다(바로가기·북마크 모두 미리보기 경유).
+      onTap: () => _selecting ? _toggleSelected(e) : _openPreview(context, e),
       onLongPress: () => _toggleSelected(e, force: true),
     );
   }
@@ -670,21 +669,20 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   }
 
   /// 북마크를 누르면 미리보기 없이 리딩모드로 그 페이지/항목을 바로 연다.
-  Future<void> _openBookmark(BuildContext context, FavoriteEntry e) async {
+  /// 폴더 안 미디어 북마크: 히스토리와 똑같은 방식으로 연다.
+  ///
+  /// 폴더 미리보기를 담아 둔 항목 중심으로 띄우고, 거기서 리딩모드로 들어간다.
+  /// 직접 리딩모드를 열면 항목 순서·기록이 히스토리 흐름과 어긋나 화면이
+  /// 밀리거나 폴더가 따로 기록된다.
+  Future<void> _openMediaBookmark(
+    BuildContext context,
+    FavoriteEntry e,
+  ) async {
     final String path = _pathOf(e);
-    if (_isBook(e)) {
-      await openBookReading(
-        context,
-        path: path,
-        name: _containerName(e),
-        ask: false,
-        startPage: e.index,
-      );
+    if (path.isEmpty) {
+      _toast(context, tr('이 항목을 열 수 없습니다'));
       return;
     }
-    // 폴더 안 미디어: 히스토리와 똑같은 방식으로 연다(폴더 미리보기를 담아 둔
-    // 항목 중심으로 띄우고, 거기서 리딩모드로 들어간다). 직접 리딩모드를 열면
-    // 항목 순서·기록이 히스토리 흐름과 어긋나 화면이 밀리거나 따로 기록된다.
     final String? focus = await _bookmarkMediaPath(e);
     if (!context.mounted) return;
     showFolderPreview(
@@ -709,15 +707,14 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   }
 
   /// 북마크는 위치를, 바로가기는 종류(폴더/형식)를 한 줄로 보여 준다.
-  String _subtitleOf(FavoriteEntry e) {
+  String? _subtitleOf(FavoriteEntry e) {
     if (e.kind == FavoriteKind.bookmark) {
       return _isBook(e)
           ? '${e.index + 1}${tr('페이지')}'
           : '${e.index + 1}${tr('번째')}';
     }
-    if (e.isFolder) return tr('폴더');
-    final String label = fileExtLabel(e.name);
-    return label.isEmpty ? tr('파일') : label;
+    // 바로가기는 타일 아이콘/확장자 배지로 구분되므로 이름 아래에 쓰지 않는다.
+    return null;
   }
 
   // --- 열기 ---------------------------------------------------------------
@@ -729,6 +726,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   void _openPreview(BuildContext context, FavoriteEntry e) {
     if (e.kind == FavoriteKind.bookmark) {
       if (_isBook(e)) {
+        // 책 북마크: 히스토리처럼 책 미리보기로(담아 둔 페이지부터).
         showBookPreview(
           context,
           path: e.path,
@@ -736,7 +734,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           startPage: e.index,
         );
       } else {
-        _previewContainingFolder(context, e, e.path);
+        // 폴더 안 미디어 북마크: 히스토리처럼 폴더 미리보기를 그 항목 중심으로.
+        unawaited(_openMediaBookmark(context, e));
       }
       return;
     }
@@ -892,7 +891,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   ///
   /// 그리드/엇갈림 타일에는 ⋮ 버튼을 붙일 자리가 없어 길게 누르기를 쓴다.
   void _showMenu(BuildContext context, FavoriteEntry e) {
-    final String subtitle = _subtitleOf(e);
+    final String? subtitle = _subtitleOf(e);
     showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
@@ -915,7 +914,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
-              subtitle: Text(subtitle),
+              subtitle: subtitle == null ? null : Text(subtitle),
             ),
             const Divider(height: 1),
             for (final ({String value, String label}) a in _actions(e))

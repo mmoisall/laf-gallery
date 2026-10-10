@@ -190,8 +190,9 @@ void main() {
     expect(find.text('1개'), findsOneWidget);
 
     // 바로가기는 종류를, 북마크는 위치를 부제로 보여 준다.
-    expect(find.text('폴더'), findsOneWidget);
-    expect(find.text('CBZ'), findsOneWidget);
+    // 바로가기는 아이콘/확장자 배지로 구분되므로 이름 아래 부제를 쓰지 않는다.
+    expect(find.text('폴더'), findsNothing);
+    expect(find.text('CBZ'), findsNothing, reason: '바로가기 부제는 쓰지 않는다');
     expect(find.text('none2.cbz'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
 
@@ -241,7 +242,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('북마크(책 페이지)를 누르면 리딩모드가 그 페이지로 바로 뜬다',
+  testWidgets('북마크(책 페이지)를 누르면 히스토리처럼 책 미리보기가 그 페이지로 뜬다',
       (WidgetTester tester) async {
     final File book = writeZip('book.cbz', 5);
     await seed(<FavoriteEntry>[
@@ -259,10 +260,13 @@ void main() {
     await tester.pump();
     await settle(tester);
 
-    // 미리보기 없이 바로 리딩모드가 그 페이지로 열린다.
-    expect(find.byType(ReadingModeScreen), findsOneWidget);
-    expect(find.byType(BookPreviewScreen), findsNothing);
-    expect(find.textContaining('3 / 5'), findsOneWidget);
+    // 히스토리와 같은 흐름: 책 미리보기가 담아 둔 페이지(3페이지 = index 2)로 뜬다.
+    expect(find.byType(BookPreviewScreen), findsOneWidget);
+    final BookPreviewScreen preview = tester.widget<BookPreviewScreen>(
+      find.byType(BookPreviewScreen),
+    );
+    expect(preview.startPage, 2);
+    expect(find.byType(ReadingModeScreen), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
