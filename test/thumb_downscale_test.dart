@@ -94,6 +94,39 @@ void main() {
     expect(again, small);
   });
 
+  test('동시에 두 개까지만 줄인다(메모리 보호)', () async {
+    final List<File> files = <File>[];
+    for (int i = 0; i < 4; i++) {
+      files.add(
+        File('\${root.path}\${Platform.pathSeparator}p$i.png')
+          ..writeAsBytesSync(await _noisyPng(300, 300)),
+      );
+    }
+    int peak = 0;
+    final List<Future<String?>> jobs = <Future<String?>>[
+      for (int i = 0; i < 4; i++)
+        ThumbDownscale.instance
+            .smallOf(id: 'r/p$i', originalPath: files[i].path, px: 128)
+            .then((String? s) {
+              final int now = ThumbDownscale.instance.inFlight;
+              if (now > peak) peak = now;
+              return s;
+            }),
+    ];
+    // 진행 중 값을 여러 번 관찰한다.
+    for (int i = 0; i < 40; i++) {
+      final int now = ThumbDownscale.instance.inFlight;
+      if (now > peak) peak = now;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    final List<String?> done = await Future.wait(jobs);
+    expect(done.every((String? s) => s != null), isTrue);
+    expect(
+      peak,
+      lessThanOrEqualTo(ThumbDownscale.maxConcurrent),
+      reason: '한 번에 두 개까지만 줄인다',
+    );
+  });
   test('원본이 이미 작으면 줄이지 않는다(null → 호출자가 원본 사용)', () async {
     final File tiny = File('${root.path}${Platform.pathSeparator}tiny.png')
       ..writeAsBytesSync(await _noisyPng(40, 60));

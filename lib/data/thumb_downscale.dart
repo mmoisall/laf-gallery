@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -11,6 +12,34 @@ class ThumbDownscale {
   ThumbDownscale._();
 
   static final ThumbDownscale instance = ThumbDownscale._();
+
+  /// 동시에 줄이는 작업 수(디코드+인코드는 메모리를 많이 쓴다).
+  static const int maxConcurrent = 2;
+
+  int _running = 0;
+  final List<Completer<void>> _waiters = <Completer<void>>[];
+
+  /// 지금 줄이는 중인 작업 수(테스트/진단용).
+  int get inFlight => _running;
+
+  Future<T> _withSlot<T>(Future<T> Function() task) async {
+    if (_running >= maxConcurrent) {
+      final Completer<void> waiter = Completer<void>();
+      _waiters.add(waiter);
+      await waiter.future;
+    } else {
+      _running++;
+    }
+    try {
+      return await task();
+    } finally {
+      if (_waiters.isNotEmpty) {
+        _waiters.removeAt(0).complete();
+      } else {
+        _running--;
+      }
+    }
+  }
 
   /// 캐시 키(원본 id + 크기 + 수정시각 + 목표 크기).
   static String keyOf(
@@ -38,9 +67,14 @@ class ThumbDownscale {
     );
     final String? cached = ThumbDiskCache.instance.pathOf(key);
     if (cached != null) return cached;
-    final Uint8List? bytes = await _encode(originalPath, px);
-    if (bytes == null || bytes.isEmpty) return null;
-    return ThumbDiskCache.instance.putBytes(key, bytes, extension: '.png');
+    return _withSlot(() async {
+      // 슬롯을 기다리는 동안 다른 요청이 만들어 뒀을 수 있다.
+      final String? again = ThumbDiskCache.instance.pathOf(key);
+      if (again != null) return again;
+      final Uint8List? bytes = await _encode(originalPath, px);
+      if (bytes == null || bytes.isEmpty) return null;
+      return ThumbDiskCache.instance.putBytes(key, bytes, extension: '.png');
+    });
   }
 
   /// [path]를 [px] 이하로 줄여 PNG 바이트로 만든다.

@@ -4,6 +4,8 @@ import 'package:laf_gallery/data/local_fs.dart';
 import 'package:laf_gallery/data/net_fs_source.dart';
 import 'package:laf_gallery/data/network_store.dart';
 import 'package:laf_gallery/data/remote_client.dart';
+import 'package:laf_gallery/data/settings_store.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// 원격 클라이언트 흉내. 호출 기록을 남긴다.
 class _FakeClient implements RemoteClient {
@@ -76,6 +78,23 @@ RemoteEntry _file(String name, {bool isDir = false, int size = 0, String? path})
     );
 
 void main() {
+  test('동시성: FTP는 다운로드 1, SMB는 설정값(헤더는 최대 4)', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await SettingsStore.init();
+    SettingsStore.instance.setNetworkConcurrency(6);
+
+    final NetFsSource ftp = NetFsSource(_server(), client: _FakeClient({}));
+    expect(ftp.downloadConcurrency, 1, reason: 'FTP는 연결 하나를 공유한다');
+    expect(ftp.headerConcurrency, 4, reason: '헤더는 전용 연결이라 최대 4' );
+
+    final NetFsSource smb = NetFsSource(
+      _server(protocol: 'smb', root: ''),
+      client: _FakeClient({}),
+    );
+    expect(smb.downloadConcurrency, 6, reason: 'SMB는 풀이라 설정값을 쓴다');
+  });
+
+
   test('FTP: 목록을 폴더 먼저/이름순으로 매핑하고 숨김 파일은 뺀다', () async {
     final _FakeClient client = _FakeClient(<String, List<RemoteEntry>>{
       '/': <RemoteEntry>[

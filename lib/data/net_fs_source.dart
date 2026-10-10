@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'local_fs.dart';
 import 'network_store.dart';
 import 'remote_client.dart';
+import 'settings_store.dart';
 
 /// SMB/FTP 서버를 로컬 소스처럼 다루는 어댑터.
 ///
@@ -41,13 +42,42 @@ class NetFsSource implements LocalFsSource {
   /// 공유 목록 화면에서 어떤 id가 공유인지 구분하려고 기억해 둔다.
   Set<String> _shareNames = <String>{};
 
-  /// 동시 다운로드 상한.
+  /// 전체 다운로드 동시 상한.
   ///
-  /// 원격 클라이언트(FTP/SMB)는 연결 하나를 공유해서 동시 전송을 견디지 못한다
-  /// (한 요청만 성공하고 나머지는 실패한다). 그래서 한 번에 하나만 내려받는다.
-  static const int _maxConcurrent = 1;
+  /// FTP는 연결 하나를 공유해 동시 전송을 견디지 못하므로 1로 두고,
+  /// SMB는 풀(pool)을 쓰므로 설정값(네트워크 동시 요청 수)까지 허용한다.
+  int get _maxConcurrent {
+    if (server.protocol != 'smb') return 1;
+    final int v = _settingsConcurrency;
+    return v < 1 ? 1 : v;
+  }
+
+  /// 헤더(앞부분) 읽기 상한.
+  ///
+  /// 헤더는 전용 짧은 연결을 쓰고 금방 끝나므로 조금 더 허용한다(최대 4).
+  int get _maxHeaderConcurrent {
+    final int v = _settingsConcurrency;
+    if (v < 1) return 1;
+    return v > 4 ? 4 : v;
+  }
+
+  int get _settingsConcurrency {
+    try {
+      return SettingsStore.instance.networkConcurrency;
+    } catch (_) {
+      return 1;
+    }
+  }
+
+  /// 테스트/진단용: 지금 적용되는 동시 상한.
+  int get downloadConcurrency => _maxConcurrent;
+  int get headerConcurrency => _maxHeaderConcurrent;
+
   int _activeReads = 0;
   final List<Completer<void>> _readWaiters = <Completer<void>>[];
+
+  int _activeHeaders = 0;
+  final List<Completer<void>> _headerWaiters = <Completer<void>>[];
 
   @override
   String get kind => 'net';
@@ -200,11 +230,31 @@ class NetFsSource implements LocalFsSource {
     return _map(await _ensureClient.list(path));
   }
 
+  /// 헤더 전용 슬롯(전체 다운로드와 분리해 서로 막지 않게 한다).
+  Future<T> _withHeaderSlot<T>(Future<T> Function() task) async {
+    final int max = _maxHeaderConcurrent;
+    if (_activeHeaders >= max) {
+      final Completer<void> waiter = Completer<void>();
+      _headerWaiters.add(waiter);
+      await waiter.future;
+    } else {
+      _activeHeaders++;
+    }
+    try {
+      return await task();
+    } finally {
+      if (_headerWaiters.isNotEmpty) {
+        _headerWaiters.removeAt(0).complete();
+      } else {
+        _activeHeaders--;
+      }
+    }
+  }
+
   @override
   Future<Uint8List?> readRange(String id, int offset, int length) {
     if (id.isEmpty) return Future<Uint8List?>.value();
-    // 앞부분만 받는 읽기도 같은 슬롯 규칙을 따른다(동시 요청 수 제한).
-    return _withReadSlot(() async {
+    return _withHeaderSlot(() async {
       try {
         await _ensureConnected();
         return await _ensureClient.readRange(id, offset, length);
