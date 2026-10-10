@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/gestures.dart' show Drag;
+import 'package:flutter/gestures.dart' show Drag, GestureBinding;
 import 'package:flutter/material.dart';
 
 import '../data/settings_store.dart';
@@ -35,6 +35,7 @@ const List<BoxShadow> kScrubberChipShadow = <BoxShadow>[
 /// 화면 가장자리의 고정 스크러버 레일(세로=오른쪽, 가로=아래).
 /// 크롬이 나타나거나 사라져도 크기와 절대 좌표는 바뀌지 않는다.
 Widget scrubberHost({
+  Key? key,
   required Axis axis,
   required BuildContext context,
   required Widget child,
@@ -45,6 +46,7 @@ Widget scrubberHost({
       mq.padding.top + kToolbarHeight + kTextTabBarHeight;
   if (axis == Axis.horizontal) {
     return Positioned(
+      key: key,
       left: 0,
       right: 0,
       height: 200,
@@ -56,6 +58,7 @@ Widget scrubberHost({
       .clamp(120.0, mq.size.height)
       .toDouble();
   return Positioned(
+    key: key,
     top: reservedTop,
     right: 0,
     width: 56,
@@ -174,6 +177,7 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
 
   @override
   void dispose() {
+    _releaseAllArenas();
     _hideRailTimer?.cancel();
     _railDrag?.cancel();
     super.dispose();
@@ -193,6 +197,8 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
   }
 
   void _startRailDrag(DragStartDetails details) {
+    // 우리 드래그가 인정됐다: 잡아 둔 아레나를 풀어 준다.
+    _releaseAllArenas();
     final ScrollController? controller = widget.railScrollController;
     if (controller == null || !controller.hasClients) return;
     final ScrollPosition position = controller.position;
@@ -207,6 +213,7 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
   }
 
   void _endRailDrag(DragEndDetails details) {
+    _releaseAllArenas();
     final Drag? drag = _railDrag;
     _railDrag = null;
     drag?.end(details);
@@ -214,6 +221,7 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
   }
 
   void _cancelRailDrag() {
+    _releaseAllArenas();
     final Drag? drag = _railDrag;
     _railDrag = null;
     drag?.cancel();
@@ -313,7 +321,34 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
         child: child,
       );
 
-  Widget _railGesture({required Widget child}) => GestureDetector(
+  /// 아레나를 잡아 둔 포인터(레일에서 시작한 드래그가 그리드에 뺏기지 않게).
+  final Set<int> _heldPointers = <int>{};
+
+  void _holdArena(PointerDownEvent e) {
+    // translucent라 그리드 스크롤도 같은 포인터를 노린다. 잠깐 붙잡아 두고
+    // 우리 드래그가 인정되면 풀어 준다(안 잡으면 첫 드래그가 중간에 뺏긴다).
+    GestureBinding.instance.gestureArena.hold(e.pointer);
+    _heldPointers.add(e.pointer);
+  }
+
+  void _releaseArena(int pointer) {
+    if (_heldPointers.remove(pointer)) {
+      GestureBinding.instance.gestureArena.release(pointer);
+    }
+  }
+
+  void _releaseAllArenas() {
+    for (final int p in _heldPointers.toList()) {
+      GestureBinding.instance.gestureArena.release(p);
+    }
+    _heldPointers.clear();
+  }
+
+  Widget _railGesture({required Widget child}) => Listener(
+    onPointerDown: _holdArena,
+    onPointerUp: (PointerUpEvent e) => _releaseArena(e.pointer),
+    onPointerCancel: (PointerCancelEvent e) => _releaseArena(e.pointer),
+    child: GestureDetector(
     // 탭은 아래(그리드 항목)로 통과시키고, 끌기만 여기서 받는다.
     behavior: HitTestBehavior.translucent,
     key: const Key('gallery_scrubber_track'),
@@ -332,6 +367,7 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
         ? _cancelRailDrag
         : null,
     child: child,
+    ),
   );
 
   int _tickLabelStride(int count) => (count / 8).ceil().clamp(1, 72);

@@ -1876,6 +1876,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                         SettingsStore.instance.galleryAxis ==
                                         GalleryAxis.horizontal;
                                     return scrubberHost(
+                                      key: const Key('gallery_scrubber_host'),
                                       axis: horizontal
                                           ? Axis.horizontal
                                           : Axis.vertical,
@@ -1894,6 +1895,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                             builder: (BuildContext context,
                                                     Widget? _) =>
                                                 GalleryScrubber(
+                                              key: const Key('gallery_scrubber'),
                                               axis: horizontal
                                                   ? Axis.horizontal
                                                   : Axis.vertical,
