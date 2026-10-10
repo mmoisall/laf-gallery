@@ -1,23 +1,37 @@
 import 'dart:math' as math;
 
-/// Returns the scrubber sensitivity for a normalized screen coordinate.
+/// 감도 곡선 종류(가장자리에서 바깥으로 갈 때 감도가 어떻게 열리는가).
+enum ScrubberCurve {
+  /// 지수(기하) 보간: min^(1-k). 가장자리 근처가 가장 곱고 부드럽게 가속.
+  exponential,
+
+  /// 선형 램프에 k^2 가속: 지수보다 완만한 초반.
+  quadratic,
+
+  /// 선형 램프에 k^3 가속: 초반이 더뎌 미세 조정에 유리.
+  cubic,
+}
+
+/// [coordinateFraction] 위치의 스크러버 감도를 돌려준다.
 ///
-/// The outer edge bands clamp to the configured minimum and 100%; in between,
-/// sensitivity interpolates **exponentially** (geometrically) between them, so
-/// the edge side is far finer than a linear ramp and it opens up quickly as the
-/// finger moves away from the edge. A zero-width edge band uses the full screen
-/// width for that interpolation.
+/// 양 끝 구간([edgeZoneFraction])은 각각 최저 감도와 100%로 고정되고, 그
+/// 사이는 [curve]에 따라 보간된다. [ignoreEdgeZone]이 true면 양 끝 고정 구간을
+/// 쓰지 않고 화면 전체 폭에 곡선을 편다(가장자리에서도 빠르게 이동).
 double scrubberSensitivityAt({
   required double coordinateFraction,
   required double edgeZoneFraction,
   required double minSensitivityFraction,
+  ScrubberCurve curve = ScrubberCurve.exponential,
+  bool ignoreEdgeZone = false,
 }) {
   final double t = coordinateFraction.isFinite
       ? coordinateFraction.clamp(0.0, 1.0)
       : 0.0;
-  final double zone = edgeZoneFraction.isFinite
-      ? edgeZoneFraction.clamp(0.0, 0.45)
-      : 0.15;
+  final double zone = ignoreEdgeZone
+      ? 0.0
+      : (edgeZoneFraction.isFinite
+            ? edgeZoneFraction.clamp(0.0, 0.45)
+            : 0.15);
   final double minimum = minSensitivityFraction.isFinite
       ? minSensitivityFraction.clamp(0.0001, 1.0)
       : 0.0001;
@@ -25,10 +39,18 @@ double scrubberSensitivityAt({
   if (zone > 0 && t <= zone) return minimum;
   if (zone > 0 && t >= 1 - zone) return 1.0;
   if (minimum >= 1) return 1.0;
+
   final double k = zone == 0
       ? t
       : ((t - zone) / (1 - 2 * zone)).clamp(0.0, 1.0);
-  // 지수(기하) 보간: minimum^(1-k) * 1^k. 가장자리에서 훨씬 곱고 바깥으로
-  // 갈수록 급격히 열린다(선형이면 체감이 뭉툭하다).
-  return minimum * math.pow(1 / minimum, k).toDouble();
+
+  switch (curve) {
+    case ScrubberCurve.exponential:
+      // 지수(기하) 보간: minimum^(1-k) * 1^k.
+      return minimum * math.pow(1 / minimum, k).toDouble();
+    case ScrubberCurve.quadratic:
+      return minimum + (1 - minimum) * k * k;
+    case ScrubberCurve.cubic:
+      return minimum + (1 - minimum) * k * k * k;
+  }
 }

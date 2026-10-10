@@ -282,6 +282,9 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
       edgeZoneFraction: SettingsStore.instance.scrubberEdgeZonePercent / 100,
       minSensitivityFraction:
           SettingsStore.instance.scrubberMinSensitivityPercent / 100,
+      curve: ScrubberCurve
+          .values[SettingsStore.instance.scrubberCurveIndex.clamp(0, 2)],
+      ignoreEdgeZone: SettingsStore.instance.scrubberIgnoreEdgeZone,
     );
   }
 

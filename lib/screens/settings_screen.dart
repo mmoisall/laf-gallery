@@ -639,6 +639,34 @@ class SettingsScreen extends StatelessWidget {
               hint: tr('세로 스크롤: 왼쪽 최저·오른쪽 최대, 가로 스크롤: 위쪽 최저·아래쪽 최대'),
               onChanged: (double v) => s.setScrubberEdgeZonePercent(v.round()),
             ),
+            ListTile(
+              leading: const Icon(Icons.timeline),
+              title: Text(tr('감도 곡선')),
+              subtitle: Text(
+                tr('가장자리에서 바깥으로 감도가 열리는 방식'),
+              ),
+              trailing: DropdownButton<int>(
+                key: const Key('settings_scrubber_curve'),
+                value: s.scrubberCurveIndex,
+                onChanged: (int? v) {
+                  if (v != null) s.setScrubberCurveIndex(v);
+                },
+                items: <DropdownMenuItem<int>>[
+                  DropdownMenuItem<int>(value: 0, child: Text(tr('지수(권장)'))),
+                  DropdownMenuItem<int>(value: 1, child: Text(tr('제곱'))),
+                  DropdownMenuItem<int>(value: 2, child: Text(tr('세제곱'))),
+                ],
+              ),
+            ),
+            SwitchListTile(
+              secondary: const Icon(Icons.vertical_align_center),
+              title: Text(tr('가장자리 구간 무시')),
+              subtitle: Text(
+                tr('양 끝 고정 구간을 쓰지 않고 화면 전체 폭에 감도 곡선을 폅니다'),
+              ),
+              value: s.scrubberIgnoreEdgeZone,
+              onChanged: s.setScrubberIgnoreEdgeZone,
+            ),
             _SliderRow(
               icon: Icons.tune,
               title: tr('최저 감도'),
@@ -648,7 +676,7 @@ class SettingsScreen extends StatelessWidget {
               max: 1,
               divisions: null,
               sliderLabel: _sensitivityLabel(s.scrubberMinSensitivityPercent),
-              hint: tr('0.01%~100% 로그 조정, 가운데 구간은 선형 변화'),
+              hint: tr('0.01%~100% 로그 조정, 가운데 구간은 선택한 곡선대로 변화'),
               onChanged: (double v) =>
                   s.setScrubberMinSensitivityPercent(_sensitivityFromSlider(v)),
             ),

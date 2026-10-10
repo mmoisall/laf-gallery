@@ -445,6 +445,15 @@ const Map<String, String> _en = <String, String>{
   '작게': 'Smaller',
   '크게': 'Larger',
   '라벨': 'Labels',
+  '감도 곡선': 'Sensitivity curve',
+  '가장자리에서 바깥으로 감도가 열리는 방식':
+      'How sensitivity opens up away from the edge',
+  '지수(권장)': 'Exponential (recommended)',
+  '제곱': 'Square',
+  '세제곱': 'Cube',
+  '가장자리 구간 무시': 'Ignore edge band',
+  '양 끝 고정 구간을 쓰지 않고 화면 전체 폭에 감도 곡선을 폅니다':
+      'Spread the curve across the whole screen instead of clamping at the edges.',
   '뒤로가기로 홈 탭으로': 'Back returns to Home',
   '홈이 아닌 탭에서 더 뒤로 갈 곳이 없으면 홈 탭으로 돌아갑니다':
       'On other tabs, when there is nowhere left to go back, return to Home.',

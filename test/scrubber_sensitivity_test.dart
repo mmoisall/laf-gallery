@@ -90,6 +90,70 @@ void main() {
       );
     });
 
+    test('curve 종류: 제곱/세제곱 램프', () {
+      double at(double f, ScrubberCurve c) => scrubberSensitivityAt(
+        coordinateFraction: f,
+        edgeZoneFraction: zone,
+        minSensitivityFraction: minimum,
+        curve: c,
+      );
+      final double k = 0.5;
+      final double f = zone + (1 - 2 * zone) * k;
+      expect(
+        at(f, ScrubberCurve.quadratic),
+        closeTo(minimum + (1 - minimum) * k * k, 1e-12),
+      );
+      expect(
+        at(f, ScrubberCurve.cubic),
+        closeTo(minimum + (1 - minimum) * k * k * k, 1e-12),
+      );
+      // 같은 위치에서 감도가 낮을수록 더 곱게(미세하게) 움직인다:
+      // 지수 < 세제곱 < 제곱.
+      expect(
+        at(f, ScrubberCurve.exponential),
+        lessThan(at(f, ScrubberCurve.cubic)),
+      );
+      expect(
+        at(f, ScrubberCurve.cubic),
+        lessThan(at(f, ScrubberCurve.quadratic)),
+      );
+      // 양 끝 구간은 곡선과 무관하게 고정.
+      expect(at(0, ScrubberCurve.cubic), minimum);
+      expect(at(1, ScrubberCurve.cubic), 1);
+    });
+
+    test('가장자리 구간 무시: 고정 구간 없이 전체 폭에 곡선을 편다', () {
+      // 무시하면 0에서도 최저값 고정이 아니라 곡선 시작값을 쓴다(0 → minimum).
+      expect(
+        scrubberSensitivityAt(
+          coordinateFraction: 0,
+          edgeZoneFraction: zone,
+          minSensitivityFraction: minimum,
+          ignoreEdgeZone: true,
+        ),
+        minimum,
+      );
+      // 예전에는 zone 지점이 최저값 고정이었지만, 무시하면 이미 올라와 있다.
+      expect(
+        scrubberSensitivityAt(
+          coordinateFraction: zone,
+          edgeZoneFraction: zone,
+          minSensitivityFraction: minimum,
+          ignoreEdgeZone: true,
+        ),
+        greaterThan(minimum),
+      );
+      // 1.0은 그대로 100%.
+      expect(
+        scrubberSensitivityAt(
+          coordinateFraction: 1,
+          edgeZoneFraction: zone,
+          minSensitivityFraction: minimum,
+          ignoreEdgeZone: true,
+        ),
+        1,
+      );
+    });
     test('out-of-range coordinates and settings are clamped', () {
       expect(
         scrubberSensitivityAt(

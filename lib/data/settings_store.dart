@@ -118,6 +118,12 @@ class SettingsStore extends ChangeNotifier {
   /// 미리보기 스트립을 자유롭게 흐르게 할지(끄면 항목에 붙는다).
   bool _previewStripFlow = true;
   int _scrubberEdgeZonePercent = 15;
+
+  /// 스크러버 감도 곡선(0=지수, 1=제곱, 2=세제곱).
+  int _scrubberCurveIndex = 0;
+
+  /// 가장자리 고정 구간을 무시하고 화면 전체 폭에 곡선을 펴는가.
+  bool _scrubberIgnoreEdgeZone = false;
   double _scrubberMinSensitivityPercent = 0.01;
   DenseTapAction _denseTapAction = DenseTapAction.zoomIn;
   EntryViewMode _entryViewMode = EntryViewMode.grid;
@@ -210,6 +216,12 @@ class SettingsStore extends ChangeNotifier {
   int get photoLabelMinColumns => _photoLabelMinColumns;
   int get scrubberHandleSeconds => _scrubberHandleSeconds;
   int get scrubberEdgeZonePercent => _scrubberEdgeZonePercent;
+
+  /// 스크러버 감도 곡선(0=지수, 1=제곱, 2=세제곱).
+  int get scrubberCurveIndex => _scrubberCurveIndex;
+
+  /// 가장자리 고정 구간을 무시하는가.
+  bool get scrubberIgnoreEdgeZone => _scrubberIgnoreEdgeZone;
   double get scrubberMinSensitivityPercent => _scrubberMinSensitivityPercent;
   DenseTapAction get denseTapAction => _denseTapAction;
   EntryViewMode get entryViewMode => _entryViewMode;
@@ -357,6 +369,9 @@ class SettingsStore extends ChangeNotifier {
       10,
     );
     s._previewStripFlow = p.getBool('previewStripFlow') ?? true;
+    s._scrubberCurveIndex =
+        (p.getInt('scrubberCurveIndex') ?? 0).clamp(0, 2);
+    s._scrubberIgnoreEdgeZone = p.getBool('scrubberIgnoreEdgeZone') ?? false;
     s._scrubberEdgeZonePercent = (p.getInt('scrubberEdgeZonePercent') ?? 15)
         .clamp(0, 45);
     final Object? storedSensitivity =
@@ -792,6 +807,23 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 스크러버 감도 곡선(0=지수, 1=제곱, 2=세제곱).
+  void setScrubberCurveIndex(int v) {
+    final int next = v.clamp(0, 2);
+    if (_scrubberCurveIndex == next) return;
+    _scrubberCurveIndex = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 가장자리 고정 구간 무시 켜기/끄기.
+  void setScrubberIgnoreEdgeZone(bool v) {
+    if (_scrubberIgnoreEdgeZone == v) return;
+    _scrubberIgnoreEdgeZone = v;
+    _persist();
+    notifyListeners();
+  }
+
   void setScrubberEdgeZonePercent(int v) {
     final int value = v.clamp(0, 45);
     if (_scrubberEdgeZonePercent == value) return;
@@ -901,6 +933,8 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('photoLabelMinColumns', _photoLabelMinColumns);
       p.setInt('scrubberHandleSeconds', _scrubberHandleSeconds);
       p.setBool('previewStripFlow', _previewStripFlow);
+      p.setInt('scrubberCurveIndex', _scrubberCurveIndex);
+      p.setBool('scrubberIgnoreEdgeZone', _scrubberIgnoreEdgeZone);
       p.setInt('scrubberEdgeZonePercent', _scrubberEdgeZonePercent);
       p.setDouble(
         'scrubberMinSensitivityPercent',

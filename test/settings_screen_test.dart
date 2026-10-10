@@ -135,7 +135,7 @@ void main() {
     // 슬라이더: 갤러리 보기/열 수, 라벨 옵션(글자 크기 포함), 스크러버 3종, 미리보기 장수.
     expect(find.byType(Slider), findsNWidgets(14));
     // 스위치 항목 7개(밝은 배경 반전·폴더/파일 구분·2페이지·여백 자르기·기록·마지막 탭·미리보기 흐름).
-    expect(find.byType(SwitchListTile, skipOffstage: false), findsNWidgets(9));
+    expect(find.byType(SwitchListTile, skipOffstage: false), findsNWidgets(10));
 
     // 갤러리모드에 관한 항목은 한 섹션 안에 모여 있다:
     // '탐색기(갤러리모드)' 헤더 아래에 목록 보기·라벨·스크러버가 모두 온다.
