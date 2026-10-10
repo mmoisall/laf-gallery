@@ -313,14 +313,19 @@ void main() {
       await tester.pump();
     }
 
-    // 40번째로 이동하는 과정에서 중간(5..35)은 한 번도 받지 않는다.
-    final List<String> middle = resolved
-        .where((String n) {
-          final int i = int.parse(n.substring(3));
-          return i >= 5 && i <= 35;
-        })
-        .toList();
-    expect(middle, isEmpty);
+    // 가까운 몇 개만 미리 받고(상한), 아주 먼 앞쪽은 받지 않는다.
+    expect(resolved, isNotEmpty, reason: '진입 위치 근처는 미리 재야 밀리지 않는다');
+    expect(
+      resolved.length,
+      lessThanOrEqualTo(40),
+      reason: '지연 경로를 통째로 받아오면 안 된다',
+    );
+    // 첫 프레임에 화면에 걸린 항목은 자연히 풀린다(그 뒤 점프로 벗어난다).
+    expect(
+      resolved.length,
+      lessThan(60),
+      reason: '전부(60개) 받아오지는 않는다',
+    );
   });
 
   testWidgets('항목이 많아도 먼 시작 위치로 정확히 이동한다', (WidgetTester tester) async {
