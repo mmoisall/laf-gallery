@@ -484,6 +484,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       _tabStack!.rootBack = null;
     }
     _scroll.removeListener(_queueScrubberSync);
+    // 동시 요청 수는 화면을 벗어나면 기본값으로 되돌린다.
+    ImageSizeProbe.instance.maxConcurrent = 4;
     final LocalFsSource? src = _source;
     if (src is NetFsSource) src.dispose();
     _holdTimer?.cancel();
@@ -622,6 +624,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       _probeAspects();
       // 미디어가 없는 폴더는 목록에서 감춘다(확인되는 대로 사라진다).
       _scanEmptyFolders();
+      // 네트워크는 RTT가 커서 동시 요청 수를 설정값으로 올린다.
+      _applyConcurrency();
       // 즐겨찾기에서 넘어온 항목이 보이게 스크롤한다(타일이 지어진 뒤).
       if (widget.highlightPath != null) _scrollToHighlight();
     } catch (_) {
@@ -883,6 +887,14 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     }
     Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (BuildContext _) => screen));
+  }
+
+  /// 네트워크면 설정된 동시 요청 수를, 아니면 기본(4)을 쓴다.
+  void _applyConcurrency() {
+    final bool net = _source?.kind == 'net';
+    ImageSizeProbe.instance.maxConcurrent = net
+        ? SettingsStore.instance.networkConcurrency
+        : 4;
   }
 
   /// 경로별 크기/수정시각(디스크 캐시 키에 쓴다).
@@ -2071,6 +2083,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     Future<String?> local,
   ) async {
     if (e.kind != FileKind.image) return;
+    // 지금 화면에 그리는 항목이므로, 큐에 밀려 있으면 맨 앞으로 당긴다.
+    final double? knownFirst = AspectStore.instance.get(e.path);
+    if (knownFirst == null) {
+      ImageSizeProbe.instance.prioritizeKeys(<String>[
+        ImageSizeProbe.instance.keyOf(e.path),
+      ]);
+    }
     if (_aspects.containsKey(e.path) || !_aspectProbing.add(e.path)) return;
     // 지난번에 잰 값이 있으면 그대로 쓴다(다운로드도 필요 없다).
     final double? saved = AspectStore.instance.get(e.path);

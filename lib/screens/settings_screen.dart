@@ -564,6 +564,20 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
             _SliderRow(
+              icon: Icons.cloud_download_outlined,
+              title: tr('네트워크 동시 요청 수'),
+              valueText: '${s.networkConcurrency}',
+              value: s.networkConcurrency.toDouble(),
+              min: 2,
+              max: 12,
+              divisions: 10,
+              sliderLabel: '${s.networkConcurrency}',
+              hint: tr(
+                '네트워크 저장공간에서 한 번에 받아올 파일 수입니다. NAS가 느리면 낮추고, 빠르면 올리세요(2~12).',
+              ),
+              onChanged: (double v) => s.setNetworkConcurrency(v.round()),
+            ),
+            _SliderRow(
               icon: Icons.timer_outlined,
               title: tr('라벨 사라짐 시간'),
               valueText: '${s.photoLabelSeconds}${tr('초 (0 = 손 떼면 즉시)')}',

@@ -140,6 +140,9 @@ class SettingsStore extends ChangeNotifier {
   /// - book: 책파일·텍스트
   /// - supported: 앱에서 열 수 있는 파일(사진·동영상 등)
   /// - unsupported: 그 밖의 파일(연결프로그램으로 넘기는 것)
+  /// 네트워크에서 동시에 받아올 파일 수(2~12).
+  int _networkConcurrency = 8;
+
   /// 라벨 글자 크기 배율(1.0 = 기본). 탭마다 따로 조절할 수도 있다.
   double _labelFontScale = 1;
   double _labelFontScaleGallery = 1;
@@ -224,6 +227,9 @@ class SettingsStore extends ChangeNotifier {
   bool get invertLabelOnBright => _invertLabelOnBright;
 
   /// 종류별 라벨 감춤 단계(열 수). 0 = 감추지 않음.
+  /// 네트워크 동시 요청 수(2~12).
+  int get networkConcurrency => _networkConcurrency;
+
   /// 탭마다 따로 조절하는가(끄면 하나의 값이 모든 탭에 적용된다).
   bool get labelFontPerTab => _labelFontPerTab;
 
@@ -388,6 +394,8 @@ class SettingsStore extends ChangeNotifier {
     s._gallerySplitFolders = p.getBool('gallerySplitFolders') ?? true;
     s._galleryContentLabels = p.getBool('galleryContentLabels') ?? true;
     s._invertLabelOnBright = p.getBool('invertLabelOnBright') ?? false;
+    s._networkConcurrency =
+        (p.getInt('networkConcurrency') ?? 8).clamp(2, 12);
     s._labelFontScale = _scale(p.getDouble('labelFontScale'));
     s._labelFontScaleGallery = _scale(p.getDouble('labelFontScaleGallery'));
     s._labelFontScaleFavorites = _scale(p.getDouble('labelFontScaleFavorites'));
@@ -471,6 +479,15 @@ class SettingsStore extends ChangeNotifier {
   );
 
   /// 탭마다 따로 조절할지(끄면 하나의 값이 모든 탭에 적용).
+  /// 네트워크 동시 요청 수(2~12).
+  void setNetworkConcurrency(int v) {
+    final int next = v.clamp(2, 12);
+    if (_networkConcurrency == next) return;
+    _networkConcurrency = next;
+    _persist();
+    notifyListeners();
+  }
+
   void setLabelFontPerTab(bool v) {
     if (_labelFontPerTab == v) return;
     _labelFontPerTab = v;
@@ -868,6 +885,7 @@ class SettingsStore extends ChangeNotifier {
       p.setBool('gallerySplitFolders', _gallerySplitFolders);
       p.setBool('galleryContentLabels', _galleryContentLabels);
       p.setBool('invertLabelOnBright', _invertLabelOnBright);
+      p.setInt('networkConcurrency', _networkConcurrency);
       p.setDouble('labelFontScale', _labelFontScale);
       p.setDouble('labelFontScaleGallery', _labelFontScaleGallery);
       p.setDouble('labelFontScaleFavorites', _labelFontScaleFavorites);

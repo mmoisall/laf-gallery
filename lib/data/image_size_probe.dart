@@ -83,6 +83,31 @@ class ImageSizeProbe {
     _cache.clear();
   }
 
+  /// 캐시 키(호출자가 우선순위를 지정할 때 쓴다).
+  String keyOf(String path, {int? sizeBytes, int? mtimeMs}) =>
+      _key(path, sizeBytes, mtimeMs);
+
+  /// 기다리는 요청 중 [keys]를 맨 앞으로 당긴다(화면에 보이는 항목 우선).
+  ///
+  /// 순서는 [keys] 순서를 유지한다(위에서 아래로 그리는 순서와 맞춘다).
+  void prioritizeKeys(Iterable<String> keys) {
+    if (_queue.isEmpty) return;
+    final List<String> want = <String>[
+      for (final String k in keys)
+        if (k.isNotEmpty) k,
+    ];
+    if (want.isEmpty) return;
+    final Set<String> wanted = want.toSet();
+    final List<_PendingProbe> front = <_PendingProbe>[
+      for (final String k in want)
+        for (final _PendingProbe q in _queue)
+          if (q.key == k) q,
+    ];
+    if (front.isEmpty) return;
+    _queue.removeWhere((_PendingProbe q) => wanted.contains(q.key));
+    _queue.insertAll(0, front);
+  }
+
   /// 캐시에 있는 값만 즉시 돌려준다(디스크/네트워크 접근 없음).
   ImageSize? cached(String path, {int? sizeBytes, int? mtimeMs}) {
     return _cache[_key(path, sizeBytes, mtimeMs)];
