@@ -445,6 +445,9 @@ const Map<String, String> _en = <String, String>{
   '작게': 'Smaller',
   '크게': 'Larger',
   '라벨': 'Labels',
+  '뒤로가기로 홈 탭으로': 'Back returns to Home',
+  '홈이 아닌 탭에서 더 뒤로 갈 곳이 없으면 홈 탭으로 돌아갑니다':
+      'On other tabs, when there is nowhere left to go back, return to Home.',
   '수정된 날짜': 'Date modified',
   '생성된 날짜': 'Date created',
   '이동': 'Move',

@@ -136,6 +136,15 @@ class SettingsScreen extends StatelessWidget {
         value: s.startWithLastTab,
         onChanged: s.setStartWithLastTab,
       ),
+      SwitchListTile(
+        secondary: const Icon(Icons.home_outlined),
+        title: Text(tr('뒤로가기로 홈 탭으로')),
+        subtitle: Text(
+          tr('홈이 아닌 탭에서 더 뒤로 갈 곳이 없으면 홈 탭으로 돌아갑니다'),
+        ),
+        value: s.backToHome,
+        onChanged: s.setBackToHome,
+      ),
       ListTile(
         leading: const Icon(Icons.play_arrow_outlined),
         title: Text(tr('시작 탭')),

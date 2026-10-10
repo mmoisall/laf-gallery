@@ -146,6 +146,9 @@ class SettingsStore extends ChangeNotifier {
   /// 네트워크 캐시 상한(MB, 50~2000).
   int _thumbCacheMb = 200;
 
+  /// 다른 탭에서 더 뒤로 갈 곳이 없으면 홈 탭으로 돌아간다(기본 켜짐).
+  bool _backToHome = true;
+
   /// 라벨 글자 크기 배율(1.0 = 기본). 탭마다 따로 조절할 수도 있다.
   double _labelFontScale = 1;
   double _labelFontScaleGallery = 1;
@@ -235,6 +238,9 @@ class SettingsStore extends ChangeNotifier {
 
   /// 네트워크 캐시 상한(MB).
   int get thumbCacheMb => _thumbCacheMb;
+
+  /// 뒤로가기로 더 갈 곳이 없을 때 홈 탭으로 돌아가는가.
+  bool get backToHome => _backToHome;
 
   /// 탭마다 따로 조절하는가(끄면 하나의 값이 모든 탭에 적용된다).
   bool get labelFontPerTab => _labelFontPerTab;
@@ -403,6 +409,7 @@ class SettingsStore extends ChangeNotifier {
     s._networkConcurrency =
         (p.getInt('networkConcurrency') ?? 8).clamp(2, 12);
     s._thumbCacheMb = (p.getInt('thumbCacheMb') ?? 200).clamp(50, 2000);
+    s._backToHome = p.getBool('backToHome') ?? true;
     s._labelFontScale = _scale(p.getDouble('labelFontScale'));
     s._labelFontScaleGallery = _scale(p.getDouble('labelFontScaleGallery'));
     s._labelFontScaleFavorites = _scale(p.getDouble('labelFontScaleFavorites'));
@@ -486,6 +493,14 @@ class SettingsStore extends ChangeNotifier {
   );
 
   /// 탭마다 따로 조절할지(끄면 하나의 값이 모든 탭에 적용).
+  /// 뒤로가기로 더 갈 곳이 없을 때 홈 탭으로 돌아가기.
+  void setBackToHome(bool v) {
+    if (_backToHome == v) return;
+    _backToHome = v;
+    _persist();
+    notifyListeners();
+  }
+
   /// 네트워크 캐시 상한(MB, 50~2000).
   void setThumbCacheMb(int v) {
     final int next = v.clamp(50, 2000);
@@ -903,6 +918,7 @@ class SettingsStore extends ChangeNotifier {
       p.setBool('invertLabelOnBright', _invertLabelOnBright);
       p.setInt('networkConcurrency', _networkConcurrency);
       p.setInt('thumbCacheMb', _thumbCacheMb);
+      p.setBool('backToHome', _backToHome);
       p.setDouble('labelFontScale', _labelFontScale);
       p.setDouble('labelFontScaleGallery', _labelFontScaleGallery);
       p.setDouble('labelFontScaleFavorites', _labelFontScaleFavorites);

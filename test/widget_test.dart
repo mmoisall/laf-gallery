@@ -22,6 +22,57 @@ void main() {
         .localeTestValue = const Locale('ko');
   });
 
+  testWidgets('홈이 아닌 탭에서 더 갈 곳이 없으면 뒤로가기로 홈 탭으로 온다',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'startTabId': 'favorites',
+    });
+    await LibraryStore.init();
+    await SettingsStore.init();
+    await NetworkStore.init();
+    await HistoryStore.init();
+    await FavoritesStore.init();
+    expect(SettingsStore.instance.backToHome, isTrue, reason: '기본 켜짐');
+
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    double page() =>
+        tester.widget<PageView>(find.byType(PageView)).controller!.page!;
+    expect(page(), isNot(0), reason: '시작 탭은 즐겨찾기(홈이 아님)');
+
+    // 더 뒤로 갈 곳이 없는 상태에서 뒤로가기.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(page(), 0, reason: '홈 탭으로 돌아온다');
+  });
+
+  testWidgets('설정을 끄면 뒤로가기로 홈 탭으로 돌아가지 않는다', (
+    WidgetTester tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'startTabId': 'favorites',
+      'backToHome': false,
+    });
+    await LibraryStore.init();
+    await SettingsStore.init();
+    await NetworkStore.init();
+    await HistoryStore.init();
+    await FavoritesStore.init();
+    expect(SettingsStore.instance.backToHome, isFalse);
+
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    double page() =>
+        tester.widget<PageView>(find.byType(PageView)).controller!.page!;
+    final double before = page();
+    expect(before, isNot(0));
+
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    expect(page(), before, reason: '탭이 그대로 유지된다');
+  });
   testWidgets('LAF Gallery shell renders the bottom tabs', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await LibraryStore.init();
@@ -105,11 +156,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(page(), 1);
 
-    // 탭 루트에서 뒤로가기 → 탭을 되돌아가지 않고 종료 안내만.
+    // 홈이 아닌 탭 루트에서 뒤로가기 → 홈 탭으로 돌아온다(설정 기본 켜짐).
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(page(), 0, reason: '홈 탭으로 돌아온다');
+    expect(find.text('한 번 더 누르면 종료합니다'), findsNothing);
+
+    // 홈 탭 루트에서 한 번 더 뒤로가기 → 이제 종료 안내(탭은 홈 그대로).
     await tester.binding.handlePopRoute();
     await tester.pump();
     expect(find.text('한 번 더 누르면 종료합니다'), findsOneWidget);
-    expect(page(), 1);
+    expect(page(), 0);
   });
 
   testWidgets('홈의 메인갤러리는 기기 사진 갤러리를 연다',

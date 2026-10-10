@@ -207,6 +207,14 @@ class _HomeShellState extends State<HomeShell> {
     if (stack.isAtRoot && (stack.rootBack?.call() ?? false)) return false;
     if (stack.pop()) return false;
 
+    // 더 뒤로 갈 곳이 없으면 홈 탭으로 돌아간다(설정, 기본 켜짐).
+    if (SettingsStore.instance.backToHome &&
+        _currentTabId != AppTab.home &&
+        _tabs.contains(AppTab.home)) {
+      _selectTab(_tabs.indexOf(AppTab.home));
+      return false;
+    }
+
     final NavigatorState nav = Navigator.of(context);
     if (nav.canPop()) {
       nav.pop();
