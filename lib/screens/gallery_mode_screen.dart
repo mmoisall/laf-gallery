@@ -11,8 +11,11 @@ import '../data/file_kinds.dart';
 import '../data/file_times.dart';
 import '../data/image_size_probe.dart';
 import '../data/local_fs.dart';
+import '../data/path_utils.dart';
 import '../data/platform_kind.dart';
 import '../data/local_sort.dart';
+import 'package:share_plus/share_plus.dart';
+
 import '../data/net_fs_source.dart';
 import '../data/settings_store.dart';
 import '../data/text_preview.dart';
@@ -1145,6 +1148,77 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     await _load();
   }
 
+  /// 선택한 항목을 다른 폴더로 옮기거나 복사한다.
+  Future<void> _actMoveOrCopy({required bool move}) async {
+    final List<GalleryEntry> list = _selectedEntries();
+    final LocalFsSource? src = _source;
+    if (list.isEmpty || src == null) return;
+    final String start = _navStack.isEmpty ? '' : _navStack[_navIndex].path;
+    final String? dest = await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => _FolderPicker(
+        source: src,
+        startId: start,
+        minId: _navStack.isEmpty ? null : _navStack.first.path,
+        title: move ? tr('이동할 폴더 선택') : tr('복사할 폴더 선택'),
+      ),
+    );
+    if (dest == null || !mounted) return;
+    int failed = 0;
+    for (final GalleryEntry e in list) {
+      // 자기 자신이나 그 하위 폴더로는 넣지 않는다.
+      if (e.isDir &&
+          (dest == e.path ||
+              dest.startsWith('\$\{e.path}\${Platform.pathSeparator}'))) {
+        failed++;
+        continue;
+      }
+      try {
+        if (move) {
+          await src.move(e.path, e.isDir, dest);
+        } else {
+          await src.copy(e.path, e.isDir, dest);
+        }
+      } catch (_) {
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    _exitSelect();
+    await _load();
+    if (!mounted) return;
+    _toast(
+      failed == 0
+          ? (move ? tr('이동했습니다') : tr('복사했습니다'))
+          : (move
+                    ? tr('{n}개 항목을 옮기지 못했습니다')
+                    : tr('{n}개 항목을 복사하지 못했습니다'))
+                .replaceAll('{n}', '\$failed'),
+    );
+  }
+
+  /// 선택한 파일을 다른 앱으로 공유한다(압축/SAF는 임시 파일로 복사해 넘긴다).
+  Future<void> _actShare() async {
+    final List<GalleryEntry> list = _selectedEntries();
+    final LocalFsSource? src = _source;
+    if (list.isEmpty || src == null) return;
+    final List<XFile> files = <XFile>[];
+    for (final GalleryEntry e in list) {
+      if (e.isDir) continue;
+      try {
+        final String p = src.kind == 'direct'
+            ? e.path
+            : await src.readToCache(e.path, e.name);
+        files.add(XFile(p));
+      } catch (_) {}
+    }
+    if (files.isEmpty) {
+      if (mounted) _toast(tr('공유할 파일이 없습니다'));
+      return;
+    }
+    await SharePlus.instance.share(ShareParams(files: files));
+    if (mounted) _exitSelect();
+  }
   Future<void> _actDelete() async {
     final List<GalleryEntry> list = _selectedEntries();
     final LocalFsSource? src = _source;
@@ -1717,6 +1791,25 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
           icon: const Icon(Icons.add_to_home_screen),
           onPressed: list.isEmpty ? null : _actPinShortcut,
         ),
+        // 로컬 저장공간에서만 이동/복사를 지원한다(네트워크는 이름 변경·삭제와 같다).
+        if (touchable)
+          IconButton(
+            tooltip: tr('이동'),
+            icon: const Icon(Icons.drive_file_move_outline),
+            onPressed: list.isEmpty ? null : () => _actMoveOrCopy(move: true),
+          ),
+        if (touchable)
+          IconButton(
+            tooltip: tr('복사'),
+            icon: const Icon(Icons.copy_all_outlined),
+            onPressed: list.isEmpty ? null : () => _actMoveOrCopy(move: false),
+          ),
+        if (touchable)
+          IconButton(
+            tooltip: tr('공유'),
+            icon: const Icon(Icons.share_outlined),
+            onPressed: list.isEmpty ? null : _actShare,
+          ),
         // 네트워크 저장공간은 이름 변경·삭제를 지원하지 않으므로 즐겨찾기만 보여준다.
         if (touchable)
           IconButton(
@@ -2566,6 +2659,138 @@ class _LabelChip extends StatelessWidget {
           fontWeight: FontWeight.w700,
         ),
       ),
+    );
+  }
+}
+
+/// 옮기거나 복사할 대상 폴더를 고르는 대화상자(현재 위치에서 시작).
+class _FolderPicker extends StatefulWidget {
+  const _FolderPicker({
+    required this.source,
+    required this.startId,
+    required this.title,
+    this.minId,
+  });
+
+  final LocalFsSource source;
+  final String startId;
+  final String title;
+
+  /// 이 폴더 위로는 올라가지 않는다(갤러리 루트).
+  final String? minId;
+
+  @override
+  State<_FolderPicker> createState() => _FolderPickerState();
+}
+
+class _FolderPickerState extends State<_FolderPicker> {
+  late String _cur = widget.startId;
+  List<LocalEntry> _dirs = <LocalEntry>[];
+  bool _busy = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load(_cur);
+  }
+
+  Future<void> _load(String id) async {
+    setState(() {
+      _cur = id;
+      _busy = true;
+    });
+    List<LocalEntry> dirs = <LocalEntry>[];
+    try {
+      dirs = (await widget.source.list(id))
+          .where((LocalEntry e) => e.isDir)
+          .toList();
+    } catch (_) {
+      dirs = <LocalEntry>[];
+    }
+    if (!mounted) return;
+    setState(() {
+      _dirs = dirs;
+      _busy = false;
+    });
+  }
+
+  /// 한 단계 위로(루트보다 위로는 못 간다).
+  String? get _upId {
+    if (_cur.isEmpty) return null;
+    final String up = parentOf(_cur);
+    if (up.isEmpty || up == _cur) return null;
+    final String? min = widget.minId;
+    if (min != null && (up == min || up.length < min.length)) return min;
+    return up;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SizedBox(
+        width: 380,
+        height: 380,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                IconButton(
+                  key: const Key('picker_up'),
+                  tooltip: tr('위로'),
+                  icon: const Icon(Icons.arrow_upward),
+                  onPressed: _upId == null ? null : () => _load(_upId!),
+                ),
+                Expanded(
+                  child: Text(
+                    _cur,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 1),
+            Expanded(
+              child: _busy
+                  ? const Center(child: CircularProgressIndicator())
+                  : _dirs.isEmpty
+                  ? Center(child: Text(tr('하위 폴더가 없습니다')))
+                  : ListView.builder(
+                      itemCount: _dirs.length,
+                      itemBuilder: (BuildContext c, int i) {
+                        final LocalEntry d = _dirs[i];
+                        return ListTile(
+                          dense: true,
+                          leading: const Icon(Icons.folder_outlined),
+                          title: Text(
+                            d.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => _load(d.id),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(tr('취소')),
+        ),
+        FilledButton(
+          key: const Key('picker_ok'),
+          onPressed: _cur.isEmpty
+              ? null
+              : () => Navigator.of(context).pop(_cur),
+          child: Text(tr('여기에 두기')),
+        ),
+      ],
     );
   }
 }

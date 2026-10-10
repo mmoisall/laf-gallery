@@ -43,6 +43,14 @@ abstract class LocalFsSource {
   Future<void> rename(String id, bool isDir, String newName);
   Future<void> delete(String id, bool isDir);
   Future<void> createDir(String parentId, String name);
+
+  /// 다른 폴더로 옮긴다(지원하지 않는 저장공간은 예외).
+  Future<void> move(String id, bool isDir, String destDirId) =>
+      throw UnsupportedError(tr('이 저장공간은 이동을 지원하지 않습니다'));
+
+  /// 다른 폴더로 복사한다(지원하지 않는 저장공간은 예외).
+  Future<void> copy(String id, bool isDir, String destDirId) =>
+      throw UnsupportedError(tr('이 저장공간은 복사를 지원하지 않습니다'));
   Future<List<LocalEntry>> search(String rootId, String query, {int limit = 300});
 
   /// 소스가 쥔 자원을 정리한다(기본은 아무것도 하지 않는다).
@@ -52,6 +60,29 @@ abstract class LocalFsSource {
 String _safeName(String name) =>
     name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
 
+/// SAF 문서 uri의 부모 uri(없으면 빈 문자열).
+String _parentUriOf(String uri) {
+  final int i = uri.lastIndexOf('/');
+  if (i <= 0) return '';
+  final String parent = uri.substring(0, i);
+  // document/primary%3ADir%2FFile → document/primary%3ADir
+  final int enc = parent.lastIndexOf('%2F');
+  return enc > 0 ? parent.substring(0, enc) : parent;
+}
+
+/// 폴더를 상위까지 통째로 복사한다(직접 접근 소스 전용).
+Future<void> _copyDirRecursive(Directory src, String target) async {
+  await Directory(target).create(recursive: true);
+  await for (final FileSystemEntity e in src.list(followLinks: false)) {
+    final String name = e.path.split(Platform.pathSeparator).last;
+    final String dest = '$target${Platform.pathSeparator}$name';
+    if (e is Directory) {
+      await _copyDirRecursive(e, dest);
+    } else if (e is File) {
+      await e.copy(dest);
+    }
+  }
+}
 int _sortEntries(LocalEntry a, LocalEntry b) {
   if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
   return a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -161,6 +192,39 @@ class DirectFsSource implements LocalFsSource {
   }
 
   @override
+  Future<void> move(String id, bool isDir, String destDirId) async {
+    final String name = id.split(Platform.pathSeparator).last;
+    final String target = '$destDirId${Platform.pathSeparator}$name';
+    if (File(target).existsSync() || Directory(target).existsSync()) {
+      throw Exception(tr('같은 이름이 이미 있습니다'));
+    }
+    try {
+      if (isDir) {
+        await Directory(id).rename(target);
+      } else {
+        await File(id).rename(target);
+      }
+    } on FileSystemException {
+      // 다른 볼륨이면 복사한 뒤 원본을 지운다.
+      await copy(id, isDir, destDirId);
+      await delete(id, isDir);
+    }
+  }
+
+  @override
+  Future<void> copy(String id, bool isDir, String destDirId) async {
+    final String name = id.split(Platform.pathSeparator).last;
+    final String target = '$destDirId${Platform.pathSeparator}$name';
+    if (File(target).existsSync() || Directory(target).existsSync()) {
+      throw Exception(tr('같은 이름이 이미 있습니다'));
+    }
+    if (isDir) {
+      await _copyDirRecursive(Directory(id), target);
+    } else {
+      await File(id).copy(target);
+    }
+  }
+  @override
   Future<List<LocalEntry>> search(String rootId, String query,
       {int limit = 300}) async {
     final String q = query.toLowerCase();
@@ -265,6 +329,15 @@ class SafFsSource implements LocalFsSource {
     await _saf.mkdirp(parentId, <String>[name]);
   }
 
+  @override
+  Future<void> move(String id, bool isDir, String destDirId) async {
+    await _saf.moveTo(id, isDir, _parentUriOf(id), destDirId);
+  }
+
+  @override
+  Future<void> copy(String id, bool isDir, String destDirId) async {
+    await _saf.copyTo(id, isDir, destDirId);
+  }
   @override
   Future<List<LocalEntry>> search(String rootId, String query,
       {int limit = 300}) async {

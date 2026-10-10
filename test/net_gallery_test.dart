@@ -55,6 +55,15 @@ class _FakeNetSource implements LocalFsSource {
   Future<void> delete(String id, bool isDir) async {}
 
   @override
+  @override
+  Future<void> move(String id, bool isDir, String destDirId) async {
+    throw UnsupportedError('move');
+  }
+
+  @override
+  Future<void> copy(String id, bool isDir, String destDirId) async {
+    throw UnsupportedError('copy');
+  }
   Future<void> createDir(String parentId, String name) async {}
 
   @override

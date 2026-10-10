@@ -217,6 +217,16 @@ class NetFsSource implements LocalFsSource {
   }
 
   @override
+  Future<void> move(String id, bool isDir, String destDirId) async {
+    throw UnsupportedError('네트워크 저장공간에서는 이동할 수 없습니다');
+  }
+
+  @override
+  Future<void> copy(String id, bool isDir, String destDirId) async {
+    throw UnsupportedError('네트워크 저장공간에서는 복사할 수 없습니다');
+  }
+
+  @override
   Future<void> createDir(String parentId, String name) async {
     throw UnsupportedError('네트워크 저장공간에서는 폴더를 만들 수 없습니다');
   }

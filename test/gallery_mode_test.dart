@@ -142,6 +142,33 @@ void main() {
     expect(find.text('TXT'), findsWidgets);
   });
 
+  testWidgets('선택모드에 이동/복사/공유 버튼이 있고, 대상 폴더 고르기가 뜬다', (
+    WidgetTester tester,
+  ) async {
+    await _boot(tester, _screen(startPath: root.path));
+    await _longPressTile(tester, 'note.txt');
+    expect(_selectionCount(tester), 1);
+
+    // 선택 앱바에 세 버튼이 있다.
+    expect(find.byTooltip('이동'), findsOneWidget);
+    expect(find.byTooltip('복사'), findsOneWidget);
+    expect(find.byTooltip('공유'), findsOneWidget);
+
+    // 복사: 대상 폴더 고르기 대화상자가 열리고, 그 안에서 하위 폴더로 들어갈 수 있다.
+    await _act(tester, () => tester.tap(find.byTooltip('복사')));
+    expect(find.text('복사할 폴더 선택'), findsOneWidget);
+    await _act(
+      tester,
+      () => tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('sub'),
+        ),
+      ),
+    );
+    expect(find.text('여기에 두기'), findsOneWidget);
+    expect(find.byKey(const Key('picker_up')), findsOneWidget);
+  });
   testWidgets('taps into a folder and back up again', (
     WidgetTester tester,
   ) async {
