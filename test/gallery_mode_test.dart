@@ -546,6 +546,52 @@ void main() {
     expect(find.byKey(const Key('gallery_scrubber_handle')), findsNothing);
   });
 
+  testWidgets('스크러버를 잡는 동안에는 그리드 스크롤이 잠긴다', (WidgetTester tester) async {
+    final Directory many = Directory('${root.path}${_sep}many_lock')
+      ..createSync();
+    for (int i = 0; i < 60; i++) {
+      File('${many.path}${_sep}f${i.toString().padLeft(3, '0')}.png')
+          .writeAsBytesSync(_png);
+    }
+    SettingsStore.instance.setScrubberHandleSeconds(3);
+    await _boot(tester, _screen(startPath: many.path));
+    await tester.drag(find.byType(EntryView), const Offset(0, -60));
+    await tester.pump();
+    final Finder track = find.byKey(const Key('gallery_scrubber_track'));
+    expect(track, findsOneWidget);
+
+    ScrollPhysics? physicsOf() {
+      final Scrollable s = tester.widget<Scrollable>(
+        find
+            .descendant(
+              of: find.byType(EntryView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      return s.physics;
+    }
+
+    expect(physicsOf(), isNot(isA<NeverScrollableScrollPhysics>()));
+
+    // 레일을 잡고 있는 동안에는 잠긴다(같은 손가락으로 그리드가 함께 밀리지 않게).
+    final TestGesture g = await tester.startGesture(tester.getCenter(track));
+    await g.moveBy(const Offset(0, -40));
+    await tester.pump();
+    expect(
+      physicsOf(),
+      isA<NeverScrollableScrollPhysics>(),
+      reason: '스크러버를 잡는 동안 그리드 스크롤을 잠근다',
+    );
+
+    await g.up();
+    await tester.pump();
+    expect(
+      physicsOf(),
+      isNot(isA<NeverScrollableScrollPhysics>()),
+      reason: '손을 떼면 다시 스크롤할 수 있다',
+    );
+  });
   testWidgets('레일 스와이프는 목록을 스크롤하고 핸들만 빠른 위치 이동한다', (WidgetTester tester) async {
     final Directory many = Directory('${root.path}${_sep}many3')..createSync();
     for (int i = 0; i < 60; i++) {

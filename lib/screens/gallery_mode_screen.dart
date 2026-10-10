@@ -411,6 +411,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 스크롤할 내용이 있는가(스크러버 표시 여부).
   bool _canScrub = false;
 
+  /// 스크러버를 잡고 있는 동안인가(그리드 스크롤을 잠근다).
+  bool _scrubbing = false;
+
   /// 바 자동 표시를 이미 했는가(폴더마다 한 번만).
   bool _autoShownChrome = false;
 
@@ -433,6 +436,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   EntryViewScrollMetrics? _entryScrollMetrics;
   List<_ScrubberEntry> _scrubberEntries = <_ScrubberEntry>[];
   bool _scrubberSyncQueued = false;
+
+  /// 스크러버를 잡는 동안 탭 스와이프와 그리드 스크롤을 잠근다.
+  void _setScrubbing(bool v) {
+    widget.chrome.setSwipeBlocked(v);
+    if (_scrubbing == v) return;
+    setState(() => _scrubbing = v);
+  }
 
   void _queueScrubberSync() {
     if (_scrubberSyncQueued) return;
@@ -1839,6 +1849,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                                 ),
                                               ),
                                               tileRadius: 0,
+                                              scrollLocked: _scrubbing,
                                               tileKey: _tileKeyOf,
                                               invertLabelOnBright:
                                                   settings.invertLabelOnBright,
@@ -1908,8 +1919,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                               onJump: _jumpToFraction,
                                               onStep: _stepScreen,
                                               railScrollController: _scroll,
-                                              // 스크러버를 잡는 동안 탭 좌우 스와이프를 잠근다.
-                                              onSwipeBlock: widget.chrome.setSwipeBlocked,
+                                              // 스크러버를 잡는 동안 탭 스와이프와
+                                              // 그리드 스크롤을 함께 잠근다(서로 밀어내며 떨리는 것 방지).
+                                              onSwipeBlock: _setScrubbing,
                                             ),
                                           ),
                                         ),

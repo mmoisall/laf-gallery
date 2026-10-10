@@ -93,6 +93,9 @@ class EntryView extends StatelessWidget {
   /// 부모 스크롤 안에 넣을 때 true로 둔다(자체 스크롤 비활성).
   final bool shrinkWrap;
 
+  /// 스크러버를 잡는 동안처럼 사용자 스크롤을 잠글지.
+  final bool scrollLocked;
+
   /// 타일 모서리 라운딩(0이면 각진 모양).
   final double tileRadius;
 
@@ -134,6 +137,7 @@ class EntryView extends StatelessWidget {
     this.onZoomOut,
     this.onZoomIn,
     this.shrinkWrap = false,
+    this.scrollLocked = false,
     this.tileRadius = 6,
     this.labelFontScale = 1,
     this.invertLabelOnBright = false,
@@ -180,7 +184,9 @@ class EntryView extends StatelessWidget {
         controller: controller,
         scrollDirection: axis,
         shrinkWrap: shrinkWrap,
-        physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+        physics: (shrinkWrap || scrollLocked)
+            ? const NeverScrollableScrollPhysics()
+            : null,
         slivers: <Widget>[
           SliverPadding(
             padding: _gridPad(scrollPadding),
@@ -198,7 +204,9 @@ class EntryView extends StatelessWidget {
       controller: controller,
       scrollDirection: axis,
       shrinkWrap: shrinkWrap,
-      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      physics: (shrinkWrap || scrollLocked)
+            ? const NeverScrollableScrollPhysics()
+            : null,
       slivers: <Widget>[
         if (scrollPadding.top > 0)
           SliverToBoxAdapter(
@@ -253,7 +261,9 @@ class EntryView extends StatelessWidget {
         controller: controller,
         scrollDirection: axis,
         shrinkWrap: shrinkWrap,
-        physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+        physics: (shrinkWrap || scrollLocked)
+            ? const NeverScrollableScrollPhysics()
+            : null,
         slivers: <Widget>[
           SliverPadding(
             padding: _gridPad(scrollPadding),
@@ -273,7 +283,9 @@ class EntryView extends StatelessWidget {
       controller: controller,
       scrollDirection: axis,
       shrinkWrap: shrinkWrap,
-      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      physics: (shrinkWrap || scrollLocked)
+            ? const NeverScrollableScrollPhysics()
+            : null,
       slivers: <Widget>[
         if (scrollPadding.top > 0)
           SliverToBoxAdapter(
@@ -325,7 +337,9 @@ class EntryView extends StatelessWidget {
       scrollDirection: axis,
       shrinkWrap: shrinkWrap,
       padding: scrollPadding,
-      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      physics: (shrinkWrap || scrollLocked)
+            ? const NeverScrollableScrollPhysics()
+            : null,
       itemCount: rows.length,
       itemBuilder: (BuildContext context, int i) {
         final _Row row = rows[i];
@@ -386,7 +400,9 @@ class EntryView extends StatelessWidget {
       scrollDirection: axis,
       shrinkWrap: shrinkWrap,
       padding: scrollPadding,
-      physics: shrinkWrap ? const NeverScrollableScrollPhysics() : null,
+      physics: (shrinkWrap || scrollLocked)
+            ? const NeverScrollableScrollPhysics()
+            : null,
       itemCount: rows.length,
       itemBuilder: (BuildContext context, int i) {
         final _Row row = rows[i];
