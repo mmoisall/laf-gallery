@@ -54,3 +54,22 @@ double scrubberSensitivityAt({
       return minimum + (1 - minimum) * k * k * k;
   }
 }
+
+/// 한 번의 손가락 이동이 진행도(target)를 얼마나 옮기는지.
+///
+/// [alongDelta]는 스크롤 **축 방향** 이동량(px)이다. 축에 수직인 이동(예: 세로
+/// 스크롤에서 좌우)은 [alongDelta]가 0이므로 진행도가 **전혀 변하지 않는다**
+/// (화면은 그대로, 감도만 바뀐다).
+///
+/// [viewSpan]은 화면에 보이는 비율(0~1), [sensitivity]는 그 순간의 감도다.
+double scrubberProgressDelta({
+  required double alongDelta,
+  required double viewSpan,
+  required double sensitivity,
+}) {
+  if (!alongDelta.isFinite || alongDelta == 0) return 0;
+  final double span = viewSpan.isFinite ? viewSpan.clamp(0.0, 1.0) : 0.0;
+  final double range = (1 - span).clamp(0.000001, 1.0);
+  final double sens = sensitivity.isFinite ? sensitivity : 1.0;
+  return (alongDelta / range) * sens;
+}

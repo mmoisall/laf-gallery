@@ -148,8 +148,6 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
   bool _dragging = false;
   Drag? _railDrag;
 
-  double _anchorValue = 0;
-  double _anchorFraction = 0.5;
   double _dragY = 0;
   double _target = 0;
   bool _railVisible = false;
@@ -245,27 +243,15 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
     return box.globalToLocal(global);
   }
 
-  double _fractionAt(Offset global, Size size) {
+  /// 핸들 드래그 시작: 지금 위치에서 출발해 **이동량을 누적**한다.
+  ///
+  /// 기준점(anchor) 방식이 아니라 증분 방식이라, 축에 수직으로 움직여 감도만
+  /// 바뀔 때는 진행도가 흔들리지 않는다.
+  void _startPanAt(Offset global) {
     final Offset local = _toLocal(global);
-    final double length =
-        (widget.axis == Axis.vertical ? size.height : size.width) - 12;
-    final double coordinate = widget.axis == Axis.vertical
-        ? local.dy
-        : local.dx;
-    return ((coordinate - 6) / length.clamp(1.0, double.infinity)).clamp(
-      0.0,
-      1.0,
-    );
-  }
-
-  /// 핸들 드래그의 기준 위치와 시작 감도를 기억한다.
-  void _startPanAt(Offset global, Size size) {
-    final Offset local = _toLocal(global);
-    _anchorFraction = _fractionAt(global, size);
-    _anchorValue = widget.position;
     _dragSensitivity = _sensitivityAt(global);
     _dragY = widget.axis == Axis.vertical ? local.dy : local.dx;
-    _target = _anchorValue;
+    _target = widget.position.clamp(0.0, 1.0);
     _dragging = true;
     _railVisible = true;
     _hideRailTimer?.cancel();
@@ -294,23 +280,26 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
     return '${percent.toStringAsFixed(digits)}% 감도';
   }
 
-  void _updatePanAt(Offset global, Size size) {
+  /// 손가락 이동을 누적한다. 축 방향 이동만 진행도를 바꾸고, 축에 수직인
+  /// 이동은 감도(그리고 라벨 위치)만 바꾼다.
+  void _updatePanAt(Offset delta, Offset global) {
     if (!_dragging) return;
     final Offset local = _toLocal(global);
-    final double fraction = _fractionAt(global, size);
     final double sensitivity = _sensitivityAt(global);
-    final double progressRange = (1 - _viewSpan).clamp(0.000001, 1.0);
-    final double target =
-        (_anchorValue +
-                ((fraction - _anchorFraction) / progressRange) * sensitivity)
-            .clamp(0.0, 1.0);
+    final double along = widget.axis == Axis.vertical ? delta.dy : delta.dx;
+    final double step = scrubberProgressDelta(
+      alongDelta: along,
+      viewSpan: _viewSpan,
+      sensitivity: sensitivity,
+    );
+    final double target = (_target + step).clamp(0.0, 1.0);
     setState(() {
       _railVisible = true;
       _dragY = widget.axis == Axis.vertical ? local.dy : local.dx;
       _target = target;
       _dragSensitivity = sensitivity;
     });
-    widget.onJump(target);
+    if (step != 0) widget.onJump(target);
   }
 
   void _endPan() {
@@ -337,11 +326,11 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
       _heldPointers.add(e.pointer);
       _handlePointer = e.pointer;
       _blockSwipe(true);
-      _startPanAt(e.position, size);
+      _startPanAt(e.position);
     },
     onPointerMove: (PointerMoveEvent e) {
       if (e.pointer != _handlePointer) return;
-      _updatePanAt(e.position, size);
+      _updatePanAt(e.delta, e.position);
     },
     onPointerUp: (PointerUpEvent e) {
       if (e.pointer != _handlePointer) return;

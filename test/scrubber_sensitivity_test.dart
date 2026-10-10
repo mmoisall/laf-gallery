@@ -173,4 +173,54 @@ void main() {
       );
     });
   });
+
+  group('scrubberProgressDelta', () {
+    test('축에 수직인 이동은 진행도를 바꾸지 않는다', () {
+      // 세로 스크롤에서 좌우로만 움직인 경우(alongDelta = 0).
+      expect(
+        scrubberProgressDelta(alongDelta: 0, viewSpan: 0.2, sensitivity: 0.9),
+        0,
+      );
+      // 감도가 변해도 마찬가지.
+      for (final double s in <double>[0.0001, 0.5, 1]) {
+        expect(
+          scrubberProgressDelta(
+            alongDelta: 0,
+            viewSpan: 0.05,
+            sensitivity: s,
+          ),
+          0,
+        );
+      }
+    });
+
+    test('축 방향 이동은 감도에 비례해 누적된다', () {
+      const double span = 0.2; // 진행 범위 0.8
+      final double slow = scrubberProgressDelta(
+        alongDelta: 80,
+        viewSpan: span,
+        sensitivity: 0.1,
+      );
+      final double fast = scrubberProgressDelta(
+        alongDelta: 80,
+        viewSpan: span,
+        sensitivity: 1,
+      );
+      expect(slow, closeTo((80 / 0.8) * 0.1, 1e-12));
+      expect(fast, closeTo((80 / 0.8) * 1, 1e-12));
+      expect(fast, greaterThan(slow));
+      // 같은 이동을 감도만 바꿔 두 번 하면 합은 두 감도의 합만큼.
+      expect(slow + fast, closeTo((80 / 0.8) * 1.1, 1e-12));
+    });
+
+    test('진행 범위가 0에 가까워도 폭발하지 않는다', () {
+      final double d = scrubberProgressDelta(
+        alongDelta: 1,
+        viewSpan: 1,
+        sensitivity: 1,
+      );
+      expect(d.isFinite, isTrue);
+      expect(d, greaterThan(0));
+    });
+  });
 }
