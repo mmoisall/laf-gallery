@@ -286,6 +286,46 @@ void main() {
     );
     expect(item.aspect, closeTo(3.0, 0.05), reason: '2x6 그림이면 3.0' );
   });
+  testWidgets('네트워크 폴더는 보일 때 1단계 목록에서 첫 사진을 표지로 쓴다',
+      (WidgetTester tester) async {
+    final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
+      '': <LocalEntry>[
+        const LocalEntry(name: 'sub', id: 'sub', isDir: true),
+      ],
+      'sub': <LocalEntry>[
+        const LocalEntry(name: 'note.txt', id: 'sub/note.txt', isDir: false),
+        const LocalEntry(name: 'pic.png', id: 'sub/pic.png', isDir: false),
+      ],
+    }, cacheDir);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GalleryModeScreen(
+          chrome: ScrollChromeController(),
+          source: src,
+          startPath: '',
+        ),
+      ),
+    );
+    for (int i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+
+    expect(
+      src.lists,
+      contains('sub'),
+      reason: '표지를 찾으려고 그 폴더를 한 번 조회한다',
+    );
+    expect(
+      src.reads,
+      contains('sub/pic.png'),
+      reason: '첫 사진을 표지로 받는다(글자 파일은 건너뛴다)',
+    );
+    expect(find.text('sub'), findsOneWidget);
+  });
   testWidgets('네트워크는 미디어 전용 폴더 확인을 하지 않는다(원격 조회 최소화)',
       (WidgetTester tester) async {
     final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
@@ -316,7 +356,12 @@ void main() {
       );
     }
 
-    expect(src.lists, <String>[''], reason: '현재 폴더만 조회해야 한다');
+    // 현재 폴더 + 보이는 폴더의 표지 확인(1단계)까지만 조회한다(하위로 더 들어가지 않음).
+    expect(
+      src.lists,
+      <String>['', 'sub'],
+      reason: '깊은 스캔 없이 표지 확인 1단계만 한다',
+    );
     expect(find.text('sub'), findsOneWidget, reason: '감춤 없이 그대로 보인다');
   });
   testWidgets('네트워크 항목을 누르면 리딩모드가 지연 경로로 열린다',

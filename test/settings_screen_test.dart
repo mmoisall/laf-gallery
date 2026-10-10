@@ -116,6 +116,19 @@ void main() {
     expect(find.text('LAF Gallery'), findsOneWidget);
   });
 
+  testWidgets('네트워크 캐시 사용량을 보여 주고 비울 수 있다', (WidgetTester tester) async {
+    await _pump(tester);
+    expect(find.byKey(const Key('settings_net_cache')), findsOneWidget);
+    expect(find.text('네트워크 캐시'), findsOneWidget);
+
+    // 비우기 → 확인 대화상자 → 실행 → 안내.
+    await tester.tap(find.widgetWithText(TextButton, '비우기'));
+    await tester.pumpAndSettle();
+    expect(find.text('네트워크 캐시 비우기'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '비우기'));
+    await tester.pumpAndSettle();
+    expect(find.text('네트워크 캐시를 비웠습니다'), findsOneWidget);
+  });
   testWidgets('항목 개수와 갤러리모드 묶음이 유지된다', (WidgetTester tester) async {
     await _pump(tester);
 

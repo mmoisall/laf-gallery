@@ -6,6 +6,7 @@ import '../data/archive_cache.dart';
 import '../data/photos_repository.dart';
 import '../data/app_text.dart';
 import '../data/settings_store.dart';
+import '../data/thumb_disk_cache.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -577,6 +578,7 @@ class SettingsScreen extends StatelessWidget {
               ),
               onChanged: (double v) => s.setNetworkConcurrency(v.round()),
             ),
+            const _NetworkCacheRow(),
             _SliderRow(
               icon: Icons.timer_outlined,
               title: tr('라벨 사라짐 시간'),
@@ -712,6 +714,88 @@ class SettingsScreen extends StatelessWidget {
 }
 
 /// 설정에서 쓰는 긴 조정바 한 줄(제목·현재값·슬라이더·도움말).
+/// 네트워크 캐시 사용량을 보여 주고 비울 수 있게 한다.
+class _NetworkCacheRow extends StatefulWidget {
+  const _NetworkCacheRow();
+
+  @override
+  State<_NetworkCacheRow> createState() => _NetworkCacheRowState();
+}
+
+class _NetworkCacheRowState extends State<_NetworkCacheRow> {
+  int _bytes = 0;
+  int _count = 0;
+  bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  void _refresh() {
+    setState(() {
+      _bytes = ThumbDiskCache.instance.totalBytes;
+      _count = ThumbDiskCache.instance.count;
+    });
+  }
+
+  String get _mb => (_bytes / (1024 * 1024)).toStringAsFixed(1);
+
+  Future<void> _clear() async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(tr('네트워크 캐시 비우기')),
+        content: Text(tr('받아 둔 파일을 모두 지웁니다. 다음에 열 때 다시 받습니다.')),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(tr('취소')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(tr('비우기')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    await ThumbDiskCache.instance.clear();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    _refresh();
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(content: Text(tr('네트워크 캐시를 비웠습니다'))),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      key: const Key('settings_net_cache'),
+      leading: const Icon(Icons.cleaning_services_outlined),
+      title: Text(tr('네트워크 캐시')),
+      subtitle: Text(
+        tr('받아 둔 파일: {n}개 · {mb}MB')
+            .replaceAll('{n}', '$_count')
+            .replaceAll('{mb}', _mb),
+      ),
+      trailing: _busy
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : TextButton(
+              onPressed: _clear,
+              child: Text(tr('비우기')),
+            ),
+    );
+  }
+}
+
 class _SliderRow extends StatelessWidget {
   final IconData icon;
   final String title;

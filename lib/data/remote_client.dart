@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'ftp_range_reader.dart';
+
 import 'package:dart_smb2/dart_smb2.dart';
 import 'package:ftpconnect/ftpconnect.dart';
 
@@ -131,11 +133,21 @@ class FtpRemoteClient implements RemoteClient {
     return local;
   }
 
+  /// FTP는 `ftpconnect`가 REST를 노출하지 않아, 헤더용 짧은 연결을 직접 만든다.
   @override
-  @override
-  Future<Uint8List?> readRange(String path, int offset, int length) async =>
-      null;
+  Future<Uint8List?> readRange(String path, int offset, int length) {
+    return FtpRangeReader.read(
+      host: host,
+      user: user,
+      pass: pass,
+      port: port,
+      path: path,
+      offset: offset,
+      length: length,
+    );
+  }
 
+  @override
   Future<void> dispose() async {
     try {
       await _ftp?.disconnect();

@@ -899,6 +899,56 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         : 4;
   }
 
+  /// 네트워크 폴더 표지: 1단계 목록에서 첫 사진을 받아 쓰고, 그 비율도 기억한다.
+  Future<String?> _netFolderCover(GalleryEntry dir) async {
+    final LocalFsSource? src = _source;
+    if (src == null) return null;
+    try {
+      final List<LocalEntry> children = await src.list(dir.path);
+      for (final LocalEntry f in children) {
+        if (f.isDir) continue;
+        if (fileKindOf(f.name) != FileKind.image) continue;
+        final String? local = await _localPathOf(f.id, f.name);
+        if (local == null || local.isEmpty) return null;
+        // 표지 비율을 알면 폴더 타일도 스태거드 배치에 참여한다.
+        unawaited(_rememberAspect(dir.path, local, f.size, f.mtimeMs));
+        return local;
+      }
+    } catch (_) {
+      return null;
+    }
+    return null;
+  }
+
+  /// 이미 받아 둔 로컬 파일에서 비율을 재어 [key]로 기억한다(폴더 표지 등).
+  Future<void> _rememberAspect(
+    String key,
+    String localPath,
+    int? sizeBytes,
+    int? mtimeMs,
+  ) async {
+    if (_aspects.containsKey(key) || !_aspectProbing.add(key)) return;
+    final double? saved = AspectStore.instance.get(key);
+    if (saved != null) {
+      _aspectProbing.remove(key);
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+        if (mounted) setState(() => _aspects[key] = saved);
+      });
+      return;
+    }
+    final ImageSize? size = await ImageSizeProbe.instance.size(
+      localPath,
+      sizeBytes: sizeBytes,
+      mtimeMs: mtimeMs,
+    );
+    _aspectProbing.remove(key);
+    if (!mounted || size == null || size.width <= 0 || size.height <= 0) return;
+    _aspects[key] = size.aspect;
+    AspectStore.instance.put(key, size.aspect);
+    setState(() {});
+  }
+
   /// 타일에 쓸 이미지 경로. 네트워크/SAF는 작은 썸네일 파일로 줄여 캐시한다.
   ///
   /// 원본을 통째로 받는 것은 처음 한 번뿐이고, 다음부터는 작은 파일만 읽는다.
@@ -1080,8 +1130,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       _folderCovers.putIfAbsent(dir.path, () async {
         final LocalFsSource? src = _source;
         if (src == null) return null;
-        // 네트워크는 폴더마다 목록+다운로드가 필요해 그리드에서 부하가 크다.
-        if (src.kind == 'net') return null;
+        // 네트워크: 보이는 폴더만 1단계 목록을 보고 첫 사진을 표지로 쓴다.
+        // (_thumb는 실제로 그리는 타일에만 불리므로 화면에 보이는 폴더로 한정된다.)
+        if (src.kind == 'net') {
+          return _netFolderCover(dir);
+        }
         try {
           final List<LocalEntry> children = await src.list(dir.path);
           for (final LocalEntry f in children) {
@@ -2093,6 +2146,14 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   /// 종류별 타일 비율(스태거드 배치용). 사진은 실제 비율을 알면 그걸 쓴다.
   double _tileAspect(GalleryEntry e) {
+    // 폴더도 표지 비율을 알면 그대로 쓴다(스태거드 배치 참여).
+    if (e.isDir) {
+      final double? known = _aspects[e.path];
+      if (known != null && known.isFinite && known > 0.05 && known < 20) {
+        return known;
+      }
+      return tileAspectFor(FileKind.folder);
+    }
     if (e.kind == FileKind.image) {
       final double? a = _aspects[e.path];
       if (a != null && a.isFinite && a > 0.05 && a < 20) return a;
