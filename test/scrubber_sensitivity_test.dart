@@ -178,15 +178,18 @@ void main() {
     test('축에 수직인 이동은 진행도를 바꾸지 않는다', () {
       // 세로 스크롤에서 좌우로만 움직인 경우(alongDelta = 0).
       expect(
-        scrubberProgressDelta(alongDelta: 0, viewSpan: 0.2, sensitivity: 0.9),
+        scrubberProgressDelta(
+          alongDelta: 0,
+          railExtent: 1000,
+          sensitivity: 0.9,
+        ),
         0,
       );
-      // 감도가 변해도 마찬가지.
       for (final double s in <double>[0.0001, 0.5, 1]) {
         expect(
           scrubberProgressDelta(
             alongDelta: 0,
-            viewSpan: 0.05,
+            railExtent: 1000,
             sensitivity: s,
           ),
           0,
@@ -194,33 +197,65 @@ void main() {
       }
     });
 
-    test('축 방향 이동은 감도에 비례해 누적된다', () {
-      const double span = 0.2; // 진행 범위 0.8
-      final double slow = scrubberProgressDelta(
-        alongDelta: 80,
-        viewSpan: span,
-        sensitivity: 0.1,
+    test('감도 100%에서 레일 끝에서 끝까지 = 진행도 1(화면 끝에서 끝)', () {
+      const double rail = 1600;
+      expect(
+        scrubberProgressDelta(
+          alongDelta: rail,
+          railExtent: rail,
+          sensitivity: 1,
+        ),
+        closeTo(1, 1e-12),
       );
-      final double fast = scrubberProgressDelta(
-        alongDelta: 80,
-        viewSpan: span,
-        sensitivity: 1,
+      // 절반 이동이면 절반 진행.
+      expect(
+        scrubberProgressDelta(
+          alongDelta: rail / 2,
+          railExtent: rail,
+          sensitivity: 1,
+        ),
+        closeTo(0.5, 1e-12),
       );
-      expect(slow, closeTo((80 / 0.8) * 0.1, 1e-12));
-      expect(fast, closeTo((80 / 0.8) * 1, 1e-12));
-      expect(fast, greaterThan(slow));
-      // 같은 이동을 감도만 바꿔 두 번 하면 합은 두 감도의 합만큼.
-      expect(slow + fast, closeTo((80 / 0.8) * 1.1, 1e-12));
     });
 
-    test('진행 범위가 0에 가까워도 폭발하지 않는다', () {
-      final double d = scrubberProgressDelta(
-        alongDelta: 1,
-        viewSpan: 1,
-        sensitivity: 1,
+    test('감도가 낮으면 같은 이동이 그 비율만큼만 진행된다', () {
+      const double rail = 1600;
+      expect(
+        scrubberProgressDelta(
+          alongDelta: rail,
+          railExtent: rail,
+          sensitivity: 0.01,
+        ),
+        closeTo(0.01, 1e-12),
       );
-      expect(d.isFinite, isTrue);
-      expect(d, greaterThan(0));
+      // 작은 이동은 훨씬 더 곱게.
+      expect(
+        scrubberProgressDelta(
+          alongDelta: 16,
+          railExtent: rail,
+          sensitivity: 0.01,
+        ),
+        closeTo(0.0001, 1e-12),
+      );
+    });
+
+    test('비정상 입력에서도 폭발하지 않는다', () {
+      expect(
+        scrubberProgressDelta(
+          alongDelta: 10,
+          railExtent: 0,
+          sensitivity: 1,
+        ),
+        closeTo(10, 1e-12),
+      );
+      expect(
+        scrubberProgressDelta(
+          alongDelta: double.nan,
+          railExtent: 1000,
+          sensitivity: 1,
+        ),
+        0,
+      );
     });
   });
 }

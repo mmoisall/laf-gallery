@@ -282,14 +282,18 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
 
   /// 손가락 이동을 누적한다. 축 방향 이동만 진행도를 바꾸고, 축에 수직인
   /// 이동은 감도(그리고 라벨 위치)만 바꾼다.
-  void _updatePanAt(Offset delta, Offset global) {
+  void _updatePanAt(Offset delta, Offset global, Size size) {
     if (!_dragging) return;
     final Offset local = _toLocal(global);
     final double sensitivity = _sensitivityAt(global);
     final double along = widget.axis == Axis.vertical ? delta.dy : delta.dx;
+    // 진행도는 0~1 비율이므로 레일 길이로 나눈다(끝에서 끝 = 전체 이동).
+    final double railExtent = widget.axis == Axis.vertical
+        ? size.height
+        : size.width;
     final double step = scrubberProgressDelta(
       alongDelta: along,
-      viewSpan: _viewSpan,
+      railExtent: railExtent,
       sensitivity: sensitivity,
     );
     final double target = (_target + step).clamp(0.0, 1.0);
@@ -330,7 +334,7 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
     },
     onPointerMove: (PointerMoveEvent e) {
       if (e.pointer != _handlePointer) return;
-      _updatePanAt(e.delta, e.position);
+      _updatePanAt(e.delta, e.position, size);
     },
     onPointerUp: (PointerUpEvent e) {
       if (e.pointer != _handlePointer) return;

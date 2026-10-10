@@ -61,15 +61,18 @@ double scrubberSensitivityAt({
 /// 스크롤에서 좌우)은 [alongDelta]가 0이므로 진행도가 **전혀 변하지 않는다**
 /// (화면은 그대로, 감도만 바뀐다).
 ///
-/// [viewSpan]은 화면에 보이는 비율(0~1), [sensitivity]는 그 순간의 감도다.
+/// [railExtent]는 스크러버 레일의 길이(px, 화면의 세로/가로 크기)다. 진행도는
+/// 0~1 비율이므로, **레일을 끝에서 끝까지 당기면 진행도 1**이 된다(감도 100%일 때).
+/// 감도가 낮으면 같은 이동이 그 비율만큼만 진행된다.
 double scrubberProgressDelta({
   required double alongDelta,
-  required double viewSpan,
+  required double railExtent,
   required double sensitivity,
 }) {
   if (!alongDelta.isFinite || alongDelta == 0) return 0;
-  final double span = viewSpan.isFinite ? viewSpan.clamp(0.0, 1.0) : 0.0;
-  final double range = (1 - span).clamp(0.000001, 1.0);
+  final double extent = railExtent.isFinite && railExtent > 0
+      ? railExtent
+      : 1.0;
   final double sens = sensitivity.isFinite ? sensitivity : 1.0;
-  return (alongDelta / range) * sens;
+  return (alongDelta / extent) * sens;
 }
