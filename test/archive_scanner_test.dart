@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/archive_scanner.dart';
 import 'package:laf_gallery/data/local_fs.dart';
@@ -35,6 +36,9 @@ class FakeFsSource implements LocalFsSource {
   Future<void> delete(String id, bool isDir) async {}
 
   @override
+  @override
+  Future<Uint8List?> readRange(String id, int offset, int length) async =>
+      null;
   @override
   Future<void> move(String id, bool isDir, String destDirId) async {
     throw UnsupportedError('move');

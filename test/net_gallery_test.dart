@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -22,6 +23,18 @@ final Uint8List _png = base64Decode(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
 );
 
+/// 지정한 크기의 단색 PNG(실제로 디코드 가능).
+Future<Uint8List> _pngOfSize(int w, int h) async {
+  final ui.PictureRecorder rec = ui.PictureRecorder();
+  final Canvas canvas = Canvas(rec);
+  canvas.drawRect(
+    Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble()),
+    Paint()..color = const Color(0xFF336699),
+  );
+  final ui.Image img = await rec.endRecording().toImage(w, h);
+  final ByteData? data = await img.toByteData(format: ui.ImageByteFormat.png);
+  return data!.buffer.asUint8List();
+}
 /// 네트워크 소스 흉내(목록은 즉시, 파일은 실제 임시 파일로).
 class _FakeNetSource implements LocalFsSource {
   _FakeNetSource(this.tree, this.cacheDir);
@@ -30,6 +43,11 @@ class _FakeNetSource implements LocalFsSource {
   final Directory cacheDir;
   final List<String> lists = <String>[];
   final List<String> reads = <String>[];
+
+  /// 앞부분(헤더)만 읽은 기록.
+  final List<String> rangeReads = <String>[];
+
+  static Uint8List? _tallPng;
 
   @override
   String get kind => 'net';
@@ -58,6 +76,15 @@ class _FakeNetSource implements LocalFsSource {
   Future<void> delete(String id, bool isDir) async {}
 
   @override
+  /// 앞부분만 주는 흉내: 2x6 PNG를 만들어 [offset]부터 [length]만큼 돌려준다.
+  @override
+  Future<Uint8List?> readRange(String id, int offset, int length) async {
+    rangeReads.add(id);
+    final Uint8List all = _tallPng ??= await _pngOfSize(2, 6);
+    if (offset >= all.length) return Uint8List(0);
+    final int end = (offset + length).clamp(0, all.length);
+    return Uint8List.sublistView(all, offset, end);
+  }
   @override
   Future<void> move(String id, bool isDir, String destDirId) async {
     throw UnsupportedError('move');
@@ -212,6 +239,52 @@ void main() {
       1,
       reason: '디스크 캐시가 있으면 다시 내려받지 않는다',
     );
+  });
+  testWidgets('네트워크 사진은 앞부분만 받아 비율을 잡는다(전체 다운로드 없음)',
+      (WidgetTester tester) async {
+    await AspectStore.init();
+    ThumbDiskCache.debugDirOverride =
+        Directory('\${cacheDir.path}\${Platform.pathSeparator}thumbs');
+    await ThumbDiskCache.init();
+    SettingsStore.instance.setEntryViewMode(EntryViewMode.staggered);
+
+    final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
+      '': <LocalEntry>[
+        const LocalEntry(
+          name: 'tall.png',
+          id: 'tall.png',
+          isDir: false,
+          size: 999999,
+        ),
+      ],
+    }, cacheDir);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GalleryModeScreen(
+          chrome: ScrollChromeController(),
+          source: src,
+          startPath: '',
+        ),
+      ),
+    );
+    for (int i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+    }
+
+    expect(
+      src.rangeReads,
+      contains('tall.png'),
+      reason: '앞부분(헤더)만 읽어 비율을 잡는다',
+    );
+    final EntryView view = tester.widget<EntryView>(find.byType(EntryView));
+    final EntryItem item = view.items.firstWhere(
+      (EntryItem i) => i.title == 'tall.png',
+    );
+    expect(item.aspect, closeTo(3.0, 0.05), reason: '2x6 그림이면 3.0' );
   });
   testWidgets('네트워크는 미디어 전용 폴더 확인을 하지 않는다(원격 조회 최소화)',
       (WidgetTester tester) async {

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'local_fs.dart';
 import 'network_store.dart';
@@ -197,6 +198,20 @@ class NetFsSource implements LocalFsSource {
     final String path =
         id.isEmpty ? _ensureClient.rootPath : _pathForId(id);
     return _map(await _ensureClient.list(path));
+  }
+
+  @override
+  Future<Uint8List?> readRange(String id, int offset, int length) {
+    if (id.isEmpty) return Future<Uint8List?>.value();
+    // 앞부분만 받는 읽기도 같은 슬롯 규칙을 따른다(동시 요청 수 제한).
+    return _withReadSlot(() async {
+      try {
+        await _ensureConnected();
+        return await _ensureClient.readRange(id, offset, length);
+      } catch (_) {
+        return null;
+      }
+    });
   }
 
   @override

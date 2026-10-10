@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:dart_smb2/dart_smb2.dart';
 import 'package:ftpconnect/ftpconnect.dart';
@@ -29,6 +30,10 @@ abstract class RemoteClient {
   Future<List<RemoteEntry>> listShares();
 
   Future<String> download(String path, String name);
+
+  /// 파일 일부만 읽는다(헤더 확인용). 지원하지 않으면 null.
+  Future<Uint8List?> readRange(String path, int offset, int length) async =>
+      null;
 
   Future<void> dispose();
 }
@@ -127,6 +132,10 @@ class FtpRemoteClient implements RemoteClient {
   }
 
   @override
+  @override
+  Future<Uint8List?> readRange(String path, int offset, int length) async =>
+      null;
+
   Future<void> dispose() async {
     try {
       await _ftp?.disconnect();
@@ -241,6 +250,21 @@ class Smb2RemoteClient implements RemoteClient {
     }
     return local.path;
   }
+  @override
+  Future<Uint8List?> readRange(String path, int offset, int length) async {
+    final Smb2Pool? pool = _pool;
+    if (pool == null) return null;
+    try {
+      return await pool.readFileRange(
+        _norm(path),
+        offset: offset,
+        length: length,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
 
   @override
   Future<void> dispose() async {

@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter/foundation.dart';
 
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -43,6 +46,11 @@ abstract class LocalFsSource {
   Future<void> rename(String id, bool isDir, String newName);
   Future<void> delete(String id, bool isDir);
   Future<void> createDir(String parentId, String name);
+
+  /// 파일의 일부만 읽는다(앞부분 헤더 확인용). 지원하지 않으면 null.
+  ///
+  /// 네트워크에서 큰 사진의 비율을 알기 위해 전체를 받지 않아도 되게 한다.
+  Future<Uint8List?> readRange(String id, int offset, int length) async => null;
 
   /// 다른 폴더로 옮긴다(지원하지 않는 저장공간은 예외).
   Future<void> move(String id, bool isDir, String destDirId) =>
@@ -192,6 +200,28 @@ class DirectFsSource implements LocalFsSource {
   }
 
   @override
+  Future<Uint8List?> readRange(String id, int offset, int length) async {
+    final File f = File(id);
+    if (!f.existsSync()) return null;
+    RandomAccessFile? raf;
+    try {
+      raf = await f.open();
+      final int size = await raf.length();
+      final int start = offset < 0 ? 0 : offset;
+      if (start >= size) return Uint8List(0);
+      final int want = length.clamp(0, size - start);
+      await raf.setPosition(start);
+      return await raf.read(want);
+    } catch (_) {
+      return null;
+    } finally {
+      try {
+        await raf?.close();
+      } catch (_) {}
+    }
+  }
+
+  @override
   Future<void> move(String id, bool isDir, String destDirId) async {
     final String name = id.split(Platform.pathSeparator).last;
     final String target = '$destDirId${Platform.pathSeparator}$name';
@@ -329,6 +359,9 @@ class SafFsSource implements LocalFsSource {
     await _saf.mkdirp(parentId, <String>[name]);
   }
 
+  @override
+  Future<Uint8List?> readRange(String id, int offset, int length) async =>
+      null;
   @override
   Future<void> move(String id, bool isDir, String destDirId) async {
     await _saf.moveTo(id, isDir, _parentUriOf(id), destDirId);

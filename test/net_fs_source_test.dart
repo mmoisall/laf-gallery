@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/local_fs.dart';
 import 'package:laf_gallery/data/net_fs_source.dart';
@@ -35,6 +36,9 @@ class _FakeClient implements RemoteClient {
   @override
   Future<List<RemoteEntry>> listShares() async => shares;
 
+  @override
+  Future<Uint8List?> readRange(String path, int offset, int length) async =>
+      null;
   @override
   Future<String> download(String path, String name) async {
     downloads.add('$path|$name');

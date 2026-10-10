@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -2071,6 +2072,19 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     return tileAspectFor(e.kind);
   }
 
+  /// 파일 앞부분만 받아 비율을 얻는다(네트워크 전용). 실패하면 null.
+  Future<double?> _aspectFromHead(String id) async {
+    final LocalFsSource? src = _source;
+    if (src == null) return null;
+    try {
+      final Uint8List? head = await src.readRange(id, 0, 64 * 1024);
+      if (head == null || head.isEmpty) return null;
+      return await imageAspectOfBytes(head);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// 비율을 확인 중인 항목(같은 항목을 여러 번 재지 않게).
   final Set<String> _aspectProbing = <String>{};
 
@@ -2101,6 +2115,18 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         if (mounted) setState(() => _aspects[e.path] = saved);
       });
       return;
+    }
+    // 네트워크는 파일 앞부분(63KB)만 받아 비율을 알 수 있다(전체 다운로드 없음).
+    if (_source?.kind == 'net') {
+      final double? fromHead = await _aspectFromHead(e.path);
+      if (fromHead != null) {
+        _aspectProbing.remove(e.path);
+        if (!mounted) return;
+        _aspects[e.path] = fromHead;
+        AspectStore.instance.put(e.path, fromHead);
+        setState(() {});
+        return;
+      }
     }
     String? p;
     try {

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/local_fs.dart';
@@ -125,6 +126,9 @@ class _Net implements LocalFsSource {
   @override
   Future<void> createDir(String parentId, String name) async {}
 
+  @override
+  Future<Uint8List?> readRange(String id, int offset, int length) async =>
+      null;
   @override
   Future<void> move(String id, bool isDir, String destDirId) async {
     throw UnsupportedError('move');
