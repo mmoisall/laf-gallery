@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/widgets/scrubber_sensitivity.dart';
 
@@ -41,23 +42,51 @@ void main() {
       );
     });
 
-    test('middle band is linear between its endpoints', () {
+    test('middle band is exponential between its endpoints', () {
+      // 가운데(0.5)는 기하평균: minimum^(1/2). 선형이면 (minimum+1)/2가 나온다.
+      final double middle = scrubberSensitivityAt(
+        coordinateFraction: 0.5,
+        edgeZoneFraction: zone,
+        minSensitivityFraction: minimum,
+      );
+      expect(middle, closeTo(math.sqrt(minimum), 1e-12));
+      expect(
+        middle,
+        lessThan((minimum + 1) / 2),
+        reason: '지수 보간은 선형보다 가장자리 쪽이 훨씬 곱다',
+      );
+      // 1/4 지점은 4제곱근: 훨씬 더 곱다.
+      final double quarter = scrubberSensitivityAt(
+        coordinateFraction: zone + (1 - 2 * zone) * 0.25,
+        edgeZoneFraction: zone,
+        minSensitivityFraction: minimum,
+      );
+      expect(quarter, closeTo(math.pow(minimum, 0.75), 1e-12));
+      // 단조 증가.
+      expect(
+        scrubberSensitivityAt(
+          coordinateFraction: zone + (1 - 2 * zone) * 0.75,
+          edgeZoneFraction: zone,
+          minSensitivityFraction: minimum,
+        ),
+        greaterThan(middle),
+      );
       final double value = scrubberSensitivityAt(
         coordinateFraction: 0.5,
         edgeZoneFraction: zone,
         minSensitivityFraction: minimum,
       );
-      expect(value, closeTo((minimum + 1) / 2, 1e-12));
+      expect(value, closeTo(math.sqrt(minimum), 1e-12));
     });
 
-    test('zero edge width uses a full-width linear curve', () {
+    test('zero edge width uses a full-width exponential curve', () {
       expect(
         scrubberSensitivityAt(
           coordinateFraction: 0.5,
           edgeZoneFraction: 0,
           minSensitivityFraction: minimum,
         ),
-        closeTo((minimum + 1) / 2, 1e-12),
+        closeTo(math.sqrt(minimum), 1e-12),
       );
     });
 
