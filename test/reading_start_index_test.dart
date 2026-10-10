@@ -125,10 +125,12 @@ void main() {
 
   /// 여러 프레임을 돌려 비율 측정/재조정이 끝나게 한다.
   Future<void> settle(WidgetTester tester) async {
-    for (int i = 0; i < 10; i++) {
+    // 비율 측정은 실제 파일 IO라 넉넉히 기다린다(추정값으로 잡힌 위치가
+    // 나중에 보정되는지까지 확인해야 한다).
+    for (int i = 0; i < 40; i++) {
       await tester.pump(const Duration(milliseconds: 50));
       await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
       );
       await tester.pump();
     }

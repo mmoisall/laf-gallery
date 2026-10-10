@@ -2447,8 +2447,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     // 자리를 잡을 때까지는 감추고, 길어져도 0.5초 뒤에는 보여 준다.
     _hideUntilPlaced = true;
     _revealTimer?.cancel();
-    _revealTimer = Timer(const Duration(milliseconds: 500), () {
-      if (mounted && _hideUntilPlaced) setState(() => _hideUntilPlaced = false);
+    _revealTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (!mounted) return;
+      if (_startJumpPending) _jumpToStartIndex(attempt: 40);
+      if (_hideUntilPlaced) setState(() => _hideUntilPlaced = false);
     });
     WidgetsBinding.instance.addPostFrameCallback((Duration _) {
       _jumpToStartIndex();
@@ -2481,12 +2483,12 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       }
       return;
     }
+    // 앞쪽 항목 비율을 다 알기 전에 추정값으로 자리를 잡으면, 비율이 도착할 때
+    // 화면이 밀린다. 준비될 때까지 몇 프레임 미뤄 다시 시도한다.
+    unawaited(_prefetchPrecedingAspects(target));
     final Size vp = MediaQuery.sizeOf(context);
     final double offset = _offsetForIndex(target, vp);
     final double max = c.position.maxScrollExtent;
-    debugPrint(
-      'JUMPDBG target=$target offset=$offset max=$max attempt=$attempt pending=$_startJumpPending userScrolled=$_userScrolled',
-    );
     if (max <= 0) {
       if (attempt < 8) {
         WidgetsBinding.instance.addPostFrameCallback((Duration _) {
@@ -2505,7 +2507,6 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       _pendingJumpIndex = null;
       if (_hideUntilPlaced) setState(() => _hideUntilPlaced = false);
     }
-    unawaited(_prefetchPrecedingAspects(target));
   }
 
   /// 스크롤 알림: 사용자 스크롤 여부와 끌기 상태를 갱신하고, 손을 뗐을 때
