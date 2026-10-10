@@ -618,6 +618,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       _loadCreatedTimes();
       // 스태거드 배치용 사진 비율도 백그라운드로 채운다.
       _probeAspects();
+      // 미디어가 없는 폴더는 목록에서 감춘다(확인되는 대로 사라진다).
+      _scanEmptyFolders();
       // 즐겨찾기에서 넘어온 항목이 보이게 스크롤한다(타일이 지어진 뒤).
       if (widget.highlightPath != null) _scrollToHighlight();
     } catch (_) {
@@ -686,6 +688,83 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     }
   }
 
+  // --- 미디어 없는 폴더 숨기기(미디어 전용 탐색기) ------------------------
+
+  /// 폴더 경로 -> 그 안에 미디어(사진/동영상)가 있는가.
+  final Map<String, bool> _hasMedia = <String, bool>{};
+
+  /// 확인 중인 폴더(중복 스캔 방지).
+  final Set<String> _mediaScanning = <String>{};
+
+  /// 미디어가 하나도 없는 폴더는 감춘다(미디어 전용 모드에서만).
+  bool _folderHidden(GalleryEntry e) =>
+      widget.mediaOnly && e.isDir && _hasMedia[e.path] == false;
+
+  /// 목록에 보이는 폴더들을 확인해 둔다(없으면 그때 목록에서 사라진다).
+  void _scanEmptyFolders() {
+    if (!widget.mediaOnly) return;
+    final List<String> dirs = <String>[
+      for (final GalleryEntry e in _entries)
+        if (e.isDir) e.path,
+    ];
+    if (dirs.isEmpty) return;
+    unawaited(() async {
+      bool changed = false;
+      for (final String dir in dirs) {
+        if (!mounted) return;
+        if (_hasMedia.containsKey(dir) || !_mediaScanning.add(dir)) continue;
+        final bool has = await _dirHasMedia(dir);
+        _mediaScanning.remove(dir);
+        if (!mounted) return;
+        if (_hasMedia[dir] != has) {
+          _hasMedia[dir] = has;
+          changed = true;
+        }
+      }
+      if (changed && mounted) setState(() {});
+    }());
+  }
+
+  /// [dir] 안(하위 포함, 깊이 제한)에 사진/동영상이 있는가.
+  Future<bool> _dirHasMedia(
+    String dir, {
+    int depth = 3,
+    int budget = 300,
+  }) async {
+    final LocalFsSource? src = _source;
+    if (src == null || dir.isEmpty) return false;
+    final List<String> stack = <String>[dir];
+    int seen = 0;
+    int levels = 0;
+    while (stack.isNotEmpty && seen < budget) {
+      final List<String> next = <String>[];
+      for (final String d in stack) {
+        if (seen >= budget) break;
+        List<LocalEntry> list;
+        try {
+          list = await src.list(d);
+        } catch (_) {
+          continue;
+        }
+        for (final LocalEntry x in list) {
+          seen++;
+          if (x.isDir) {
+            next.add(x.id);
+          } else if (fileKindOf(x.name) == FileKind.image ||
+              fileKindOf(x.name) == FileKind.video) {
+            return true;
+          }
+        }
+      }
+      levels++;
+      if (levels >= depth) break;
+      stack
+        ..clear()
+        ..addAll(next);
+    }
+    return false;
+  }
+
   // --- 정렬/필터 -----------------------------------------------------------
 
   /// 현재 폴더에서 이름 필터를 적용하고 정렬한, 화면에 실제로 그릴 목록.
@@ -696,7 +775,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final List<GalleryEntry> base = widget.mediaOnly
         ? <GalleryEntry>[
             for (final GalleryEntry e in _entries)
-              if (e.isDir ||
+              if ((e.isDir && !_folderHidden(e)) ||
                   e.kind == FileKind.image ||
                   e.kind == FileKind.video)
                 e,

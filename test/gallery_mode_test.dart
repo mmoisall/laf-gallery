@@ -142,6 +142,28 @@ void main() {
     expect(find.text('TXT'), findsWidgets);
   });
 
+  testWidgets('미디어 전용 탐색기에서는 미디어 없는 폴더를 감춘다', (
+    WidgetTester tester,
+  ) async {
+    // 사진이 든 폴더와, 글자만 든 폴더를 하나씩 만든다.
+    final Directory pics = Directory('\${root.path}\${_sep}pics')
+      ..createSync(recursive: true);
+    File('\${pics.path}\${_sep}pic.png').writeAsBytesSync(_png);
+
+    await _boot(tester, _screen(startPath: root.path, mediaOnly: true));
+    // 폴더 확인은 백그라운드라 잠깐 기다린다.
+    await _act(tester, () async {});
+    await _act(tester, () async {});
+
+    expect(find.text('a.png'), findsOneWidget, reason: '미디어는 그대로 보인다');
+    expect(
+      find.text('sub'),
+      findsNothing,
+      reason: '글자만 있는 폴더는 미디어 탐색기에서 감춘다',
+    );
+    // 사진이 든 폴더(pics)는 남는다(안으로 들어갈 수 있어야 한다).
+    expect(find.text('book.zip'), findsNothing);
+  });
   testWidgets('선택모드에 이동/복사/공유 버튼이 있고, 대상 폴더 고르기가 뜬다', (
     WidgetTester tester,
   ) async {
@@ -425,8 +447,8 @@ void main() {
     await _boot(tester, _screen(startPath: root.path, mediaOnly: true));
 
     expect(find.text('a.png'), findsOneWidget);
-    // 폴더는 더 들어갈 수 있게 남긴다.
-    expect(find.text('sub'), findsOneWidget);
+    // 폴더는 그 안에 미디어가 있을 때만 남긴다(sub에는 글자만 있다).
+    expect(find.text('sub'), findsNothing);
     // 책·텍스트·기타 파일은 숨긴다.
     expect(find.text('book.zip'), findsNothing);
     expect(find.text('note.txt'), findsNothing);
