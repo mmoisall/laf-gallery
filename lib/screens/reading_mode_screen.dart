@@ -15,6 +15,7 @@ import 'package:flutter/rendering.dart'
 import 'package:video_player/video_player.dart';
 
 import '../data/app_text.dart';
+import '../data/aspect_store.dart';
 import '../data/archive_cache.dart';
 import '../data/book_document.dart';
 import '../data/cover_cache.dart';
@@ -2218,8 +2219,14 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   /// 시작 위치를 잡고, 그보다 더 뒤면 추정값 + 보정으로 맞춘다.
   static const int _maxPrefetchLookback = 4000;
 
+  /// 항목별 비율 캐시 키(안정적인 id → 경로 → 이름).
+  String _aspectKeyOf(ReadingItem item) => item.id ??
+      (item.path.isNotEmpty ? item.path : item.name);
+
   double _aspectForImage(ReadingItem item) =>
-      _imageAspects[item] ?? _imageAspectEstimate;
+      _imageAspects[item] ??
+      AspectStore.instance.get(_aspectKeyOf(item)) ??
+      _imageAspectEstimate;
 
   double _aspectForBook(int index) =>
       _bookAspects[index] ?? _bookAspectEstimate;
@@ -2270,6 +2277,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       return;
     }
     _imageAspects[item] = a;
+    // 다음에 이 항목을 다시 열 때는 재지 않고 바로 쓴다(진입 시 밀림 방지).
+    AspectStore.instance.put(_aspectKeyOf(item), a);
     if (known == null) _imageAspectEstimate = a;
     _scheduleRelayout();
   }

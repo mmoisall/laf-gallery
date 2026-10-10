@@ -9,6 +9,7 @@ import 'data/albums_store.dart';
 import 'data/archive_cache.dart';
 import 'data/cover_cache.dart';
 import 'data/favorites_store.dart';
+import 'data/aspect_store.dart';
 import 'data/history_store.dart';
 import 'data/library_store.dart';
 import 'data/network_store.dart';
@@ -26,6 +27,7 @@ Future<void> main() async {
   await AlbumsStore.init(CollectionKind.book);
   await NetworkStore.init();
   await HistoryStore.init();
+  await AspectStore.init();
   await FavoritesStore.init();
   // 리딩모드 설정/프리셋(전역·콘텐츠별)을 읽어 둔다. 이걸 빼먹으면
   // 저장은 메모리에만 남고 앱을 다시 켰을 때 사라진다.

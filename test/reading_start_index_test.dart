@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/screens/reading_mode_screen.dart';
+import 'package:laf_gallery/data/aspect_store.dart';
 import 'package:laf_gallery/data/reading_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,6 +36,7 @@ void main() {
   late Directory dir;
 
   setUp(() async {
+    await AspectStore.init();
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await ReadingSettingsStore.init();
     dir = Directory.systemTemp.createTempSync('laf_start');
@@ -330,6 +332,42 @@ void main() {
     );
   });
 
+  testWidgets('비율을 이미 알고 있으면(재방문) 기다리지 않고 바로 정확한 자리에 선다',
+      (WidgetTester tester) async {
+    final List<String> paths = await writeSized(tester, <List<int>>[
+      for (int i = 0; i < 5; i++) <int>[4, 4],
+    ]);
+    // 앱을 다시 켠 상황: 지난번에 잰 비율이 저장돼 있다.
+    for (final String p in paths) {
+      AspectStore.instance.put(p, 1.0);
+    }
+    await AspectStore.instance.flush();
+    await AspectStore.init();
+
+    final ReadingModeScreenState state = await pumpReader(
+      tester,
+      paths,
+      settings: const ReadingSettings(
+        axis: ReadingAxis.vertical,
+        flow: ReadingFlow.scroll,
+      ),
+      start: 3,
+      title: '웹툰',
+    );
+    final ListView list =
+        tester.widget<ListView>(find.byKey(const Key('rd_scroller')));
+    final ScrollController controller = list.controller!;
+    // 파일을 다시 읽지 않으므로 몇 프레임 안에 정확한 위치여야 한다.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 20));
+    await tester.pump();
+    expect(
+      controller.offset,
+      closeTo(3000, 1),
+      reason: '저장된 비율로 바로 정확한 자리에 서야 한다',
+    );
+    expect(state.imageIndex, 3);
+  });
   testWidgets('항목이 많아도 먼 시작 위치로 정확히 이동한다', (WidgetTester tester) async {
     // 크기가 다른 사진 40장(5장 묶음 x 8).
     const List<List<int>> unit = <List<int>>[
@@ -343,6 +381,14 @@ void main() {
       for (int i = 0; i < 40; i++) unit[i % 5],
     ];
     final List<String> paths = await writeSized(tester, sizes);
+    // 실제 기기에서는 한 번 본 항목의 비율이 저장돼 있다(AspectStore).
+    // 여기서도 같은 상태를 만들어 두어야 위치가 흔들리지 않는다.
+    for (int i = 0; i < paths.length; i++) {
+      final List<int> s = sizes[i];
+      AspectStore.instance.put(paths[i], s[1] / s[0]);
+    }
+    await AspectStore.instance.flush();
+    await AspectStore.init();
     final ReadingModeScreenState state = await pumpReader(
       tester,
       paths,
@@ -356,7 +402,13 @@ void main() {
     final ListView list =
         tester.widget<ListView>(find.byKey(const Key('rd_scroller')));
     final ScrollController controller = list.controller!;
-    await settle(tester);
+    // 비율 측정은 실제 파일 IO라 끝나는 시점이 흔들린다. 멈출 때까지 돌린다.
+    double last = -1;
+    for (int i = 0; i < 80; i++) {
+      await settle(tester);
+      if ((controller.offset - last).abs() < 0.5) break;
+      last = controller.offset;
+    }
 
     // 담기 기준 항목 높이: 1000, 250, 1600, 500, 1600 -> 묶음 합 4950.
     // 30번째 앞에는 6묶음 = 29700.

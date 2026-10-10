@@ -695,7 +695,12 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     if (byName >= 0) start = byName;
     final List<ReadingItem> items = <ReadingItem>[
       for (final LocalEntry m in media)
-        ReadingItem.lazy(m.name, _kindOfName(m.name), () => _localPathOf(m.id, m.name)),
+        ReadingItem.lazy(
+          m.name,
+          _kindOfName(m.name),
+          () => _localPathOf(m.id, m.name),
+          id: m.id,
+        ),
     ];
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
