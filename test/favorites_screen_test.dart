@@ -280,9 +280,9 @@ void main() {
     await pump(tester);
     await settle(tester);
 
-    // 제목은 담긴 폴더 이름, 부제는 페이지(순번).
+    // 제목은 담긴 폴더 이름, 부제는 '현재/전체 - 진행률'.
     expect(find.text('clips'), findsOneWidget);
-    expect(find.text('2'), findsOneWidget);
+    expect(find.text('2/4 - 50%'), findsOneWidget);
 
     await tester.tap(find.text('clips'));
     await tester.pump();

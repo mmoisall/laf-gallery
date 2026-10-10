@@ -1010,6 +1010,14 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         _ => _imageScroll,
       };
 
+  /// 지금 흐름의 항목 수(스크롤 보정에 쓴다).
+  int _activeItemCount() => switch (_current.kind) {
+        ReadingItemKind.book => _book?.pageCount ?? 0,
+        ReadingItemKind.image => _imageItems.length,
+        ReadingItemKind.video => _videoItems.length,
+        ReadingItemKind.text => 1,
+      };
+
   PageController? _activePager() => switch (_current.kind) {
         ReadingItemKind.book => _bookController,
         ReadingItemKind.image => _imageController,
@@ -2411,16 +2419,23 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     final ScrollController c = _activeScroll();
     if (!c.hasClients) return;
     final Size vp = MediaQuery.sizeOf(context);
-    final double now = _offsetForIndex(_anchorIndex, vp);
-    final double delta = now - _anchorOffset;
-    if (delta.abs() < 0.5) {
-      _anchorOffset = now;
-      return;
-    }
-    _anchorOffset = now;
+    final int count = _activeItemCount();
+    if (count <= 0) return;
+    // 지금 화면 맨 위에 있는 항목과, 그 항목 안에서 보던 위치(0~1)를 잡는다.
+    final (int idx, double start) = _indexAt(c.offset, count, vp, _anchorIndex);
+    final double extent = _extentAt(idx, vp);
+    final double frac = extent > 0
+        ? ((c.offset - start) / extent).clamp(0.0, 1.0)
+        : 0.0;
+    // 늦게 확정된 항목이 커져도 그 항목을 같은 비율로 붙잡아 화면이 밀리지 않는다.
+    final double nowStart = _offsetForIndex(idx, vp);
+    final double target = nowStart + frac * extent;
+    _anchorIndex = idx;
+    _anchorOffset = nowStart;
+    if ((target - c.offset).abs() < 0.5) return;
     final double max = c.position.maxScrollExtent;
     if (max <= 0) return;
-    c.jumpTo((c.offset + delta).clamp(0.0, max));
+    c.jumpTo(target.clamp(0.0, max));
   }
 
   /// 한 프레임에 한 번만 보정한다(측정이 몰려도 화면이 튀지 않게).

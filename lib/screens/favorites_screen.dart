@@ -635,13 +635,38 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     });
   }
 
-  /// 북마크 부제: '12/81 · 15%'(현재/전체 + 진행률). 전체를 모르면 현재 페이지만.
+  /// 폴더 안 미디어 북마크의 전체 개수(폴더를 읽어 채운다).
+  final Map<String, int> _totals = <String, int>{};
+  final Set<String> _probingTotals = <String>{};
+
+  /// 북마크 부제: '12/81 - 15%'(현재/전체 - 진행률). 전체를 모르면 현재 페이지만.
   String _bookmarkProgress(FavoriteEntry e) {
     final int page = e.index + 1;
-    final int total = HistoryStore.instance.byId(_pathOf(e))?.pageCount ?? 0;
+    final int total = _bookmarkTotal(e);
     if (total <= 1) return '$page';
     final int pct = (page / total * 100).round();
     return '$page/$total - $pct%';
+  }
+
+  /// 전체 장수: 책은 읽기 기록의 페이지 수, 폴더 안 미디어는 그 폴더의 개수.
+  int _bookmarkTotal(FavoriteEntry e) {
+    if (_isBook(e)) {
+      return HistoryStore.instance.byId(_pathOf(e))?.pageCount ?? 0;
+    }
+    final int? known = _totals[e.path];
+    if (known != null) return known;
+    _probeTotal(e);
+    return 0;
+  }
+
+  /// 폴더 안 미디어 개수를 한 번만 세어 부제에 반영한다.
+  void _probeTotal(FavoriteEntry e) {
+    if (!_probingTotals.add(e.path)) return;
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) async {
+      final List<LocalEntry> media = await _mediaIn(e.path);
+      if (!mounted || media.isEmpty) return;
+      setState(() => _totals[e.path] = media.length);
+    });
   }
 
   /// 북마크를 누르면 미리보기 없이 리딩모드로 그 페이지/항목을 바로 연다.
