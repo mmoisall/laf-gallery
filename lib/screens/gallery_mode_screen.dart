@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../data/app_text.dart';
+import '../data/aspect_store.dart';
 import '../data/cover_cache.dart';
 import '../data/external_open.dart';
 import '../data/favorites_store.dart';
@@ -1048,8 +1049,12 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         );
       case FileKind.image:
       case FileKind.video:
+        final Future<String?> local = _localPathOf(e.path, e.name);
+        // 받아 둔 사본(또는 저장해 둔 값)에서 비율만 읽어 배치에 반영한다.
+        // 네트워크는 원격 id로 헤더를 읽을 수 없어 이 경로가 유일하다.
+        unawaited(_probeAspectFromLocal(e, local));
         return _ImageThumb(
-          path: _localPathOf(e.path, e.name),
+          path: local,
           isVideo: !e.isDir && isVideoName(e.name),
           // 사진/동영상은 원본을 담고 작은 라운딩만 적용한다.
           radius: 4,
@@ -2023,6 +2028,48 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       if (a != null && a.isFinite && a > 0.05 && a < 20) return a;
     }
     return tileAspectFor(e.kind);
+  }
+
+  /// 비율을 확인 중인 항목(같은 항목을 여러 번 재지 않게).
+  final Set<String> _aspectProbing = <String>{};
+
+  /// 받아 둔 로컬 사본에서 비율을 읽어 스태거드 배치에 반영한다.
+  ///
+  /// 로컬 폴더는 [_probeAspects]가 미리 채우고, 네트워크처럼 원격 id만 있는
+  /// 항목은 썸네일용으로 받아 둔 사본을 쓴다(추가 다운로드 없음).
+  Future<void> _probeAspectFromLocal(
+    GalleryEntry e,
+    Future<String?> local,
+  ) async {
+    if (e.kind != FileKind.image) return;
+    if (_aspects.containsKey(e.path) || !_aspectProbing.add(e.path)) return;
+    // 지난번에 잰 값이 있으면 그대로 쓴다(다운로드도 필요 없다).
+    final double? saved = AspectStore.instance.get(e.path);
+    if (saved != null) {
+      _aspectProbing.remove(e.path);
+      if (!mounted) return;
+      // 빌드 중에 불릴 수 있으니 다음 프레임에 반영한다.
+      WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+        if (mounted) setState(() => _aspects[e.path] = saved);
+      });
+      return;
+    }
+    String? p;
+    try {
+      p = await local;
+    } catch (_) {
+      p = null;
+    }
+    if (p == null || p.isEmpty) {
+      _aspectProbing.remove(e.path);
+      return;
+    }
+    final ImageSize? size = await ImageSizeProbe.instance.size(p);
+    _aspectProbing.remove(e.path);
+    if (!mounted || size == null || size.width <= 0 || size.height <= 0) return;
+    _aspects[e.path] = size.aspect;
+    AspectStore.instance.put(e.path, size.aspect);
+    setState(() {});
   }
 
   /// 사진들의 실제 가로/세로 비를 백그라운드로 읽어 스태거드 배치에 반영한다.

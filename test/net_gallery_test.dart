@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/aspect_store.dart';
 import 'package:laf_gallery/data/gallery_request.dart';
 import 'package:laf_gallery/data/local_fs.dart';
 import 'package:laf_gallery/data/network_store.dart';
@@ -12,6 +13,7 @@ import 'package:laf_gallery/screens/explorer_tab_root.dart';
 import 'package:laf_gallery/screens/gallery_mode_screen.dart';
 import 'package:laf_gallery/screens/reading_mode_screen.dart';
 import 'package:laf_gallery/widgets.dart' show ScrollChromeController;
+import 'package:laf_gallery/widgets/entry_view.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 1x1 투명 PNG.
@@ -130,6 +132,42 @@ void main() {
     expect(src.lists, contains('sub'));
   });
 
+  testWidgets('네트워크 사진도 실제 비율로 스태거드 배치된다', (WidgetTester tester) async {
+    await AspectStore.init();
+    // 지난번에 잰 비율(세로로 긴 2:1)이 저장돼 있는 상태.
+    AspectStore.instance.put('a.png', 2.0);
+    SettingsStore.instance.setEntryViewMode(EntryViewMode.staggered);
+
+    final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
+      '': <LocalEntry>[
+        const LocalEntry(name: 'a.png', id: 'a.png', isDir: false),
+        const LocalEntry(name: 'b.png', id: 'b.png', isDir: false),
+      ],
+    }, cacheDir);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: GalleryModeScreen(
+          chrome: ScrollChromeController(),
+          source: src,
+          startPath: '',
+        ),
+      ),
+    );
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+
+    final EntryView view = tester.widget<EntryView>(find.byType(EntryView));
+    final EntryItem item = view.items.firstWhere(
+      (EntryItem i) => i.title == 'a.png',
+    );
+    expect(
+      item.aspect,
+      closeTo(2.0, 0.01),
+      reason: '네트워크 항목도 저장해 둔 비율로 배치돼야 한다',
+    );
+  });
   testWidgets('네트워크 항목을 누르면 리딩모드가 지연 경로로 열린다',
       (WidgetTester tester) async {
     final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
