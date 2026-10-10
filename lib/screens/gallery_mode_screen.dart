@@ -417,6 +417,12 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 훑는 동안 미뤄 둔 비율 반영이 있는가(손을 떼면 한 번에 다시 그린다).
   bool _aspectsPending = false;
 
+  /// 훑는 동안 레이아웃이 쓰는 비율 스냅샷.
+  ///
+  /// 훑는 중에는 새로 잰 비율을 레이아웃에 쓰지 않는다(항목 높이가 바뀌면
+  /// 같은 픽셀이 다른 항목을 가리켜 화면이 위아래로 진동한다).
+  Map<String, double>? _frozenAspects;
+
   /// 바 자동 표시를 이미 했는가(폴더마다 한 번만).
   bool _autoShownChrome = false;
 
@@ -466,7 +472,14 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     if (_scrubbing == v) return;
     setState(() {
       _scrubbing = v;
-      if (!v) _aspectsPending = false;
+      if (v) {
+        // 지금 화면에 쓰인 비율을 그대로 얼려 둔다.
+        _frozenAspects = Map<String, double>.of(_aspects);
+      } else {
+        _frozenAspects = null;
+        _aspectsPending = false;
+        _scanEmptyFolders();
+      }
     });
   }
 
@@ -763,6 +776,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 목록에 보이는 폴더들을 확인해 둔다(없으면 그때 목록에서 사라진다).
   void _scanEmptyFolders() {
     if (!widget.mediaOnly) return;
+    // 훑는 중에는 목록을 바꾸지 않는다(항목이 사라지면 위치가 튄다).
+    if (_scrubbing) return;
     // 네트워크는 미디어 전용 모드를 쓰지 않는다. 폴더마다 원격 조회가 필요해
     // 폴더 미리보기로 들어와도 확인하지 않는다.
     if (_source?.kind == 'net') return;
@@ -2213,16 +2228,18 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   /// 종류별 타일 비율(스태거드 배치용). 사진은 실제 비율을 알면 그걸 쓴다.
   double _tileAspect(GalleryEntry e) {
+    // 훑는 동안에는 얼려 둔 스냅샷을 쓴다(높이 변동으로 인한 진동 방지).
+    final Map<String, double> live = _frozenAspects ?? _aspects;
     // 폴더도 표지 비율을 알면 그대로 쓴다(스태거드 배치 참여).
     if (e.isDir) {
-      final double? known = _aspects[e.path];
+      final double? known = live[e.path];
       if (known != null && known.isFinite && known > 0.05 && known < 20) {
         return known;
       }
       return tileAspectFor(FileKind.folder);
     }
     if (e.kind == FileKind.image) {
-      final double? a = _aspects[e.path];
+      final double? a = live[e.path];
       if (a != null && a.isFinite && a > 0.05 && a < 20) return a;
     }
     return tileAspectFor(e.kind);
