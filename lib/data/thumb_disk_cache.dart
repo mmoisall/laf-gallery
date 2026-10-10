@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -144,6 +145,36 @@ class ThumbDiskCache {
       return dest;
     } catch (_) {
       return filePath;
+    }
+  }
+
+  /// 만들어 둔 바이트를 캐시에 넣는다(썸네일 생성 결과 등).
+  Future<String?> putBytes(
+    String key,
+    Uint8List bytes, {
+    String extension = '',
+  }) async {
+    final Directory? dir = _dir;
+    if (!_ready || dir == null || key.isEmpty || bytes.isEmpty) return null;
+    final String? old = _paths[key];
+    if (old != null && File(old).existsSync()) {
+      _used[key] = ++_tick;
+      return old;
+    }
+    try {
+      final String dest =
+          '${dir.path}${Platform.pathSeparator}'
+          'c${DateTime.now().microsecondsSinceEpoch}$extension';
+      final File f = File(dest);
+      await f.writeAsBytes(bytes, flush: true);
+      _paths[key] = dest;
+      _sizes[key] = bytes.length;
+      _used[key] = ++_tick;
+      _evict();
+      _scheduleSave();
+      return dest;
+    } catch (_) {
+      return null;
     }
   }
 

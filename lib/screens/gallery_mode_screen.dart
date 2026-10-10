@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../data/app_text.dart';
 import '../data/thumb_disk_cache.dart';
+import '../data/thumb_downscale.dart';
 import '../data/aspect_store.dart';
 import '../data/cover_cache.dart';
 import '../data/external_open.dart';
@@ -898,6 +899,31 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         : 4;
   }
 
+  /// 타일에 쓸 이미지 경로. 네트워크/SAF는 작은 썸네일 파일로 줄여 캐시한다.
+  ///
+  /// 원본을 통째로 받는 것은 처음 한 번뿐이고, 다음부터는 작은 파일만 읽는다.
+  Future<String?> _thumbFileOf(
+    BuildContext context,
+    GalleryEntry e,
+    double extent,
+  ) async {
+    final String? local = await _localPathOf(e.path, e.name);
+    if (local == null || local.isEmpty) return null;
+    if (_source == null || _source!.kind == 'direct') return local;
+    final int px = thumbBucketPx(
+      extent,
+      MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
+    );
+    final String? small = await ThumbDownscale.instance.smallOf(
+      id: e.path,
+      originalPath: local,
+      px: px,
+      sizeBytes: e.size,
+      mtimeMs: e.mtimeMs > 0 ? e.mtimeMs : null,
+    );
+    return small ?? local;
+  }
+
   /// 경로별 크기/수정시각(디스크 캐시 키에 쓴다).
   (int?, int?)? _stampOf(String path) {
     for (final GalleryEntry e in _entries) {
@@ -1091,7 +1117,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         );
       case FileKind.image:
       case FileKind.video:
-        final Future<String?> local = _localPathOf(e.path, e.name);
+        final Future<String?> local = e.kind == FileKind.image
+            ? _thumbFileOf(context, e, extent)
+            : _localPathOf(e.path, e.name);
         // 받아 둔 사본(또는 저장해 둔 값)에서 비율만 읽어 배치에 반영한다.
         // 네트워크는 원격 id로 헤더를 읽을 수 없어 이 경로가 유일하다.
         unawaited(_probeAspectFromLocal(e, local));
