@@ -682,34 +682,16 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       );
       return;
     }
-    // 폴더 안 미디어: 그 폴더를 리딩모드로 열고 '담아 둔 그 항목'에서 시작한다.
-    // 순번은 담은 뒤 폴더 내용이 바뀌었을 수 있으니 이름으로 다시 찾는다.
-    final List<LocalEntry> media = await _mediaIn(path);
-    if (media.isEmpty) {
-      if (context.mounted) _toast(context, tr('이 항목을 열 수 없습니다'));
-      return;
-    }
+    // 폴더 안 미디어: 히스토리와 똑같은 방식으로 연다(폴더 미리보기를 담아 둔
+    // 항목 중심으로 띄우고, 거기서 리딩모드로 들어간다). 직접 리딩모드를 열면
+    // 항목 순서·기록이 히스토리 흐름과 어긋나 화면이 밀리거나 따로 기록된다.
+    final String? focus = await _bookmarkMediaPath(e);
     if (!context.mounted) return;
-    int start = e.index.clamp(0, media.length - 1);
-    final int byName = media.indexWhere((LocalEntry m) => m.name == e.name);
-    if (byName >= 0) start = byName;
-    final List<ReadingItem> items = <ReadingItem>[
-      for (final LocalEntry m in media)
-        ReadingItem.lazy(
-          m.name,
-          _kindOfName(m.name),
-          () => _localPathOf(m.id, m.name),
-          id: m.id,
-        ),
-    ];
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext _) => ReadingModeScreen(
-          items: items,
-          start: start,
-          title: _containerName(e),
-        ),
-      ),
+    showFolderPreview(
+      context,
+      path: path,
+      name: _containerName(e),
+      focusPath: focus,
     );
   }
 

@@ -266,7 +266,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('북마크(폴더 안 미디어)를 누르면 리딩모드가 그 항목으로 바로 뜬다',
+  testWidgets('북마크(폴더 안 미디어)를 누르면 히스토리처럼 폴더 미리보기가 뜬다',
       (WidgetTester tester) async {
     final String folder = writePhotoFolder(count: 4);
     await seed(<FavoriteEntry>[
@@ -288,11 +288,15 @@ void main() {
     await tester.pump();
     await settle(tester);
 
-    final ReadingModeScreen reader = tester.widget<ReadingModeScreen>(
-      find.byType(ReadingModeScreen),
+    // 히스토리와 같은 흐름: 리딩모드가 아니라 폴더 미리보기가 뜨고,
+    // 담아 둔 항목(p2.png)이 가운데로 잡힌다.
+    expect(find.byType(FolderPreviewScreen), findsOneWidget);
+    expect(find.byType(ReadingModeScreen), findsNothing);
+    final FolderPreviewScreen preview = tester.widget<FolderPreviewScreen>(
+      find.byType(FolderPreviewScreen),
     );
-    expect(reader.items.length, 4);
-    expect(reader.start, 1);
+    expect(preview.path, folder);
+    expect(preview.focusPath, contains('p2.png'));
   });
 
   testWidgets('북마크 부제는 현재/전체 페이지로 보인다', (WidgetTester tester) async {
