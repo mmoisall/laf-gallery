@@ -641,7 +641,7 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         final int pageCount = _imageItems.length + _videoItems.length;
         if (pageCount == 0) return;
         store.record(
-          id: _folderHistoryId(),
+          id: await _folderHistoryId(),
           name: widget.title,
           kind: HistoryKind.folder,
           pageCount: pageCount,
@@ -688,9 +688,53 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   }
 
   /// 폴더 세션의 기록 id. 항목들이 모두 로컬이면 공통 부모로, 아니면 제목으로.
-  String _folderHistoryId() {
-    final String? dir = _commonLocalParent();
+  /// 폴더 히스토리 id. 갤러리에서 연 것과 북마크로 연 것이 같은 항목이 되도록
+  /// 항목들의 실제 경로에서 공통 부모를 구한다(지연 경로도 해석한다).
+  Future<String> _folderHistoryId() async {
+    final String? dir = await _commonLocalParentResolved();
     return dir == null || dir.isEmpty ? 'folder:${widget.title}' : 'folder:$dir';
+  }
+
+  /// 임시 캐시 폴더로 풀린 경로인가(경로가 매번 달라져 히스토리 id로 못 쓴다).
+  bool _isCachePath(String path) {
+    final String parent = _parentOf(path);
+    if (parent.isEmpty) return false;
+    final String base = parent.split(RegExp(r'[/\\]')).last;
+    return base.startsWith('laf_fs_') ||
+        base.startsWith('laf_rar_') ||
+        base.startsWith('laf_remote_') ||
+        base.startsWith('laf_zip') ||
+        base.startsWith('laf_book');
+  }
+
+  /// 항목들의 공통 부모 폴더(지연 경로도 해석). 임시 캐시로 풀린 항목은
+  /// 경로가 매번 달라지므로 제목 기준으로 되돌린다.
+  Future<String?> _commonLocalParentResolved({int limit = 3}) async {
+    String? dir;
+    int seen = 0;
+    for (final ReadingItem it in widget.items) {
+      if (it.kind == ReadingItemKind.book) continue;
+      if (seen >= limit) break;
+      seen++;
+      String path = it.path;
+      final Future<String?> Function()? res = it.resolvePath;
+      if (path.isEmpty && res != null) {
+        try {
+          path = await res() ?? '';
+        } catch (_) {
+          path = '';
+        }
+      }
+      if (path.isEmpty || _isCachePath(path)) return null;
+      final String parent = _parentOf(path);
+      if (parent.isEmpty) return null;
+      if (dir == null) {
+        dir = parent;
+      } else if (dir != parent) {
+        return null;
+      }
+    }
+    return dir;
   }
 
   String? _commonLocalParent() {
@@ -2188,13 +2232,43 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   /// 디스크 캐시 키로 쓸 책 파일 경로(해석된 경로).
   String? _bookPath;
 
+  /// 스크롤 중인가. 스크롤 중에는 항목 높이(비율)를 바꾸지 않는다.
+  ///
+  /// 빨리 넘기는 도중에 뒤늦게 온 비율로 앞쪽 크기가 바뀌면 화면이 통째로
+  /// 밀려 보인다. 스크롤이 멈춘 뒤 한 번에 반영한다.
+  bool _scrollBusy = false;
+  final Map<ReadingItem, double> _pendingImageAspects =
+      <ReadingItem, double>{};
+  final Map<int, double> _pendingBookAspects = <int, double>{};
+
   /// 디코드된 비율을 기록한다(이미지 항목).
   void _recordImageAspect(ReadingItem item, double aspect) {
     final double a = aspect.clamp(0.2, 8.0);
     final double? known = _imageAspects[item];
     if (known != null && (known - a).abs() < 0.01) return;
+    if (_scrollBusy) {
+      _pendingImageAspects[item] = a;
+      return;
+    }
     _imageAspects[item] = a;
     if (known == null) _imageAspectEstimate = a;
+    _scheduleRelayout();
+  }
+
+  /// 스크롤이 멈췄을 때 미뤄 둔 비율을 한 번에 반영한다(화면은 앵커로 붙잡는다).
+  void _applyPendingAspects() {
+    if (_pendingImageAspects.isEmpty && _pendingBookAspects.isEmpty) return;
+    for (final MapEntry<ReadingItem, double> e
+        in _pendingImageAspects.entries) {
+      if (_imageAspects[e.key] == null) _imageAspectEstimate = e.value;
+      _imageAspects[e.key] = e.value;
+    }
+    for (final MapEntry<int, double> e in _pendingBookAspects.entries) {
+      if (_bookAspects[e.key] == null) _bookAspectEstimate = e.value;
+      _bookAspects[e.key] = e.value;
+    }
+    _pendingImageAspects.clear();
+    _pendingBookAspects.clear();
     _scheduleRelayout();
   }
 
@@ -2203,6 +2277,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     final double a = aspect.clamp(0.2, 8.0);
     final double? known = _bookAspects[index];
     if (known != null && (known - a).abs() < 0.01) return;
+    if (_scrollBusy) {
+      _pendingBookAspects[index] = a;
+      return;
+    }
     _bookAspects[index] = a;
     if (known == null) _bookAspectEstimate = a;
     _scheduleRelayout();
@@ -2403,8 +2481,14 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       if (n.direction != ScrollDirection.idle) _userScrolled = true;
     } else if (n is ScrollStartNotification) {
       if (n.dragDetails != null) _dragging = true;
+      _scrollBusy = true;
+    } else if (n is ScrollUpdateNotification) {
+      _scrollBusy = true;
     } else if (n is ScrollEndNotification) {
       _dragging = false;
+      _scrollBusy = false;
+      // 미뤄 둔 비율을 이제 반영한다(그 뒤 앵커로 보던 자리를 붙잡는다).
+      _applyPendingAspects();
       _reanchor();
     }
     return false;

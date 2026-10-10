@@ -112,6 +112,27 @@ void main() {
 
   // ------------------------------------------------------ 순수 계산 로직
 
+  testWidgets('북마크처럼 지연 경로로 연 폴더도 같은 히스토리 id로 남는다',
+      (WidgetTester tester) async {
+    await writeImages(tester);
+    // 즐겨찾기에서 폴더 북마크로 여는 것과 같은 형태(경로를 나중에 푸는 항목).
+    await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.lazy('a.png', ReadingItemKind.image, () async => img1),
+      ReadingItem.lazy('b.png', ReadingItemKind.image, () async => img2),
+    ]);
+    await settleAsync(tester);
+
+    final List<HistoryEntry> folders = HistoryStore.instance.entries
+        .where((HistoryEntry e) => e.kind == HistoryKind.folder)
+        .toList();
+    expect(folders.length, 1, reason: '폴더 하나로만 기록되어야 한다');
+    String norm(String v) => v.replaceAll(r'\', '/');
+    expect(
+      norm(folders.first.id),
+      'folder:${norm(dir.path)}',
+      reason: '갤러리에서 연 것과 같은 id(공통 부모 폴더)여야 한다',
+    );
+  });
   test('bookSpreads: 표지/마지막 보정', () {
     expect(bookSpreads(0), isEmpty);
 
