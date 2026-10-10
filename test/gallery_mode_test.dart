@@ -465,61 +465,6 @@ void main() {
     expect(find.textContaining('개 선택'), findsNothing); // 선택 표시는 없다
   });
 
-  // 실제 기기에서만 나타나는 제스처 아레나 문제를 재현하려던 테스트.
-  // 합성 제스처로는 재현되지 않아(스크롤이 전혀 움직이지 않음) 건너뛴다.
-  testWidgets('스크러버가 처음 뜬 뒤 첫 드래그가 끊기지 않는다', skip: true, (
-    WidgetTester tester,
-  ) async {
-    final Directory many = Directory('${root.path}${_sep}many_first')
-      ..createSync();
-    for (int i = 0; i < 60; i++) {
-      File('${many.path}${_sep}f${i.toString().padLeft(3, '0')}.png')
-          .writeAsBytesSync(_png);
-    }
-    SettingsStore.instance.setScrubberHandleSeconds(3);
-    await _boot(tester, _screen(startPath: many.path));
-    final ScrollPosition position = tester
-        .state<ScrollableState>(
-          find
-              .descendant(
-                of: find.byType(EntryView),
-                matching: find.byType(Scrollable),
-              )
-              .first,
-        )
-        .position;
-
-    // 스크러버가 나타나게 한 번 스크롤한다.
-    await tester.drag(find.byType(EntryView), const Offset(0, -60));
-    await tester.pump();
-    final Finder track = find.byKey(const Key('gallery_scrubber_track'));
-    expect(track, findsOneWidget);
-
-    // 첫 상호작용으로 바로 끌기(레일이 나타난 뒤 처음 만지는 순간).
-    final double start = position.pixels;
-    final TestGesture gesture = await tester.startGesture(
-      tester.getCenter(track),
-    );
-    await gesture.moveBy(const Offset(0, -120));
-    await tester.pump();
-    final double afterFirst = position.pixels;
-    await gesture.moveBy(const Offset(0, -120));
-    await tester.pump();
-    final double afterSecond = position.pixels;
-    await gesture.up();
-    await tester.pump();
-
-    expect(
-      (afterFirst - start).abs(),
-      greaterThan(20),
-      reason: '첫 이동이 반영돼야 한다',
-    );
-    expect(
-      (afterSecond - afterFirst).abs(),
-      greaterThan(20),
-      reason: '이어서 미는 동안에도 계속 움직여야 한다(끊기면 실패)',
-    );
-  });
   testWidgets('레일 위 탭은 목록을 움직이지 않고 아래 항목으로 전달된다', (WidgetTester tester) async {
     final Directory many = Directory('${root.path}${_sep}many2')..createSync();
     for (int i = 0; i < 60; i++) {

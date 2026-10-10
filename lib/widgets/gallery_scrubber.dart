@@ -309,20 +309,45 @@ class _GalleryScrubberState extends State<GalleryScrubber> {
     widget.onDragEnd?.call();
   }
 
-  Widget _dragHandle({required Size size, required Widget child}) =>
-      GestureDetector(
-        key: const Key('gallery_scrubber_handle'),
-        behavior: HitTestBehavior.opaque,
-        onPanStart: (DragStartDetails d) => _startPanAt(d.globalPosition, size),
-        onPanUpdate: (DragUpdateDetails d) =>
-            _updatePanAt(d.globalPosition, size),
-        onPanEnd: (DragEndDetails _) => _endPan(),
-        onPanCancel: _endPan,
-        child: child,
-      );
+  /// 손잡이 드래그: 제스처 인식기 대신 원시 포인터로 받는다.
+  ///
+  /// 인식기(pan)는 아레나 경쟁에서 밀리거나 리빌드로 위젯이 다시 만들어지면
+  /// 도중에 취소된다(손잡이를 잡아도 조금만 움직이고 끊기는 원인).
+  /// 포인터 리스너는 손가락이 떨어질 때까지 계속 이벤트를 받으므로 끊기지 않는다.
+  Widget _dragHandle({required Size size, required Widget child}) => Listener(
+    key: const Key('gallery_scrubber_handle'),
+    behavior: HitTestBehavior.opaque,
+    onPointerDown: (PointerDownEvent e) {
+      // 그리드 스크롤이 같은 포인터를 가져가지 못하게 잠깐 붙잡는다.
+      GestureBinding.instance.gestureArena.hold(e.pointer);
+      _heldPointers.add(e.pointer);
+      _handlePointer = e.pointer;
+      _startPanAt(e.position, size);
+    },
+    onPointerMove: (PointerMoveEvent e) {
+      if (e.pointer != _handlePointer) return;
+      _updatePanAt(e.position, size);
+    },
+    onPointerUp: (PointerUpEvent e) {
+      if (e.pointer != _handlePointer) return;
+      _handlePointer = null;
+      _releaseArena(e.pointer);
+      _endPan();
+    },
+    onPointerCancel: (PointerCancelEvent e) {
+      if (e.pointer != _handlePointer) return;
+      _handlePointer = null;
+      _releaseArena(e.pointer);
+      _endPan();
+    },
+    child: child,
+  );
 
   /// 아레나를 잡아 둔 포인터(레일에서 시작한 드래그가 그리드에 뺏기지 않게).
   final Set<int> _heldPointers = <int>{};
+
+  /// 지금 손잡이를 잡고 있는 포인터.
+  int? _handlePointer;
 
   void _holdArena(PointerDownEvent e) {
     // translucent라 그리드 스크롤도 같은 포인터를 노린다. 잠깐 붙잡아 두고
