@@ -479,11 +479,15 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         _frozenAspects = null;
         _aspectsPending = false;
         _scanEmptyFolders();
+        _queueScrubberSync();
       }
     });
   }
 
   void _queueScrubberSync() {
+    // 훑는 동안에는 스크롤 알림으로 상태를 바꾸지 않는다.
+    // (스크러버 점프와 다른 갱신이 섞이면 화면이 다른 위치로 번갈아 보인다.)
+    if (_scrubbing) return;
     if (_scrubberSyncQueued) return;
     _scrubberSyncQueued = true;
     WidgetsBinding.instance.addPostFrameCallback((Duration _) {
