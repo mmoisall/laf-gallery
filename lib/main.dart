@@ -9,6 +9,7 @@ import 'data/albums_store.dart';
 import 'data/archive_cache.dart';
 import 'data/cover_cache.dart';
 import 'data/favorites_store.dart';
+import 'data/folder_prefs_store.dart';
 import 'data/aspect_store.dart';
 import 'data/history_store.dart';
 import 'data/thumb_disk_cache.dart';
@@ -37,6 +38,8 @@ Future<void> main() async {
   // 리딩모드 설정/프리셋(전역·콘텐츠별)을 읽어 둔다. 이걸 빼먹으면
   // 저장은 메모리에만 남고 앱을 다시 켰을 때 사라진다.
   await ReadingSettingsStore.init();
+  // 폴더별 정렬·보기 방식 기억(전역 기본 정렬 포함).
+  await FolderPrefsStore.init();
   // 썸네일·압축파일 캐시(설정한 기간만큼 보관).
   try {
     final Directory support = await getApplicationSupportDirectory();

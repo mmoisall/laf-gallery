@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/material.dart';
 
 import 'app_text.dart';
+import 'local_sort.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// How photos are ordered and grouped in the gallery timeline.
@@ -132,6 +133,15 @@ class SettingsStore extends ChangeNotifier {
   /// 줌으로 자세히/간결에 들어가기 전의 타일 보기 방식(되돌아올 때 복원).
   EntryViewMode _lastTileMode = EntryViewMode.grid;
 
+  /// 폴더 기록이 없을 때 쓰는 전역 기본 정렬 기준.
+  LocalSortBy _gallerySortBy = LocalSortBy.name;
+
+  /// 폴더 기록이 없을 때 쓰는 전역 기본 정렬 방향(오름차순).
+  bool _gallerySortAsc = true;
+
+  /// 폴더별 설정을 기억하는 개수 상한(50~2000).
+  int _folderPrefsLimit = 300;
+
   ExplorerRootMode _explorerRootMode = ExplorerRootMode.localRoot;
 
   /// 갤러리모드에서 폴더와 파일 영역을 나눠 보여줄지.
@@ -228,6 +238,15 @@ class SettingsStore extends ChangeNotifier {
 
   /// 줌으로 자세히/간결에 들어갔다 나올 때 돌아갈 타일 보기 방식.
   EntryViewMode get lastTileMode => _lastTileMode;
+
+  /// 폴더 기록이 없을 때 쓰는 전역 기본 정렬 기준.
+  LocalSortBy get gallerySortBy => _gallerySortBy;
+
+  /// 폴더 기록이 없을 때 쓰는 전역 기본 정렬 방향(오름차순).
+  bool get gallerySortAsc => _gallerySortAsc;
+
+  /// 폴더별 설정을 기억하는 개수 상한(50~2000).
+  int get folderPrefsLimit => _folderPrefsLimit;
 
   ExplorerRootMode get explorerRootMode => _explorerRootMode;
 
@@ -387,6 +406,16 @@ class SettingsStore extends ChangeNotifier {
         StaggerKind.values[(p.getInt('entryStaggerKind') ??
                 StaggerKind.vertical.index)
             .clamp(0, StaggerKind.values.length - 1)];
+    s._gallerySortBy =
+        LocalSortBy.values[(p.getInt('gallerySortBy') ?? 0).clamp(
+          0,
+          LocalSortBy.values.length - 1,
+        )];
+    s._gallerySortAsc = p.getBool('gallerySortAsc') ?? true;
+    s._folderPrefsLimit = (p.getInt('folderPrefsLimit') ?? 300).clamp(
+      50,
+      2000,
+    );
     final EntryViewMode storedMode =
         EntryViewMode.values[(p.getInt('lastTileMode') ??
                 EntryViewMode.grid.index)
@@ -714,6 +743,24 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 폴더 기록이 없을 때 쓰는 전역 기본 정렬을 한 번에 지정한다.
+  void setGallerySort(LocalSortBy by, bool asc) {
+    if (_gallerySortBy == by && _gallerySortAsc == asc) return;
+    _gallerySortBy = by;
+    _gallerySortAsc = asc;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 폴더별 설정을 기억하는 개수 상한(50~2000).
+  void setFolderPrefsLimit(int v) {
+    final int next = v.clamp(50, 2000);
+    if (_folderPrefsLimit == next) return;
+    _folderPrefsLimit = next;
+    _persist();
+    notifyListeners();
+  }
+
   /// 탐색기에서 폴더를 옮길 때마다 저장되므로 리빌드를 유발하지 않고 저장만 한다.
   void setExplorerLastView({
     required List<String> ids,
@@ -928,6 +975,9 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('entryViewMode', _entryViewMode.index);
       p.setInt('entryColumns', _entryColumns);
       p.setInt('entryStaggerKind', _entryStaggerKind.index);
+      p.setInt('gallerySortBy', _gallerySortBy.index);
+      p.setBool('gallerySortAsc', _gallerySortAsc);
+      p.setInt('folderPrefsLimit', _folderPrefsLimit);
       p.setInt('lastTileMode', _lastTileMode.index);
       p.setInt('explorerRootMode', _explorerRootMode.index);
       p.setBool('gallerySplitFolders', _gallerySplitFolders);

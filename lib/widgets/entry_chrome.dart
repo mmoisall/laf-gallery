@@ -66,11 +66,18 @@ void applyTileView(SettingsStore s, String value) {
 ///
 /// [child]를 주면 아이콘 대신 그 위젯을 버튼으로 쓴다(툴바가 이름을 함께
 /// 그리는 경우).
-PopupMenuButton<String> tileViewButton(SettingsStore s, {Widget? child}) {
+PopupMenuButton<String> tileViewButton(
+  SettingsStore s, {
+  Widget? child,
+  ValueChanged<String>? onSelected,
+}) {
   return PopupMenuButton<String>(
     icon: child == null ? Icon(tileViewIcon(s)) : null,
     tooltip: tr('보기 방식'),
-    onSelected: (String v) => applyTileView(s, v),
+    onSelected: (String v) {
+      applyTileView(s, v);
+      onSelected?.call(v);
+    },
     itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
       tileViewItem(
         value: 'grid',

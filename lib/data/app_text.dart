@@ -451,6 +451,19 @@ const Map<String, String> _en = <String, String>{
   '지수(권장)': 'Exponential (recommended)',
   '제곱': 'Square',
   '세제곱': 'Cube',
+  '폴더별 설정': 'Per-folder settings',
+  '폴더별 설정 기억 개수': 'Remembered folders',
+  '폴더마다 기억하는 정렬·보기 방식 개수입니다. 넘으면 오래된 것부터 지웁니다.':
+      'How many folders keep their own sort and view settings. Oldest are dropped first.',
+  '폴더별 설정 지우기': 'Clear per-folder settings',
+  '저장된 폴더: {n}개': 'Saved folders: {n}',
+  '지우기': 'Clear',
+  '기억해 둔 폴더별 정렬·보기 설정을 모두 지웁니다.':
+      'This clears every remembered per-folder sort and view setting.',
+  '폴더별 설정을 지웠습니다': 'Cleared per-folder settings',
+  '이 폴더는 {v}로 기억': 'Remembering this folder by {v}',
+  '전역 기본값으로도': 'Also set as global default',
+  '전역 기본 정렬로 지정했습니다': 'Set as the global default sort',
   '가장자리 구간 무시': 'Ignore edge band',
   '양 끝 고정 구간을 쓰지 않고 화면 전체 폭에 감도 곡선을 폅니다':
       'Spread the curve across the whole screen instead of clamping at the edges.',

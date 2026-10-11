@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../data/archive_cache.dart';
+import '../data/folder_prefs_store.dart';
 import '../data/photos_repository.dart';
 import '../data/app_text.dart';
 import '../data/settings_store.dart';
@@ -661,6 +662,24 @@ class SettingsScreen extends StatelessWidget {
                   s.setScrubberMinSensitivityPercent(_sensitivityFromSlider(v)),
             ),
             const Divider(),
+            _SectionHeader(tr('폴더별 설정')),
+            _SliderRow(
+              icon: Icons.folder_special_outlined,
+              title: tr('폴더별 설정 기억 개수'),
+              valueText: '${s.folderPrefsLimit}${tr('개')}',
+              value: s.folderPrefsLimit.toDouble(),
+              min: 50,
+              max: 2000,
+              divisions: 39,
+              sliderLabel: '${s.folderPrefsLimit}${tr('개')}',
+              hint: tr('폴더마다 기억하는 정렬·보기 방식 개수입니다. 넘으면 오래된 것부터 지웁니다.'),
+              onChanged: (double v) {
+                s.setFolderPrefsLimit(v.round());
+                FolderPrefsStore.instance.applyLimit();
+              },
+            ),
+            const _FolderPrefsRow(),
+            const Divider(),
             _SectionHeader(tr('리딩(리더)')),
             SwitchListTile(
               secondary: const Icon(Icons.menu_book_outlined),
@@ -825,6 +844,63 @@ class _NetworkCacheRowState extends State<_NetworkCacheRow> {
               : TextButton(onPressed: _clear, child: Text(tr('비우기'))),
         ),
       ],
+    );
+  }
+}
+
+/// 폴더별로 기억한 정렬·보기 설정을 지우는 줄.
+class _FolderPrefsRow extends StatefulWidget {
+  const _FolderPrefsRow();
+
+  @override
+  State<_FolderPrefsRow> createState() => _FolderPrefsRowState();
+}
+
+class _FolderPrefsRowState extends State<_FolderPrefsRow> {
+  bool _busy = false;
+
+  Future<void> _clear() async {
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(tr('폴더별 설정 지우기')),
+        content: Text(tr('기억해 둔 폴더별 정렬·보기 설정을 모두 지웁니다.')),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: Text(tr('취소')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: Text(tr('지우기')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    await FolderPrefsStore.instance.clearAll();
+    if (!mounted) return;
+    setState(() => _busy = false);
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(tr('폴더별 설정을 지웠습니다'))));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final int n = FolderPrefsStore.instance.count;
+    return ListTile(
+      key: const Key('settings_folder_prefs'),
+      leading: const Icon(Icons.cleaning_services_outlined),
+      title: Text(tr('폴더별 설정 지우기')),
+      subtitle: Text(tr('저장된 폴더: {n}개').replaceAll('{n}', '$n')),
+      trailing: _busy
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : TextButton(onPressed: _clear, child: Text(tr('지우기'))),
     );
   }
 }

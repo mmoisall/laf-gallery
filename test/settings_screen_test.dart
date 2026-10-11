@@ -133,8 +133,9 @@ void main() {
   testWidgets('항목 개수와 갤러리모드 묶음이 유지된다', (WidgetTester tester) async {
     await _pump(tester);
 
-    // 슬라이더: 갤러리 보기/열 수, 라벨 옵션(글자 크기 포함), 스크러버 3종, 미리보기 장수.
-    expect(find.byType(Slider), findsNWidgets(14));
+    // 슬라이더: 갤러리 보기/열 수, 라벨 옵션(글자 크기 포함), 스크러버 3종,
+    // 폴더별 설정 기억 개수, 미리보기 장수.
+    expect(find.byType(Slider), findsNWidgets(15));
     // 스위치 항목 7개(밝은 배경 반전·폴더/파일 구분·2페이지·여백 자르기·기록·마지막 탭·미리보기 흐름).
     expect(find.byType(SwitchListTile, skipOffstage: false), findsNWidgets(10));
 

@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/external_open.dart';
 import 'package:laf_gallery/data/favorites_store.dart';
+import 'package:laf_gallery/data/folder_prefs_store.dart';
+import 'package:laf_gallery/data/local_sort.dart';
 import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/book_gallery_screen.dart';
@@ -102,6 +104,7 @@ void main() {
     // 선택모드의 즐겨찾기, 책 미리보기가 쓰는 저장소를 준비한다.
     await FavoritesStore.init();
     await HistoryStore.init();
+    await FolderPrefsStore.init();
 
     root = Directory.systemTemp.createTempSync('laf_gmode');
     Directory('${root.path}${_sep}sub').createSync();
@@ -912,5 +915,30 @@ void main() {
       find.descendant(of: button, matching: find.byIcon(Icons.view_day)),
       findsOneWidget,
     );
+  });
+
+  testWidgets('정렬을 바꾸면 하단 바가 뜨고 전역 기본값으로도 지정할 수 있다', (
+    WidgetTester tester,
+  ) async {
+    await _boot(tester, _screen(startPath: root.path));
+    expect(find.byKey(const Key('folder_pref_bar')), findsNothing);
+
+    // 정렬 팝업에서 '크기'를 고른다.
+    await tester.tap(find.byTooltip('정렬'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.widgetWithText(CheckedPopupMenuItem<String>, '크기'),
+    );
+    await tester.pumpAndSettle();
+
+    // 폴더 기록이 생기고 안내 바가 뜬다.
+    expect(find.byKey(const Key('folder_pref_bar')), findsOneWidget);
+    expect(FolderPrefsStore.instance.count, 1);
+
+    // '전역 기본값으로도'를 누르면 전역 정렬이 바뀌고 바가 닫힌다.
+    await tester.tap(find.byKey(const Key('folder_pref_global')));
+    await tester.pumpAndSettle();
+    expect(SettingsStore.instance.gallerySortBy, LocalSortBy.size);
+    expect(find.byKey(const Key('folder_pref_bar')), findsNothing);
   });
 }

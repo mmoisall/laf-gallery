@@ -13,6 +13,7 @@ import '../data/external_open.dart';
 import '../data/favorites_store.dart';
 import '../data/file_kinds.dart';
 import '../data/file_times.dart';
+import '../data/folder_prefs_store.dart';
 import '../data/image_size_probe.dart';
 import '../data/local_fs.dart';
 import '../data/path_utils.dart';
@@ -139,6 +140,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   LocalSortBy _sortBy = LocalSortBy.name;
   bool _sortAsc = true;
+
+  /// 정렬을 바꿨을 때 잠깐 떴다 사라지는 폴더 기억 안내 바.
+  bool _folderPrefBarVisible = false;
+  String _folderPrefBarLabel = '';
+  Timer? _folderPrefBarTimer;
 
   /// 경로별 생성 시각(ms) 캐시. 네이티브 조회가 없으면 비어 있다.
   final Map<String, int> _createdMs = <String, int>{};
@@ -560,6 +566,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final LocalFsSource? src = _source;
     if (src is NetFsSource) src.dispose();
     _holdTimer?.cancel();
+    _folderPrefBarTimer?.cancel();
     _searchCtrl.dispose();
     _scroll.dispose();
     super.dispose();
@@ -650,6 +657,126 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
 
   GalleryEntry get _current => _navStack[_navIndex];
 
+  /// 현재 소스의 네트워크 서버 id(로컬이면 null).
+  String? get _serverId {
+    final LocalFsSource? src = _source;
+    return src is NetFsSource ? src.server.id : null;
+  }
+
+  /// 현재 폴더를 소스별로 구분하는 저장 키.
+  String get _scopeKey => folderScopeKey(
+    _source,
+    _navStack.isEmpty ? '' : _current.path,
+    serverId: _serverId,
+  );
+
+  /// 정렬 기준의 표시 이름.
+  String _sortLabel(LocalSortBy by) => switch (by) {
+    LocalSortBy.name => tr('이름'),
+    LocalSortBy.size => tr('크기'),
+    LocalSortBy.type => tr('종류'),
+    LocalSortBy.date => tr('수정된 날짜'),
+    LocalSortBy.created => tr('생성된 날짜'),
+  };
+
+  /// 정렬 팝업 값 → 정렬 기준.
+  LocalSortBy _sortByForValue(String v) => switch (v) {
+    'size' => LocalSortBy.size,
+    'type' => LocalSortBy.type,
+    'date' => LocalSortBy.date,
+    'created' => LocalSortBy.created,
+    _ => LocalSortBy.name,
+  };
+
+  /// 정렬을 바꾸고 현재 폴더 기록으로 남긴다.
+  void _setSort({LocalSortBy? by, bool? asc}) {
+    setState(() {
+      if (by != null) _sortBy = by;
+      if (asc != null) _sortAsc = asc;
+    });
+    _rememberSortForFolder();
+  }
+
+  /// 현재 정렬을 이 폴더의 기록으로 남긴다.
+  ///
+  /// 전역 기본값과 같아지면 불필요한 기록을 지운다.
+  void _rememberSortForFolder() {
+    final FolderPrefsStore store = FolderPrefsStore.instance;
+    final String key = _scopeKey;
+    final SettingsStore s = SettingsStore.instance;
+    if (_sortBy == store.globalSortBy && _sortAsc == store.globalSortAsc) {
+      store.remove(key);
+    } else {
+      store.put(
+        key,
+        FolderPrefs(
+          by: _sortBy,
+          asc: _sortAsc,
+          mode: s.entryViewMode,
+          kind: s.entryStaggerKind,
+          cols: s.entryColumns,
+        ),
+      );
+    }
+    _showFolderPrefBar(_sortLabel(_sortBy));
+  }
+
+  /// 폴더를 열 때 저장된 보기 방식을 앱 설정에 반영한다.
+  void _applyFolderViewPrefs(FolderPrefs pref) {
+    final SettingsStore s = SettingsStore.instance;
+    // 엇갈림 종류를 먼저 넣어야(강제 staggered) 마지막 모드 지정이 이긴다.
+    s.setEntryStaggerKind(pref.kind);
+    s.setEntryViewMode(pref.mode);
+    s.setEntryColumns(pref.cols);
+  }
+
+  /// 보기 방식/열 수가 바뀌면 그 폴더의 기록이 있을 때만 갱신한다.
+  void _syncFolderViewPrefs() {
+    if (_navStack.isEmpty) return;
+    final FolderPrefsStore store = FolderPrefsStore.instance;
+    final String key = _scopeKey;
+    final FolderPrefs? existing = store.get(key);
+    if (existing == null) return;
+    final SettingsStore s = SettingsStore.instance;
+    store.put(
+      key,
+      existing.copyWith(
+        mode: s.entryViewMode,
+        kind: s.entryStaggerKind,
+        cols: s.entryColumns,
+      ),
+    );
+  }
+
+  /// 잠깐 뜨는 폴더 기억 안내 바를 보여 준다(5초 뒤 자동으로 닫힌다).
+  void _showFolderPrefBar(String label) {
+    _folderPrefBarTimer?.cancel();
+    setState(() {
+      _folderPrefBarVisible = true;
+      _folderPrefBarLabel = label;
+    });
+    _folderPrefBarTimer = Timer(const Duration(seconds: 5), () {
+      if (!mounted) return;
+      setState(() => _folderPrefBarVisible = false);
+    });
+  }
+
+  /// 안내 바를 닫는다.
+  void _hideFolderPrefBar() {
+    _folderPrefBarTimer?.cancel();
+    _folderPrefBarTimer = null;
+    if (!_folderPrefBarVisible) return;
+    setState(() => _folderPrefBarVisible = false);
+  }
+
+  /// 지금 정렬을 전역 기본값으로 지정하고 폴더 기록을 지운다.
+  void _makeGlobalSort() {
+    FolderPrefsStore.instance.setGlobalSort(_sortBy, _sortAsc);
+    FolderPrefsStore.instance.remove(_scopeKey);
+    _hideFolderPrefBar();
+    _toast(tr('전역 기본 정렬로 지정했습니다'));
+  }
+
   /// 폴더를 옮길 때마다 마지막 위치를 저장한다(탐색기의 '마지막 위치' 모드용).
   ///
   /// 네트워크 소스는 로컬 루트 id로 다시 열 수 없으므로 저장하지 않는다.
@@ -673,10 +800,22 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     _rememberLocation();
     _highlightFrames = 0;
     _highlightJumps = 0;
+    _hideFolderPrefBar();
+    // 폴더 기록이 있으면 그 정렬/보기 방식을, 없으면 전역 기본 정렬을 쓴다.
+    final FolderPrefsStore folderStore = FolderPrefsStore.instance;
+    final FolderPrefs? pref = folderStore.get(_scopeKey);
     setState(() {
       _loading = true;
       _error = null;
+      if (pref != null) {
+        _sortBy = pref.by;
+        _sortAsc = pref.asc;
+      } else {
+        _sortBy = folderStore.globalSortBy;
+        _sortAsc = folderStore.globalSortAsc;
+      }
     });
+    if (pref != null) _applyFolderViewPrefs(pref);
     final String path = _current.path;
     try {
       final List<LocalEntry> list = await src.list(path);
@@ -2396,6 +2535,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
+            _folderPrefBarSlot(context),
             if (_searching)
               Padding(
                 padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
@@ -2448,7 +2588,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                               tooltip: tr('이 폴더에 새 폴더 만들기'),
                               onPressed: _actNewFolder,
                             ),
-                          tileViewButton(s),
+                          tileViewButton(
+                            s,
+                            onSelected: (_) => _syncFolderViewPrefs(),
+                          ),
                           _toolIcon(
                             label: s.galleryAxis == GalleryAxis.vertical
                                 ? tr('세로 스크롤')
@@ -2469,21 +2612,11 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                             icon: const Icon(Icons.sort),
                             tooltip: tr('정렬'),
                             onSelected: (String v) {
-                              setState(() {
-                                if (v == 'asc' || v == 'desc') {
-                                  _sortAsc = v == 'asc';
-                                } else if (v == 'name') {
-                                  _sortBy = LocalSortBy.name;
-                                } else if (v == 'size') {
-                                  _sortBy = LocalSortBy.size;
-                                } else if (v == 'type') {
-                                  _sortBy = LocalSortBy.type;
-                                } else if (v == 'date') {
-                                  _sortBy = LocalSortBy.date;
-                                } else if (v == 'created') {
-                                  _sortBy = LocalSortBy.created;
-                                }
-                              });
+                              if (v == 'asc' || v == 'desc') {
+                                _setSort(asc: v == 'asc');
+                              } else {
+                                _setSort(by: _sortByForValue(v));
+                              }
                             },
                             itemBuilder: (BuildContext context) =>
                                 <PopupMenuEntry<String>>[
@@ -2528,12 +2661,18 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                           _toolIcon(
                             label: tr('줌 아웃'),
                             icon: Icons.zoom_out,
-                            onPressed: s.zoomOutEntries,
+                            onPressed: () {
+                              s.zoomOutEntries();
+                              _syncFolderViewPrefs();
+                            },
                           ),
                           _toolIcon(
                             label: tr('줌 인'),
                             icon: Icons.zoom_in,
-                            onPressed: s.zoomInEntries,
+                            onPressed: () {
+                              s.zoomInEntries();
+                              _syncFolderViewPrefs();
+                            },
                           ),
                           _toolIcon(
                             label: s.galleryContentLabels
@@ -2575,6 +2714,62 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                   ),
                 ],
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// 툴바 바로 위에 자리하는 안내 바(숨김일 때는 높이가 0으로 접힌다).
+  Widget _folderPrefBarSlot(BuildContext context) {
+    return AnimatedSize(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOut,
+      alignment: Alignment.bottomCenter,
+      child: _folderPrefBarVisible
+          ? _folderPrefBar(context)
+          : const SizedBox(width: double.infinity),
+    );
+  }
+
+  /// '이 폴더는 {v}로 기억' 안내 바.
+  Widget _folderPrefBar(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Material(
+      key: const Key('folder_pref_bar'),
+      color: scheme.secondaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 4, 0),
+        child: Row(
+          children: <Widget>[
+            Icon(
+              Icons.bookmark_added_outlined,
+              size: 18,
+              color: scheme.onSecondaryContainer,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                tr('이 폴더는 {v}로 기억').replaceAll('{v}', _folderPrefBarLabel),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: scheme.onSecondaryContainer,
+                ),
+              ),
+            ),
+            TextButton(
+              key: const Key('folder_pref_global'),
+              onPressed: _makeGlobalSort,
+              child: Text(tr('전역 기본값으로도')),
+            ),
+            IconButton(
+              key: const Key('folder_pref_close'),
+              tooltip: tr('닫기'),
+              icon: const Icon(Icons.close, size: 18),
+              onPressed: _hideFolderPrefBar,
             ),
           ],
         ),
