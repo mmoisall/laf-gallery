@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../data/albums_store.dart';
 import '../data/app_text.dart';
 import '../data/gallery_request.dart';
+import '../data/settings_store.dart';
+import '../data/local_fs.dart';
 import '../data/usb_storage.dart';
 import '../data/network_store.dart';
 import '../widgets/shell_insets.dart';
@@ -22,11 +24,55 @@ class HomeScreen extends StatelessWidget {
 
   const HomeScreen({super.key, required this.onOpenInExplorer});
 
+  /// 클라우드 폴더 추가: 안드로이드 문서 공급자(드라이브·Nextcloud 등)를
+  /// 시스템 파일 선택기로 골라 저장공간으로 등록하고 탐색기로 연다.
+  Future<void> _addCloudFolder(
+    BuildContext context,
+    ValueChanged<GalleryRequest> onOpenInExplorer,
+  ) async {
+    final LocalEntry? picked = await SafFsSource.open();
+    if (picked == null) return; // 취소
+    SettingsStore.instance.setFsSource(
+      'saf',
+      uri: picked.id,
+      name: picked.name,
+    );
+    if (!context.mounted) return;
+    onOpenInExplorer(const GalleryRequest.folder());
+    _toast(
+      context,
+      tr('{name} 폴더를 클라우드 저장공간으로 열었습니다').replaceAll(
+        '{name}',
+        picked.name,
+      ),
+    );
+  }
+
   /// USB/외부 저장소 열기: 없으면 안내, 하나면 바로, 여럿이면 고르게 한다.
   Future<void> _openUsb(
     BuildContext context,
     ValueChanged<GalleryRequest> onOpenInExplorer,
   ) async {
+    // SAF 폴더 모드에서는 경로(/storage/…)로 열 수 없다. 토스트로 안내하고
+    // 원하면 '내 기기(전체 파일 접근)' 모드로 바로 바꿔 준다.
+    if (SettingsStore.instance.fsMode != 'direct') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            tr('USB/외부 저장소는 "내 기기(전체 파일 접근)" 모드에서 열 수 있습니다'),
+          ),
+          duration: const Duration(seconds: 4),
+          action: SnackBarAction(
+            label: tr('모드 바꾸기'),
+            onPressed: () {
+              SettingsStore.instance.setFsSource('direct');
+              _toast(context, tr('파일 접근 모드를 "내 기기"로 바꿨습니다'));
+            },
+          ),
+        ),
+      );
+      return;
+    }
     // 저장소 접근 권한(전체 파일 접근)을 먼저 확보한다.
     final bool allowed = await ensureStorageAccess();
     if (!context.mounted) return;
@@ -203,8 +249,8 @@ class HomeScreen extends StatelessWidget {
                   _HomeItem(
                     icon: Icons.cloud_outlined,
                     label: tr('클라우드'),
-                    subtitle: tr('구글 드라이브 등'),
-                    onTap: () => _toast(context, tr('클라우드 연동은 준비 중입니다.')),
+                    subtitle: tr('드라이브 · Nextcloud 등'),
+                    onTap: () => _addCloudFolder(context, onOpenInExplorer),
                   ),
                 ],
               ),
