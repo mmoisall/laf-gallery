@@ -149,9 +149,9 @@ void main() {
     WidgetTester tester,
   ) async {
     // 사진이 든 폴더와, 글자만 든 폴더를 하나씩 만든다.
-    final Directory pics = Directory('\${root.path}\${_sep}pics')
+    final Directory pics = Directory('${root.path}${_sep}pics')
       ..createSync(recursive: true);
-    File('\${pics.path}\${_sep}pic.png').writeAsBytesSync(_png);
+    File('${pics.path}${_sep}pic.png').writeAsBytesSync(_png);
 
     await _boot(tester, _screen(startPath: root.path, mediaOnly: true));
     // 폴더 확인은 백그라운드라 잠깐 기다린다.

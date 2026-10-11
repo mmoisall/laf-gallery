@@ -200,7 +200,7 @@ void main() {
   testWidgets('같은 네트워크 파일은 디스크 캐시에서 다시 쓴다(재다운로드 없음)',
       (WidgetTester tester) async {
     ThumbDiskCache.debugDirOverride =
-        Directory('\${cacheDir.path}\${Platform.pathSeparator}thumbs');
+        Directory('${cacheDir.path}${Platform.pathSeparator}thumbs');
     await ThumbDiskCache.init();
     // 상한을 크게 두어 이 테스트에서는 지워지지 않게 한다.
     ThumbDiskCache.instance.maxBytes = 10 * 1024 * 1024;
@@ -244,7 +244,7 @@ void main() {
       (WidgetTester tester) async {
     await AspectStore.init();
     ThumbDiskCache.debugDirOverride =
-        Directory('\${cacheDir.path}\${Platform.pathSeparator}thumbs');
+        Directory('${cacheDir.path}${Platform.pathSeparator}thumbs');
     await ThumbDiskCache.init();
     SettingsStore.instance.setEntryViewMode(EntryViewMode.staggered);
 

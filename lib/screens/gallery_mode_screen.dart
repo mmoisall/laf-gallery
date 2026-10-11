@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -1595,7 +1596,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       // 자기 자신이나 그 하위 폴더로는 넣지 않는다.
       if (e.isDir &&
           (dest == e.path ||
-              dest.startsWith('\$\{e.path}\${Platform.pathSeparator}'))) {
+              dest.startsWith('${e.path}${Platform.pathSeparator}'))) {
         failed++;
         continue;
       }

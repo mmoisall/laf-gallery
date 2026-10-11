@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/albums_store.dart';
 import '../data/app_text.dart';
 import '../data/gallery_request.dart';
+import '../data/usb_storage.dart';
 import '../data/network_store.dart';
 import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
@@ -20,6 +21,67 @@ class HomeScreen extends StatelessWidget {
   final ValueChanged<GalleryRequest> onOpenInExplorer;
 
   const HomeScreen({super.key, required this.onOpenInExplorer});
+
+  /// USB/외부 저장소 열기: 없으면 안내, 하나면 바로, 여럿이면 고르게 한다.
+  Future<void> _openUsb(
+    BuildContext context,
+    ValueChanged<GalleryRequest> onOpenInExplorer,
+  ) async {
+    // 저장소 접근 권한(전체 파일 접근)을 먼저 확보한다.
+    final bool allowed = await ensureStorageAccess();
+    if (!context.mounted) return;
+    if (!allowed) {
+      _toast(context, tr('저장소 접근 권한이 필요합니다'));
+      return;
+    }
+    final List<String> volumes = await usbStoragePaths();
+    if (!context.mounted) return;
+    if (volumes.isEmpty) {
+      _toast(context, tr('USB/외부 저장소를 찾을 수 없습니다'));
+      return;
+    }
+    if (volumes.length == 1) {
+      onOpenInExplorer(GalleryRequest.folder(volumes.first));
+      return;
+    }
+    final String? picked = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext sheet) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  tr('열 저장소 선택'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            for (final String path in volumes)
+              ListTile(
+                leading: const Icon(Icons.usb),
+                title: Text(_volumeName(path)),
+                subtitle: Text(path, maxLines: 1, overflow: TextOverflow.ellipsis),
+                onTap: () => Navigator.of(sheet).pop(path),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+    onOpenInExplorer(GalleryRequest.folder(picked));
+  }
+
+  /// 경로에서 볼륨 이름만 뽑는다.
+  String _volumeName(String path) {
+    final int i = path.lastIndexOf('/');
+    return i < 0 || i == path.length - 1 ? path : path.substring(i + 1);
+  }
 
   void _toast(BuildContext context, String message) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -135,11 +197,8 @@ class HomeScreen extends StatelessWidget {
                   _HomeItem(
                     icon: Icons.usb,
                     label: 'USB',
-                    subtitle: tr('OTG 저장소'),
-                    onTap: () => _toast(
-                      context,
-                      tr('USB 저장소는 탐색기 갤러리모드에서 폴더로 접근합니다.'),
-                    ),
+                    subtitle: tr('OTG · 외부 저장소'),
+                    onTap: () => _openUsb(context, onOpenInExplorer),
                   ),
                   _HomeItem(
                     icon: Icons.cloud_outlined,

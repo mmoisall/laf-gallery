@@ -98,7 +98,7 @@ void main() {
     final List<File> files = <File>[];
     for (int i = 0; i < 4; i++) {
       files.add(
-        File('\${root.path}\${Platform.pathSeparator}p$i.png')
+        File('${root.path}${Platform.pathSeparator}p$i.png')
           ..writeAsBytesSync(await _noisyPng(300, 300)),
       );
     }
