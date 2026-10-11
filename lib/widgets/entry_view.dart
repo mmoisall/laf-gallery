@@ -1228,9 +1228,17 @@ class _StaggeredSliver extends StatelessWidget {
       columns: columns,
       width: flowWidth,
     ));
+    // 총 길이를 정확히 알려 준다.
+    //
+    // 기본 동작은 지금까지 지은 항목들의 평균으로 최대 스크롤 길이를 **추정**한다.
+    // 가변 높이(스태거드)에서는 스크롤할 때마다 그 추정치가 달라지고, 스크러버가
+    // '진행도 × 최대길이'로 점프할 때 픽셀이 왔다갔다해 화면이 번갈아 보인다.
+    final double totalExtent = bands.isEmpty ? 0 : bands.last.bottom;
     return SliverList(
-      delegate: SliverChildBuilderDelegate(
-        (BuildContext context, int i) {
+      delegate: _BandedChildDelegate(
+        totalExtent: totalExtent,
+        childCount: bands.length,
+        builder: (BuildContext context, int i) {
           final TileBand band = bands[i];
           final double gap = i + 1 < bands.length
               ? (bands[i + 1].top - band.bottom).clamp(0.0, double.infinity)
@@ -1254,10 +1262,28 @@ class _StaggeredSliver extends StatelessWidget {
             ),
           );
         },
-        childCount: bands.length,
       ),
     );
   }
+}
+
+/// 총 길이를 아는 자식 델리게이트(추정 대신 정확한 값을 돌려준다).
+class _BandedChildDelegate extends SliverChildBuilderDelegate {
+  _BandedChildDelegate({
+    required NullableIndexedWidgetBuilder builder,
+    required int childCount,
+    required this.totalExtent,
+  }) : super(builder, childCount: childCount);
+
+  final double totalExtent;
+
+  @override
+  double? estimateMaxScrollOffset(
+    int firstIndex,
+    int lastIndex,
+    double leadingScrollOffset,
+    double trailingScrollOffset,
+  ) => totalExtent;
 }
 
 /// 목록 한 줄(그룹 헤더 또는 항목).

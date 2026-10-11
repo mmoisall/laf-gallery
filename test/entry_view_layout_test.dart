@@ -331,5 +331,45 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byType(CustomScrollView), findsOneWidget);
     });
+
+  testWidgets('스태거드 최대 스크롤 길이는 스크롤 위치와 무관하게 일정하다', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: EntryView(
+            items: _items(600, aspect: (int i) => i < 40 ? 4 : 0.5),
+            mode: EntryViewMode.staggered,
+            columns: 3,
+            axis: Axis.vertical,
+            staggerKind: StaggerKind.vertical,
+            thumbBuilder: (EntryItem item, double extent) =>
+                SizedBox(width: extent, height: extent),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final ScrollableState scrollable = tester.state<ScrollableState>(
+      find.byType(Scrollable).first,
+    );
+    final ScrollPosition pos = scrollable.position;
+    final double atTop = pos.maxScrollExtent;
+    expect(atTop, greaterThan(0));
+
+    // 중간/끝으로 이동해도 총 길이가 변하면 안 된다(스크러버가 진행도로 점프할 때
+    // 길이가 흔들리면 픽셀이 왔다갔다해 화면이 번갈아 보인다).
+    pos.jumpTo(atTop / 2);
+    await tester.pump();
+    expect(pos.maxScrollExtent, closeTo(atTop, 0.5));
+    pos.jumpTo(atTop);
+    await tester.pump();
+    expect(pos.maxScrollExtent, closeTo(atTop, 0.5));
+    pos.jumpTo(0);
+    await tester.pump();
+    expect(pos.maxScrollExtent, closeTo(atTop, 0.5));
+  });
   });
 }
