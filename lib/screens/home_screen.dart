@@ -231,7 +231,7 @@ class HomeScreen extends StatelessWidget {
                   _HomeItem(
                     icon: Icons.dns_outlined,
                     label: tr('네트워크'),
-                    subtitle: 'SMB · FTP · SSH',
+                    subtitle: 'SMB · FTP · WebDAV',
                     onTap: () => _pushHere(
                       context,
                       NetworkServersScreen(

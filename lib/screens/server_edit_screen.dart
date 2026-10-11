@@ -71,7 +71,8 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
       name: name,
       protocol: _protocol,
       host: _host.text.trim(),
-      port: int.tryParse(_port.text.trim()) ?? 0,
+      // WebDAV는 주소에 포트가 들어가므로 저장하지 않는다.
+      port: _protocol == 'webdav' ? 0 : (int.tryParse(_port.text.trim()) ?? 0),
       user: _user.text,
       pass: _pass.text,
       root: _root.text.trim(),
@@ -93,6 +94,7 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
               segments: const <ButtonSegment<String>>[
                 ButtonSegment<String>(value: 'ftp', label: Text('FTP')),
                 ButtonSegment<String>(value: 'smb', label: Text('SMB')),
+                ButtonSegment<String>(value: 'webdav', label: Text('WebDAV')),
               ],
               selected: <String>{_protocol},
               onSelectionChanged: (Set<String> v) =>
@@ -106,19 +108,26 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
             TextField(
               controller: _host,
               decoration: InputDecoration(
-                  labelText: tr('호스트 (IP/도메인)'),
-                  hintText: '192.168.0.10'),
+                labelText: _protocol == 'webdav'
+                    ? tr('URL (예: https://server/dav)')
+                    : tr('호스트 (IP/도메인)'),
+                hintText:
+                    _protocol == 'webdav' ? 'https://server/dav' : '192.168.0.10',
+              ),
               keyboardType: TextInputType.url,
             ),
-            TextField(
-              controller: _port,
-              keyboardType: TextInputType.number,
-              decoration: InputDecoration(
-                labelText:
-                    _protocol == 'smb' ? tr('포트 (기본 445)') : tr('포트 (기본 21)'),
-                hintText: _protocol == 'smb' ? '445' : '21',
+            // WebDAV는 주소에 포트가 들어가고, URL 경로가 곧 시작 경로다.
+            if (_protocol != 'webdav')
+              TextField(
+                controller: _port,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: _protocol == 'smb'
+                      ? tr('포트 (기본 445)')
+                      : tr('포트 (기본 21)'),
+                  hintText: _protocol == 'smb' ? '445' : '21',
+                ),
               ),
-            ),
             TextField(
               controller: _user,
               decoration: InputDecoration(
@@ -129,12 +138,13 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
               obscureText: true,
               decoration: InputDecoration(labelText: tr('비밀번호')),
             ),
-            TextField(
-              controller: _root,
-              decoration: InputDecoration(
-                  labelText: tr('시작 경로'),
-                  hintText: tr('FTP: /  · SMB: 공유이름(비우면 공유 목록)')),
-            ),
+            if (_protocol != 'webdav')
+              TextField(
+                controller: _root,
+                decoration: InputDecoration(
+                    labelText: tr('시작 경로'),
+                    hintText: tr('FTP: /  · SMB: 공유이름(비우면 공유 목록)')),
+              ),
             if (_protocol == 'smb') ...<Widget>[
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,

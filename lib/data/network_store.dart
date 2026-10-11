@@ -2,11 +2,15 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// A saved SMB/FTP server connection.
+/// A saved SMB/FTP/WebDAV server connection.
 class SavedServer {
   final String id;
   String name;
-  String protocol; // 'smb' | 'ftp'
+  /// 'smb' | 'ftp' | 'webdav'.
+  ///
+  /// WebDAV는 [host]에 `https://server/dav` 꼴 URL을 그대로 담고
+  /// [port]는 쓰지 않는다(0).
+  String protocol;
   String host;
   int port;
   String user;

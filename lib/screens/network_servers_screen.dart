@@ -5,7 +5,7 @@ import '../data/network_store.dart';
 import 'network_browser_screen.dart';
 import 'server_edit_screen.dart';
 
-/// 저장된 SMB/FTP 서버 목록을 보여주는 화면.
+/// 저장된 SMB/FTP/WebDAV 서버 목록을 보여주는 화면.
 class NetworkServersScreen extends StatefulWidget {
   /// 서버를 갤러리모드로 열 때 부른다. 없으면 목록형 브라우저를 띄운다.
   final ValueChanged<SavedServer>? onOpenServer;
@@ -88,7 +88,7 @@ class _NetworkServersScreenState extends State<NetworkServersScreen> {
                 ListTile(
                   leading: const Icon(Icons.add_circle_outline),
                   title: Text(tr('서버 추가')),
-                  subtitle: Text(tr('SMB / FTP 연결')),
+                  subtitle: Text(tr('SMB / FTP / WebDAV 연결')),
                   onTap: _addServer,
                 ),
               ],
@@ -114,12 +114,17 @@ class _ServerTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bool smb = server.protocol == 'smb';
+    final String p = server.protocol;
+    final IconData icon = p == 'smb'
+        ? Icons.lan_outlined
+        : p == 'webdav'
+            ? Icons.cloud_sync_outlined
+            : Icons.cloud_outlined;
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: const Color(0xFF1E88E5).withValues(alpha: 0.15),
         child: Icon(
-          smb ? Icons.lan_outlined : Icons.cloud_outlined,
+          icon,
           color: const Color(0xFF1E88E5),
         ),
       ),
