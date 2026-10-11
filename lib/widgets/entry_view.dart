@@ -76,6 +76,21 @@ EdgeInsets _gridPad(EdgeInsets extra) => EdgeInsets.fromLTRB(
       extra.bottom + _kGridPadding.bottom,
     );
 
+/// 미로딩 자리 항목의 id 접두사(썸네일 대신 빈 칸으로 그린다).
+const String _kPendingIdPrefix = '\u0000pending:';
+
+bool _isPendingId(String id) => id.startsWith(_kPendingIdPrefix);
+
+/// 목록 끝에 미로딩 자리를 덧붙인다(정사각·그룹 없음 → 마지막 실행에 붙는다).
+List<EntryItem> _withPending(List<EntryItem> items, int count) {
+  if (count <= 0) return items;
+  return <EntryItem>[
+    ...items,
+    for (int i = 0; i < count; i++)
+      EntryItem(id: '$_kPendingIdPrefix$i', title: '', aspect: 1, showLabel: false),
+  ];
+}
+
 /// 보기 모드에 따라 목록을 그리는 공용 위젯.
 class EntryView extends StatelessWidget {
   final List<EntryItem> items;
@@ -86,6 +101,9 @@ class EntryView extends StatelessWidget {
 
   /// 타일(그리드/스태거드) 안에 그릴 썸네일. extent는 타일 한 변(논리 px).
   final Widget Function(EntryItem item, double extent)? thumbBuilder;
+
+  /// 아직 불러오지 않은 항목 수. 목록 끝에 같은 크기의 빈 자리로 깔아둔다.
+  final int pendingCount;
 
   final VoidCallback? onZoomOut;
   final VoidCallback? onZoomIn;
@@ -133,6 +151,7 @@ class EntryView extends StatelessWidget {
     this.columns = 4,
     this.empty,
     this.thumbBuilder,
+    this.pendingCount = 0,
     this.tileKey,
     this.onZoomOut,
     this.onZoomIn,
@@ -177,7 +196,8 @@ class EntryView extends StatelessWidget {
   // --- grid ---------------------------------------------------------------
 
   Widget _buildGrid(BuildContext context) {
-    final List<_GroupRun> runs = _groupRuns(items);
+    final List<EntryItem> listed = _withPending(items, pendingCount);
+    final List<_GroupRun> runs = _groupRuns(listed);
     final bool grouped = runs.any((_GroupRun r) => r.label != null);
     if (!grouped) {
       return CustomScrollView(
@@ -192,9 +212,9 @@ class EntryView extends StatelessWidget {
             padding: _gridPad(scrollPadding),
             sliver: SliverGrid.builder(
               gridDelegate: _gridDelegate(_cols),
-              itemCount: items.length,
+              itemCount: listed.length,
               itemBuilder: (BuildContext c, int i) =>
-                  _tile(context, items[i], _approxExtent(c)),
+                  _tile(context, listed[i], _approxExtent(c)),
             ),
           ),
         ],
@@ -253,7 +273,8 @@ class EntryView extends StatelessWidget {
   // --- staggered ----------------------------------------------------------
 
   Widget _buildStaggered(BuildContext context) {
-    final List<_GroupRun> runs = _groupRuns(items);
+    final List<EntryItem> listed = _withPending(items, pendingCount);
+    final List<_GroupRun> runs = _groupRuns(listed);
     final bool grouped = runs.any((_GroupRun r) => r.label != null);
     final double flowWidth = _flowWidth(context);
     if (!grouped) {
@@ -268,7 +289,7 @@ class EntryView extends StatelessWidget {
           SliverPadding(
             padding: _gridPad(scrollPadding),
             sliver: _StaggeredSliver(
-              items: items,
+              items: listed,
               columns: _cols,
               flowWidth: flowWidth,
               axis: axis,
@@ -499,8 +520,23 @@ class EntryView extends StatelessWidget {
     return tk == null ? tile : KeyedSubtree(key: tk, child: tile);
   }
 
-  Widget _tile(BuildContext context, EntryItem item, double extent) =>
-      _withTileKey(item, _tileInner(context, item, extent));
+  Widget _tile(BuildContext context, EntryItem item, double extent) {
+    if (_isPendingId(item.id)) {
+      return _withTileKey(item, _pendingTile(context));
+    }
+    return _withTileKey(item, _tileInner(context, item, extent));
+  }
+
+  /// 아직 불러오지 않은 자리(회색 빈칸).
+  Widget _pendingTile(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: ColoredBox(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+      ),
+    );
+  }
 
   Widget _tileInner(BuildContext context, EntryItem item, double extent) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
@@ -708,7 +744,11 @@ EntryViewScrollMetrics measureEntryViewScroll({
   required Axis axis,
   required Size viewportSize,
   required EdgeInsets scrollPadding,
+  int pendingCount = 0,
 }) {
+  if (pendingCount > 0) {
+    items = _withPending(items, pendingCount);
+  }
   final bool vertical = axis == Axis.vertical;
   final double viewportExtent = _nonNegativeFinite(
     vertical ? viewportSize.height : viewportSize.width,

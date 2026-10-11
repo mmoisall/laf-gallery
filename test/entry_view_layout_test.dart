@@ -371,5 +371,32 @@ void main() {
     await tester.pump();
     expect(pos.maxScrollExtent, closeTo(atTop, 0.5));
   });
+
+  testWidgets('pendingCount 만큼 목록 끝에 자리표시가 붙고 썸네일은 만들지 않는다', (
+    WidgetTester tester,
+  ) async {
+    int built = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: EntryView(
+            items: _items(12),
+            pendingCount: 3,
+            mode: EntryViewMode.grid,
+            columns: 3,
+            axis: Axis.vertical,
+            thumbBuilder: (EntryItem item, double extent) {
+              built += 1;
+              return SizedBox(width: extent, height: extent);
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    // 실제 항목 12개만 썸네일을 만든다(자리표시는 만들지 않음).
+    expect(built, 12);
+    expect(find.byType(SizedBox), findsWidgets);
+  });
   });
 }
