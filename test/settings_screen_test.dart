@@ -88,7 +88,8 @@ void main() {
     expect(find.text('목록 보기'), findsOneWidget);
     expect(find.text('목록 열 개수'), findsOneWidget);
     expect(find.text('갤러리 행/열 개수'), findsOneWidget);
-    expect(find.text('갤러리 배치'), findsOneWidget);
+    // '갤러리 배치'는 공용 '목록 보기'(entryViewMode/엇갈림 방식)로 통합되어 사라졌다.
+    expect(find.text('갤러리 배치'), findsNothing);
     // 스크롤 방향은 갤러리/목록 두 줄이 그대로 남아 있다.
     expect(find.text('스크롤 방향'), findsNWidgets(2));
     expect(find.text('사진 정렬'), findsOneWidget);

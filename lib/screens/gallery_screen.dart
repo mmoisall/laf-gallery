@@ -13,6 +13,7 @@ import '../data/local_sort.dart';
 import '../data/photos_repository.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart';
+import '../widgets/entry_chrome.dart';
 import '../widgets/entry_view.dart';
 import '../widgets/gallery_scrubber.dart';
 import '../widgets/label_contrast_scope.dart';
@@ -89,7 +90,8 @@ class _GalleryScreenState extends State<GalleryScreen> {
   List<AssetEntity> _assets = <AssetEntity>[];
   List<PhotoDay> _days = <PhotoDay>[];
   PhotoSort _lastSort = SettingsStore.instance.photoSort;
-  GalleryLayout _lastLayout = SettingsStore.instance.galleryLayout;
+  EntryViewMode _lastTileMode = SettingsStore.instance.entryViewMode;
+  StaggerKind _lastStagger = SettingsStore.instance.entryStaggerKind;
   GalleryAxis _lastAxis = SettingsStore.instance.galleryAxis;
   int _lastLanes = SettingsStore.instance.galleryColumns;
   Set<String> _lastAlbumIds = <String>{
@@ -141,14 +143,16 @@ class _GalleryScreenState extends State<GalleryScreen> {
     final bool columnsChanged =
         SettingsStore.instance.galleryColumns != _lastLanes;
     final bool geometryChanged =
-        SettingsStore.instance.galleryLayout != _lastLayout ||
+        SettingsStore.instance.entryViewMode != _lastTileMode ||
+        SettingsStore.instance.entryStaggerKind != _lastStagger ||
         SettingsStore.instance.galleryAxis != _lastAxis ||
         columnsChanged;
     final double oldFraction =
         _scroll.hasClients && safeMaxScrollExtent(_scroll) > 0
         ? (_scroll.offset / safeMaxScrollExtent(_scroll)).clamp(0.0, 1.0)
         : 0.0;
-    _lastLayout = SettingsStore.instance.galleryLayout;
+    _lastTileMode = SettingsStore.instance.entryViewMode;
+    _lastStagger = SettingsStore.instance.entryStaggerKind;
     _lastAxis = SettingsStore.instance.galleryAxis;
     _lastLanes = SettingsStore.instance.galleryColumns;
     _lastAlbumIds = <String>{...SettingsStore.instance.galleryAlbumIds};
@@ -864,18 +868,58 @@ class _GalleryScreenState extends State<GalleryScreen> {
             height: 52,
             child: Row(
               children: <Widget>[
+                // 갤러리모드와 같은 '보기 방식' 팝업(그리드/엇갈림 가로·세로·양방).
+                Expanded(
+                  child: PopupMenuButton<String>(
+                    tooltip: tr('보기 방식'),
+                    onSelected: (String v) => applyTileView(s, v),
+                    itemBuilder: (BuildContext context) =>
+                        <PopupMenuEntry<String>>[
+                          tileViewItem(
+                            value: 'grid',
+                            icon: Icons.grid_view,
+                            label: tr('그리드'),
+                            checked: tileViewKey(s) == 'grid',
+                          ),
+                          tileViewItem(
+                            value: 'staggered-h',
+                            icon: Icons.view_day,
+                            label: tr('엇갈림 가로'),
+                            checked: tileViewKey(s) == 'staggered-h',
+                          ),
+                          tileViewItem(
+                            value: 'staggered-v',
+                            icon: Icons.view_week,
+                            label: tr('엇갈림 세로'),
+                            checked: tileViewKey(s) == 'staggered-v',
+                          ),
+                          tileViewItem(
+                            value: 'staggered-b',
+                            icon: Icons.view_quilt,
+                            label: tr('엇갈림 양방'),
+                            checked: tileViewKey(s) == 'staggered-b',
+                          ),
+                        ],
+                    child: _toolButtonContent(
+                      context,
+                      icon: tileViewIcon(s),
+                      label: tr('보기'),
+                    ),
+                  ),
+                ),
+                // 갤러리모드와 같은 스크롤 방향 전환.
                 _toolButton(
                   context,
-                  icon: s.galleryLayout == GalleryLayout.grid
-                      ? Icons.view_module_outlined
-                      : Icons.view_agenda_outlined,
-                  label: s.galleryLayout == GalleryLayout.grid
-                      ? tr('격자')
-                      : tr('엇갈림'),
-                  onTap: () => s.setGalleryLayout(
-                    s.galleryLayout == GalleryLayout.grid
-                        ? GalleryLayout.staggered
-                        : GalleryLayout.grid,
+                  icon: s.galleryAxis == GalleryAxis.vertical
+                      ? Icons.swap_vert
+                      : Icons.swap_horiz,
+                  label: s.galleryAxis == GalleryAxis.vertical
+                      ? tr('세로 스크롤')
+                      : tr('가로 스크롤'),
+                  onTap: () => s.setGalleryAxis(
+                    s.galleryAxis == GalleryAxis.vertical
+                        ? GalleryAxis.horizontal
+                        : GalleryAxis.vertical,
                   ),
                 ),
                 _toolButton(
@@ -887,13 +931,13 @@ class _GalleryScreenState extends State<GalleryScreen> {
                 _toolButton(
                   context,
                   icon: Icons.zoom_out,
-                  label: tr('작게'),
+                  label: tr('줌 아웃'),
                   onTap: () => _stepColumns(1),
                 ),
                 _toolButton(
                   context,
                   icon: Icons.zoom_in,
-                  label: tr('크게'),
+                  label: tr('줌 인'),
                   onTap: () => _stepColumns(-1),
                 ),
                 _toolButton(
@@ -933,29 +977,41 @@ class _GalleryScreenState extends State<GalleryScreen> {
     return EdgeInsets.only(top: top, bottom: bottom);
   }
 
+  /// 툴바 버튼 내용(아이콘 + 작은 라벨). 팝업 버튼 안에서도 쓴다.
+  Widget _toolButtonContent(
+    BuildContext context, {
+    required IconData icon,
+    required String label,
+  }) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: <Widget>[
+          Icon(icon, size: 20, color: scheme.onSurfaceVariant),
+          if (label.isNotEmpty)
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _toolButton(
     BuildContext context, {
     required IconData icon,
     required String label,
     required VoidCallback onTap,
   }) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Expanded(
       child: InkWell(
         onTap: onTap,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: <Widget>[
-            Icon(icon, size: 20, color: scheme.onSurfaceVariant),
-            if (label.isNotEmpty)
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
-              ),
-          ],
-        ),
+        child: _toolButtonContent(context, icon: icon, label: label),
       ),
     );
   }
@@ -1211,11 +1267,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                             _openReading(results, i, title: tr('검색 결과')),
                       ),
                   ],
-                  mode:
-                      SettingsStore.instance.galleryLayout ==
-                          GalleryLayout.staggered
-                      ? EntryViewMode.staggered
-                      : EntryViewMode.grid,
+                  mode: SettingsStore.instance.entryViewMode,
                   columns: SettingsStore.instance.galleryColumns,
                   axis:
                       SettingsStore.instance.galleryAxis ==
@@ -1733,9 +1785,7 @@ class _TimelineState extends State<_Timeline> {
     final SettingsStore settings = SettingsStore.instance;
     final bool horizontal = settings.galleryAxis == GalleryAxis.horizontal;
     final Axis axis = horizontal ? Axis.horizontal : Axis.vertical;
-    final EntryViewMode mode = settings.galleryLayout == GalleryLayout.staggered
-        ? EntryViewMode.staggered
-        : EntryViewMode.grid;
+    final EntryViewMode mode = settings.entryViewMode;
     final int columns = settings.galleryColumns;
     final StaggerKind kind = settings.entryStaggerKind;
     final EdgeInsets bars = widget.barPadding;
@@ -2152,9 +2202,7 @@ class _NameTimelineState extends State<_NameTimeline> {
     final SettingsStore settings = SettingsStore.instance;
     final bool horizontal = settings.galleryAxis == GalleryAxis.horizontal;
     final Axis axis = horizontal ? Axis.horizontal : Axis.vertical;
-    final EntryViewMode mode = settings.galleryLayout == GalleryLayout.staggered
-        ? EntryViewMode.staggered
-        : EntryViewMode.grid;
+    final EntryViewMode mode = settings.entryViewMode;
     final int columns = settings.galleryColumns;
     final StaggerKind kind = settings.entryStaggerKind;
     final EdgeInsets pad = widget.barPadding;

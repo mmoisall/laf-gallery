@@ -13,8 +13,6 @@ enum PhotoSort {
   nameAsc,
 }
 
-enum GalleryLayout { grid, staggered }
-
 enum GalleryAxis { vertical, horizontal }
 
 enum PhotoLabel { none, time, name }
@@ -93,7 +91,6 @@ class SettingsStore extends ChangeNotifier {
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
-  GalleryLayout _galleryLayout = GalleryLayout.grid;
   GalleryAxis _galleryAxis = GalleryAxis.vertical;
   bool _readerTwoPage = false;
   bool _readerCrop = false;
@@ -193,7 +190,6 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
   int get galleryColumns => _galleryColumns;
-  GalleryLayout get galleryLayout => _galleryLayout;
   GalleryAxis get galleryAxis => _galleryAxis;
   bool get readerTwoPage => _readerTwoPage;
   bool get readerCrop => _readerCrop;
@@ -330,11 +326,6 @@ class SettingsStore extends ChangeNotifier {
     s._appLanguage = AppLanguage.values[(p.getInt('appLanguage') ?? 0)
         .clamp(0, AppLanguage.values.length - 1)];
     s._galleryColumns = snapColumns(p.getInt('galleryColumns') ?? 4);
-    s._galleryLayout =
-        GalleryLayout.values[(p.getInt('galleryLayout') ?? 0).clamp(
-          0,
-          GalleryLayout.values.length - 1,
-        )];
     s._galleryAxis =
         GalleryAxis.values[(p.getInt('galleryAxis') ?? 0).clamp(
           0,
@@ -635,13 +626,6 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setGalleryLayout(GalleryLayout v) {
-    if (_galleryLayout == v) return;
-    _galleryLayout = v;
-    _persist();
-    notifyListeners();
-  }
-
   void setGalleryAxis(GalleryAxis v) {
     if (_galleryAxis == v) return;
     _galleryAxis = v;
@@ -917,7 +901,6 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('themeMode', _themeMode.index);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
-      p.setInt('galleryLayout', _galleryLayout.index);
       p.setInt('galleryAxis', _galleryAxis.index);
       p.setBool('readerTwoPage', _readerTwoPage);
       p.setBool('readerCrop', _readerCrop);

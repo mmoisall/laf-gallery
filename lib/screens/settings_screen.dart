@@ -367,26 +367,6 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.dashboard_customize_outlined),
-              title: Text(tr('갤러리 배치')),
-              trailing: DropdownButton<GalleryLayout>(
-                value: s.galleryLayout,
-                onChanged: (GalleryLayout? v) {
-                  if (v != null) s.setGalleryLayout(v);
-                },
-                items: <DropdownMenuItem<GalleryLayout>>[
-                  DropdownMenuItem(
-                    value: GalleryLayout.grid,
-                    child: Text(tr('격자')),
-                  ),
-                  DropdownMenuItem(
-                    value: GalleryLayout.staggered,
-                    child: Text(tr('스태거드')),
-                  ),
-                ],
-              ),
-            ),
-            ListTile(
               leading: Icon(
                 s.galleryAxis == GalleryAxis.vertical
                     ? Icons.swap_vert
