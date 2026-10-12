@@ -3,6 +3,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'ftp_range_reader.dart';
+import 'gdrive_auth.dart';
+import 'gdrive_client.dart';
 
 import 'package:dart_smb2/dart_smb2.dart';
 import 'package:ftpconnect/ftpconnect.dart';
@@ -69,7 +71,9 @@ String _joinPath(String base, String name) {
   return '$b/$name';
 }
 
-String _sanitize(String name) => name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+/// 내려받은 파일 이름에서 경로 문자를 지운다(원격 이름을 로컬 파일명으로 쓸 때).
+String sanitizeRemoteName(String name) =>
+    name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
 
 class FtpRemoteClient implements RemoteClient {
   final String host;
@@ -127,7 +131,7 @@ class FtpRemoteClient implements RemoteClient {
   @override
   Future<String> download(String path, String name) async {
     final Directory dir = Directory.systemTemp.createTempSync('laf_remote_');
-    final String local = '${dir.path}/${_sanitize(name)}';
+    final String local = '${dir.path}/${sanitizeRemoteName(name)}';
     final bool ok = await _ftp!.downloadFile(path, File(local));
     if (!ok || !File(local).existsSync()) {
       throw Exception('다운로드에 실패했습니다');
@@ -257,7 +261,7 @@ class Smb2RemoteClient implements RemoteClient {
   @override
   Future<String> download(String path, String name) async {
     final Directory dir = Directory.systemTemp.createTempSync('laf_remote_');
-    final File local = File('${dir.path}/${_sanitize(name)}');
+    final File local = File('${dir.path}/${sanitizeRemoteName(name)}');
     await _pool!.downloadToFile(_norm(path), local);
     if (!local.existsSync()) {
       throw Exception('다운로드에 실패했습니다');
@@ -455,7 +459,7 @@ class WebDavRemoteClient implements RemoteClient {
   @override
   Future<String> download(String path, String name) async {
     final Directory dir = Directory.systemTemp.createTempSync('laf_remote_');
-    final File local = File('${dir.path}/${_sanitize(name)}');
+    final File local = File('${dir.path}/${sanitizeRemoteName(name)}');
     final HttpClientResponse r;
     try {
       r = await _send('GET', _uriFor(path));
@@ -644,6 +648,14 @@ RemoteClient buildRemoteClient({
   if (protocol == 'webdav') {
     // host에 `https://server/dav` 꼴 주소가 그대로 들어 있다.
     return WebDavRemoteClient(baseUrl: host, user: user, pass: pass);
+  }
+  if (protocol == 'gdrive') {
+    // host는 'gdrive' 고정 표식(주소가 아니다), root는 루트 폴더 ID다
+    // (비면 'root' = 내 드라이브 최상위). 인증 정보는 SettingsStore에서 온다.
+    return GoogleDriveRemoteClient(
+      auth: () => GDriveAuth.restore(),
+      rootId: root,
+    );
   }
   if (protocol == 'smb') {
     return Smb2RemoteClient(

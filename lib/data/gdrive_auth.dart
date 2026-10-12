@@ -1,0 +1,283 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:googleapis_auth/auth_io.dart';
+import 'package:http/http.dart' as http;
+import 'package:url_launcher/url_launcher.dart';
+
+import 'settings_store.dart';
+
+/// Google Drive 설치형 앱(loopback) OAuth.
+///
+/// - 사용자가 클라우드 콘솔에서 만든 **데스크톱 앱** 클라이언트 ID/시크릿을
+///   [SettingsStore]에 넣으면, `http://127.0.0.1:<임의 포트>`로 리디렉션을
+///   받는 루프백 방식으로 동작한다. 그래서 SHA-1 지문 등록이나
+///   `AndroidManifest.xml` 수정, `google_sign_in` 같은 별도 플러그인이
+///   필요 없다.
+/// - 인증 URL은 기본 브라우저로 연다([launchUrl] + `externalApplication`).
+/// - 받은 리프레시 토큰·클라이언트 시크릿은 [SettingsStore](=
+///   `SharedPreferences`)에 **평문**으로 저장한다. 별도 파일을 만들지 않는다.
+///
+/// `oauth2` 패키지 대신 `googleapis_auth`의 코드 교환
+/// ([obtainAccessCredentialsViaCodeExchange])을 쓰고, 리디렉션을 받는
+/// 루프백 HTTP 서버는 이 파일에서 직접 띄운다.
+class GDriveAuth {
+  GDriveAuth._();
+
+  /// 앱은 내려받기/읽기만 하므로 읽기 전용 권한만 요청한다.
+  static const List<String> scopes = <String>[
+    'https://www.googleapis.com/auth/drive.readonly',
+  ];
+
+  /// Google OAuth 2.0 인증 엔드포인트(설치형 앱).
+  static const String authorizationEndpoint =
+      'https://accounts.google.com/o/oauth2/v2/auth';
+
+  /// 사용자가 브라우저에서 인증을 마칠 때까지 기다리는 상한.
+  static const Duration consentTimeout = Duration(minutes: 10);
+
+  /// 브라우저로 인증 URL을 연다(기본 동작).
+  static Future<bool> _openInBrowser(Uri uri) =>
+      launchUrl(uri, mode: LaunchMode.externalApplication);
+
+  /// 루프백 인증으로 연결한다.
+  ///
+  /// 성공하면 토큰/시크릿/계정 표시를 [SettingsStore]에 저장하고, 이후
+  /// 요청마다 액세스 토큰을 자동 갱신하는 [AuthClient]를 준다(이 클라이언트를
+  /// 닫으면 내부 HTTP 클라이언트도 함께 닫힌다).
+  ///
+  /// 사용자가 브라우저에서 거부하면 예외를 던진다. [openBrowser]는 테스트
+  /// 주입용이며 기본값은 기본 브라우저로 여는 것이다.
+  static Future<AuthClient> connect({
+    required String clientId,
+    required String clientSecret,
+    Future<bool> Function(Uri uri)? openBrowser,
+  }) async {
+    final String id = clientId.trim();
+    final String secret = clientSecret.trim();
+    if (id.isEmpty) {
+      throw Exception('Google Drive 클라이언트 ID를 입력하세요');
+    }
+    final ClientId oauthClientId = ClientId(id, secret.isEmpty ? null : secret);
+
+    final HttpServer server =
+        await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    // 설치형 앱은 루프백 주소를 그대로 리디렉션 URI로 쓸 수 있다(포트 고정 불필요).
+    final String redirectUri = 'http://127.0.0.1:${server.port}';
+    final http.Client httpClient = http.Client();
+    // 만든 인증 클라이언트. 성공하면 호출측에 넘기고(handedOff), 실패하면
+    // 여기서 닫아 소켓을 새지 않게 한다.
+    AuthClient? created;
+    bool handedOff = false;
+    try {
+      final String state = _randomState();
+      final Uri authUri = Uri.parse(authorizationEndpoint).replace(
+        queryParameters: <String, String>{
+          'client_id': id,
+          'response_type': 'code',
+          'redirect_uri': redirectUri,
+          'scope': scopes.join(' '),
+          // 리프레시 토큰을 반드시 받는다(앱을 다시 켜도 재연결 없이 쓴다).
+          'access_type': 'offline',
+          'prompt': 'consent',
+          'state': state,
+        },
+      );
+
+      bool ok;
+      try {
+        ok = await (openBrowser ?? _openInBrowser)(authUri);
+      } catch (e) {
+        throw Exception(
+          '브라우저를 열지 못했습니다($e).\n다음 주소를 직접 여세요:\n$authUri',
+        );
+      }
+      if (!ok) {
+        throw Exception('브라우저를 열지 못했습니다.\n다음 주소를 직접 여세요:\n$authUri');
+      }
+
+      final (String code, HttpRequest callback) =
+          await _waitForCode(server, state);
+      final AccessCredentials credentials;
+      try {
+        credentials = await obtainAccessCredentialsViaCodeExchange(
+          httpClient,
+          oauthClientId,
+          code,
+          redirectUrl: redirectUri,
+        );
+      } catch (e) {
+        // 브라우저에도 실패를 알려 준다(성공 페이지를 먼저 보여주지 않는다).
+        await _replyPage(callback, '연결에 실패했습니다', '$e');
+        rethrow;
+      }
+      final String? refreshToken = credentials.refreshToken;
+      if (refreshToken == null || refreshToken.isEmpty) {
+        await _replyPage(
+          callback,
+          '연결에 실패했습니다',
+          '리프레시 토큰을 받지 못했습니다',
+        );
+        throw Exception(
+          'Google이 리프레시 토큰을 주지 않았습니다.\n'
+          'myaccount.google.com/permissions 에서 이 앱의 액세스를 삭제한 뒤 다시 연결하세요.',
+        );
+      }
+
+      created = autoRefreshingClient(oauthClientId, credentials, httpClient);
+      final AuthClient client = created;
+
+      // 계정 표시(이메일)를 읽는다. Drive API가 꺼져 있으면 여기서 걸린다.
+      final String account = await accountLabel(client);
+      final SettingsStore s = SettingsStore.instance;
+      s.setGdriveClientId(id);
+      s.setGdriveClientSecret(secret);
+      s.setGdriveRefreshToken(refreshToken);
+      s.setGdriveAccount(account);
+      await _replyPage(callback, '연결되었습니다', '이 창을 닫고 앱으로 돌아가세요.');
+      handedOff = true;
+      return client;
+    } finally {
+      await server.close(force: true);
+      if (!handedOff) {
+        // 실패 경로: 만든 인증 클라이언트가 있으면 그것이 httpClient까지 닫는다.
+        final AuthClient? c = created;
+        if (c == null) {
+          httpClient.close();
+        } else {
+          c.close();
+        }
+      }
+    }
+  }
+
+  /// 저장된 리프레시 토큰으로 다시 연결한다.
+  ///
+  /// 클라이언트 ID/시크릿/토큰이 없거나 토큰이 더 이상 유효하지 않으면 null을
+  /// 준다(예외를 흘리지 않는다 — 호출측은 "연결 안 됨"으로 다룬다).
+  static Future<AuthClient?> restore({
+    String? clientId,
+    String? clientSecret,
+    String? refreshToken,
+  }) async {
+    final SettingsStore s = SettingsStore.instance;
+    final String id = (clientId ?? s.gdriveClientId).trim();
+    final String secret = (clientSecret ?? s.gdriveClientSecret).trim();
+    final String token = (refreshToken ?? s.gdriveRefreshToken).trim();
+    if (id.isEmpty || token.isEmpty) return null;
+    try {
+      return await clientViaRefreshToken(
+        ClientId(id, secret.isEmpty ? null : secret),
+        token,
+        scopes,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 저장된 토큰/계정 표시를 지운다.
+  ///
+  /// Google 쪽 토큰 **취소(revoke)는 하지 않는다** — 로컬 삭제만 한다
+  /// (불필요한 네트워크 호출 방지. 완전 취소는 myaccount.google.com/permissions).
+  /// 클라이언트 ID/시크릿은 남겨 다시 연결을 쉽게 한다.
+  static Future<void> disconnect() async {
+    final SettingsStore s = SettingsStore.instance;
+    s.setGdriveRefreshToken('');
+    s.setGdriveAccount('');
+  }
+
+  /// 인증된 클라이언트로 계정 표시(이메일 → 이름 순)를 읽는다.
+  ///
+  /// 설정 단계에서 흔히 틀리는 부분(Drive API 미사용 설정)을 알기 쉬운
+  /// 메시지로 바꿔 던진다.
+  static Future<String> accountLabel(http.Client client) async {
+    try {
+      final drive.About about =
+          await drive.DriveApi(client).about.get($fields: 'user');
+      final drive.User? user = about.user;
+      final String email = user?.emailAddress ?? '';
+      if (email.isNotEmpty) return email;
+      return user?.displayName ?? '';
+    } on drive.ApiRequestError catch (e) {
+      throw Exception(describeApiError(e));
+    }
+  }
+
+  /// Drive API 오류를 사용자가 바로 조치할 수 있는 문장으로 바꾼다.
+  static String describeApiError(drive.ApiRequestError e) {
+    final String message = e.message ?? '$e';
+    if (e is drive.DetailedApiRequestError && e.status == 403) {
+      return 'Google Drive 접근이 거부되었습니다(403).\n'
+          '① 클라우드 콘솔 > API 및 서비스 > 라이브러리에서 "Google Drive API"를 '
+          '사용 설정했는지, ② 연결한 계정에 권한이 있는지 확인하세요.\n($message)';
+    }
+    return 'Google Drive 요청이 실패했습니다: $message';
+  }
+
+  /// 루프백 서버로 들어온 리디렉션에서 인증 코드를 꺼낸다.
+  ///
+  /// 브라우저가 앞서 보내는 곁다리 요청(favicon 등)은 404로 흘려보낸다.
+  /// 결과 페이지는 토큰 교환이 끝난 뒤 [connect]가 쓴다(브라우저 응답을
+  /// 붙잡아 두는 이유).
+  /// [consentTimeout] 안에 인증이 끝나지 않으면 예외를 던진다.
+  static Future<(String, HttpRequest)> _waitForCode(
+    HttpServer server,
+    String state,
+  ) async {
+    try {
+      await for (final HttpRequest request in server.timeout(consentTimeout)) {
+        final Uri uri = request.uri;
+        final String? error = uri.queryParameters['error'];
+        final String? code = uri.queryParameters['code'];
+        if (error == null && (code == null || code.isEmpty)) {
+          request.response.statusCode = HttpStatus.notFound;
+          await request.response.close();
+          continue;
+        }
+        if (error != null) {
+          await _replyPage(request, '연결이 취소되었습니다', error);
+          throw Exception('Google 인증이 취소되었습니다($error)');
+        }
+        if (uri.queryParameters['state'] != state) {
+          await _replyPage(request, '연결에 실패했습니다', 'state 값이 맞지 않습니다');
+          throw Exception('Google 인증 응답이 올바르지 않습니다(state 불일치)');
+        }
+        return (code!, request);
+      }
+    } on TimeoutException {
+      throw Exception('Google 인증 시간이 초과되었습니다(10분). 다시 시도하세요.');
+    }
+    throw Exception('Google 인증이 중단되었습니다');
+  }
+
+  /// 브라우저에 보여줄 짧은 결과 페이지.
+  static Future<void> _replyPage(
+    HttpRequest request,
+    String title,
+    String body,
+  ) async {
+    request.response
+      ..statusCode = HttpStatus.ok
+      ..headers.contentType = ContentType('text', 'html', charset: 'utf-8')
+      ..write(
+        '<!DOCTYPE html><html><head><meta charset="utf-8">'
+        '<title>$title</title></head>'
+        '<body style="font-family:sans-serif;text-align:center;padding:2rem">'
+        '<h2>$title</h2><p>$body</p></body></html>',
+      );
+    try {
+      await request.response.close();
+    } catch (_) {}
+  }
+
+  /// CSRF 방지용 state(예측 불가능한 난수 문자열).
+  static String _randomState() {
+    final Random rnd = Random.secure();
+    final List<int> bytes = List<int>.generate(32, (_) => rnd.nextInt(256));
+    return base64Url.encode(bytes).replaceAll('=', '');
+  }
+}

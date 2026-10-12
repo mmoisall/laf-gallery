@@ -159,6 +159,23 @@ class SettingsStore extends ChangeNotifier {
   /// 네트워크 캐시 상한(MB, 50~2000).
   int _thumbCacheMb = 200;
 
+  /// Google Drive 설치형 앱(loopback) OAuth 클라이언트 ID.
+  ///
+  /// 사용자가 클라우드 콘솔에서 만든 '데스크톱 앱' 클라이언트의 ID다.
+  String _gdriveClientId = '';
+
+  /// OAuth 클라이언트 시크릿.
+  ///
+  /// **평문**으로 [SharedPreferences]에 저장한다(다른 네트워크 자격 증명과
+  /// 같은 수준 — 별도 파일/암호화 없음).
+  String _gdriveClientSecret = '';
+
+  /// OAuth 리프레시 토큰. **평문**으로 저장한다(연결 해제 시 지운다).
+  String _gdriveRefreshToken = '';
+
+  /// 연결된 Google 계정(표시용 이메일/이름). 연결 전이면 ''.
+  String _gdriveAccount = '';
+
   /// 다른 탭에서 더 뒤로 갈 곳이 없으면 홈 탭으로 돌아간다(기본 켜짐).
   bool _backToHome = true;
 
@@ -265,6 +282,21 @@ class SettingsStore extends ChangeNotifier {
 
   /// 네트워크 캐시 상한(MB).
   int get thumbCacheMb => _thumbCacheMb;
+
+  /// Google Drive 클라이언트 ID(설치형 앱).
+  String get gdriveClientId => _gdriveClientId;
+
+  /// Google Drive 클라이언트 시크릿(평문 저장).
+  String get gdriveClientSecret => _gdriveClientSecret;
+
+  /// Google Drive 리프레시 토큰(평문 저장).
+  String get gdriveRefreshToken => _gdriveRefreshToken;
+
+  /// 연결된 Google 계정 표시(이메일/이름). 연결 전이면 ''.
+  String get gdriveAccount => _gdriveAccount;
+
+  /// Google Drive에 연결되어 있는가(리프레시 토큰을 갖고 있는가).
+  bool get gdriveConnected => _gdriveRefreshToken.isNotEmpty;
 
   /// 뒤로가기로 더 갈 곳이 없을 때 홈 탭으로 돌아가는가.
   bool get backToHome => _backToHome;
@@ -444,6 +476,10 @@ class SettingsStore extends ChangeNotifier {
     s._networkConcurrency =
         (p.getInt('networkConcurrency') ?? 8).clamp(2, 12);
     s._thumbCacheMb = (p.getInt('thumbCacheMb') ?? 200).clamp(50, 2000);
+    s._gdriveClientId = p.getString('gdriveClientId') ?? '';
+    s._gdriveClientSecret = p.getString('gdriveClientSecret') ?? '';
+    s._gdriveRefreshToken = p.getString('gdriveRefreshToken') ?? '';
+    s._gdriveAccount = p.getString('gdriveAccount') ?? '';
     s._backToHome = p.getBool('backToHome') ?? true;
     s._labelFontScale = _scale(p.getDouble('labelFontScale'));
     s._labelFontScaleGallery = _scale(p.getDouble('labelFontScaleGallery'));
@@ -550,6 +586,38 @@ class SettingsStore extends ChangeNotifier {
     final int next = v.clamp(2, 12);
     if (_networkConcurrency == next) return;
     _networkConcurrency = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// Google Drive 클라이언트 ID.
+  void setGdriveClientId(String v) {
+    if (_gdriveClientId == v) return;
+    _gdriveClientId = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// Google Drive 클라이언트 시크릿(평문 저장).
+  void setGdriveClientSecret(String v) {
+    if (_gdriveClientSecret == v) return;
+    _gdriveClientSecret = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// Google Drive 리프레시 토큰(평문 저장). 빈 값이면 연결 해제 상태가 된다.
+  void setGdriveRefreshToken(String v) {
+    if (_gdriveRefreshToken == v) return;
+    _gdriveRefreshToken = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 연결된 Google 계정 표시(이메일/이름). 빈 값이면 표시하지 않는다.
+  void setGdriveAccount(String v) {
+    if (_gdriveAccount == v) return;
+    _gdriveAccount = v;
     _persist();
     notifyListeners();
   }
@@ -985,6 +1053,10 @@ class SettingsStore extends ChangeNotifier {
       p.setBool('invertLabelOnBright', _invertLabelOnBright);
       p.setInt('networkConcurrency', _networkConcurrency);
       p.setInt('thumbCacheMb', _thumbCacheMb);
+      p.setString('gdriveClientId', _gdriveClientId);
+      p.setString('gdriveClientSecret', _gdriveClientSecret);
+      p.setString('gdriveRefreshToken', _gdriveRefreshToken);
+      p.setString('gdriveAccount', _gdriveAccount);
       p.setBool('backToHome', _backToHome);
       p.setDouble('labelFontScale', _labelFontScale);
       p.setDouble('labelFontScaleGallery', _labelFontScaleGallery);

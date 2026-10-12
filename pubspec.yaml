@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 1.113.0+140
+version: 1.114.0+141
 
 environment:
   sdk: ^3.13.4
@@ -48,6 +48,13 @@ dependencies:
   # WebDAV PROPFIND 응답 파싱(이미 잠금/캐시에 있던 패키지를 직접 의존으로 승격).
   xml: ^7.0.1
   permission_handler: 11.3.1
+  # Google Drive(설치형 앱 OAuth 루프백: 사용자가 넣은 클라이언트 ID/시크릿 사용).
+  googleapis: ^14.0.0
+  googleapis_auth: ^2.3.2
+  # googleapis/googleapis_auth가 쓰는 HTTP 클라이언트 타입(주입/가짜 테스트용).
+  http: ^1.6.0
+  # 인증 URL을 기본 브라우저로 연다(이미 전이 의존으로 빌드에 들어와 있었다).
+  url_launcher: ^6.3.2
   saf_util: ^3.1.1
   share_plus: ^13.3.1
   receive_sharing_intent: 1.8.1

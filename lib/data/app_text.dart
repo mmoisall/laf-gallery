@@ -403,7 +403,27 @@ const Map<String, String> _en = <String, String>{
   '페이지가 없습니다': 'No pages',
   '연결된 서버가 없습니다': 'No servers connected',
   '서버 추가': 'Add server',
-  'SMB / FTP / WebDAV 연결': 'SMB / FTP / WebDAV connection',
+  'SMB / FTP / WebDAV / Google Drive 연결':
+      'SMB / FTP / WebDAV / Google Drive connection',
+  // Google Drive(설치형 앱 OAuth)
+  '클라이언트 ID': 'Client ID',
+  '클라이언트 시크릿': 'Client secret',
+  '시작 폴더 ID (비우면 내 드라이브)': 'Start folder ID (blank = My Drive)',
+  '연결 해제': 'Disconnect',
+  '연결됨': 'Connected',
+  '연결됨: {name}': 'Connected: {name}',
+  '연결되지 않음': 'Not connected',
+  '클라이언트 ID를 입력하세요': 'Enter the client ID',
+  'Google 계정을 먼저 연결하세요': 'Connect a Google account first',
+  '클라이언트 ID/시크릿이 바뀌었습니다. [연결]을 다시 눌러 주세요':
+      'Client ID/secret changed. Press Connect again',
+  'Google Drive에 연결되었습니다': 'Connected to Google Drive',
+  'Google Drive 연결을 해제했습니다': 'Google Drive disconnected',
+  '연결 실패: ': 'Connection failed: ',
+  '클라우드 콘솔에서 OAuth 클라이언트 종류 "데스크톱 앱"을 만들어 ID/시크릿을 넣으세요. "Google Drive API"를 사용 설정해야 합니다.':
+      'Create a "Desktop app" OAuth client in the Cloud Console and paste its ID/secret here. The "Google Drive API" must be enabled.',
+  'Google Drive 연결이 필요합니다. 편집에서 [연결]을 누르세요.':
+      'Google Drive connection required. Press Connect in Edit.',
   '목록으로 보기': 'Browse list',
   '편집': 'Edit',
   '서버 편집': 'Edit server',

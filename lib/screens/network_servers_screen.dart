@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/app_text.dart';
 import '../data/network_store.dart';
+import '../data/settings_store.dart';
 import 'network_browser_screen.dart';
 import 'server_edit_screen.dart';
 
@@ -17,7 +18,21 @@ class NetworkServersScreen extends StatefulWidget {
 }
 
 class _NetworkServersScreenState extends State<NetworkServersScreen> {
+  /// Google Drive 서버인데 아직 연결(리프레시 토큰)이 없으면 열지 않고 안내한다.
+  bool _driveReady(BuildContext context, SavedServer s) {
+    if (s.protocol != 'gdrive' || SettingsStore.instance.gdriveConnected) {
+      return true;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(tr('Google Drive 연결이 필요합니다. 편집에서 [연결]을 누르세요.')),
+      ),
+    );
+    return false;
+  }
+
   void _openServer(BuildContext context, SavedServer s) {
+    if (!_driveReady(context, s)) return;
     final ValueChanged<SavedServer>? open = widget.onOpenServer;
     if (open != null) {
       open(s);
@@ -28,6 +43,7 @@ class _NetworkServersScreenState extends State<NetworkServersScreen> {
 
   /// 예전 목록형 브라우저(보조 동작).
   void _browseServer(BuildContext context, SavedServer s) {
+    if (!_driveReady(context, s)) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => NetworkBrowserScreen(server: s),
@@ -88,7 +104,7 @@ class _NetworkServersScreenState extends State<NetworkServersScreen> {
                 ListTile(
                   leading: const Icon(Icons.add_circle_outline),
                   title: Text(tr('서버 추가')),
-                  subtitle: Text(tr('SMB / FTP / WebDAV 연결')),
+                  subtitle: Text(tr('SMB / FTP / WebDAV / Google Drive 연결')),
                   onTap: _addServer,
                 ),
               ],
@@ -119,7 +135,14 @@ class _ServerTile extends StatelessWidget {
         ? Icons.lan_outlined
         : p == 'webdav'
             ? Icons.cloud_sync_outlined
-            : Icons.cloud_outlined;
+            : p == 'gdrive'
+                ? Icons.add_to_drive
+                : Icons.cloud_outlined;
+    // Google Drive는 주소가 없고('gdrive' 표식) 대신 연결된 계정을 보여준다.
+    final String account = p == 'gdrive' ? SettingsStore.instance.gdriveAccount : '';
+    final String subtitle = p == 'gdrive'
+        ? (account.isEmpty ? 'Google Drive' : 'Google Drive · $account')
+        : '${server.protocol.toUpperCase()} · ${server.host}${server.port == 0 ? '' : ':${server.port}'}';
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: const Color(0xFF1E88E5).withValues(alpha: 0.15),
@@ -130,7 +153,7 @@ class _ServerTile extends StatelessWidget {
       ),
       title: Text(server.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        '${server.protocol.toUpperCase()} · ${server.host}${server.port == 0 ? '' : ':${server.port}'}',
+        subtitle,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),

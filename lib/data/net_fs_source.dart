@@ -6,7 +6,7 @@ import 'network_store.dart';
 import 'remote_client.dart';
 import 'settings_store.dart';
 
-/// SMB/FTP/WebDAV 서버를 로컬 소스처럼 다루는 어댑터.
+/// SMB/FTP/WebDAV/Google Drive 서버를 로컬 소스처럼 다루는 어댑터.
 ///
 /// - SMB에서 시작 경로([SavedServer.root])가 비어 있으면 공유 목록을 최상위로
 ///   보여준다. 공유를 고르면 그 공유를 루트로 클라이언트를 다시 만든다.
@@ -14,6 +14,8 @@ import 'settings_store.dart';
 ///   FTP는 '/a/b' 절대 posix 경로다. 이 변환은 [list]/[readToCache]가
 ///   [NetFsSource] 안에서만 다룬다. WebDAV는 [SavedServer.host]에 들어 있는
 ///   URL의 경로가 루트다(시작 경로 설정은 쓰지 않는다).
+///   Google Drive는 경로 대신 **파일 ID**를 쓰고, 루트 ID는
+///   [SavedServer.root](비면 'root')다.
 /// - 편집(이름변경/삭제/새 폴더/검색)은 지원하지 않는다.
 class NetFsSource implements LocalFsSource {
   factory NetFsSource(
@@ -46,11 +48,11 @@ class NetFsSource implements LocalFsSource {
   /// 전체 다운로드 동시 상한.
   ///
   /// FTP는 연결 하나를 공유해 동시 전송을 견디지 못하므로 1로 두고,
-  /// SMB는 풀(pool)을, WebDAV는 HTTP라 병렬 연결을 쓸 수 있으므로
-  /// 설정값(네트워크 동시 요청 수)까지 허용한다.
+  /// SMB는 풀(pool)을, WebDAV와 Google Drive는 HTTP라 병렬 연결을 쓸 수
+  /// 있으므로 설정값(네트워크 동시 요청 수)까지 허용한다.
   int get _maxConcurrent {
     final String p = server.protocol;
-    if (p != 'smb' && p != 'webdav') return 1;
+    if (p != 'smb' && p != 'webdav' && p != 'gdrive') return 1;
     final int v = _settingsConcurrency;
     return v < 1 ? 1 : v;
   }

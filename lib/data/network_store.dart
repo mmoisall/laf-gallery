@@ -6,10 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 class SavedServer {
   final String id;
   String name;
-  /// 'smb' | 'ftp' | 'webdav'.
+  /// 'smb' | 'ftp' | 'webdav' | 'gdrive'.
   ///
   /// WebDAV는 [host]에 `https://server/dav` 꼴 URL을 그대로 담고
   /// [port]는 쓰지 않는다(0).
+  /// Google Drive는 [host]에 `'gdrive'` 표식만 담고(주소가 아니다)
+  /// [root]에 루트 폴더 ID(비면 'root' = 내 드라이브)를 담는다. 인증 정보
+  /// (클라이언트 ID/시크릿/리프레시 토큰)는 `SettingsStore`에 있다.
   String protocol;
   String host;
   int port;
