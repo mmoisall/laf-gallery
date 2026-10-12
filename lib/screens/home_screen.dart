@@ -24,12 +24,62 @@ class HomeScreen extends StatelessWidget {
 
   const HomeScreen({super.key, required this.onOpenInExplorer});
 
-  /// 클라우드 폴더 추가: 안드로이드 문서 공급자(드라이브·Nextcloud 등)를
-  /// 시스템 파일 선택기로 골라 저장공간으로 등록하고 탐색기로 연다.
+  /// 클라우드 폴더 추가: 두 가지 방법을 고르게 한다.
+  ///
+  /// ① 문서 공급자(드라이브·Nextcloud 등 설치된 앱) — 시스템 파일 선택기로 폴더 등록
+  /// ② WebDAV 서버 추가 — URL·계정으로 직접 연결(앱이 없어도 됨)
   Future<void> _addCloudFolder(
     BuildContext context,
     ValueChanged<GalleryRequest> onOpenInExplorer,
   ) async {
+    final String? mode = await showModalBottomSheet<String>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext sheet) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  tr('클라우드 연결 방법'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            ListTile(
+              leading: const Icon(Icons.cloud_outlined),
+              title: Text(tr('문서 공급자 폴더 추가')),
+              subtitle: Text(
+                tr('드라이브·Nextcloud 앱이 설치돼 있어야 목록에 뜹니다'),
+              ),
+              onTap: () => Navigator.of(sheet).pop('provider'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.cloud_sync_outlined),
+              title: Text(tr('WebDAV 서버 추가')),
+              subtitle: Text(tr('URL·계정만 있으면 바로 연결(Nextcloud·NAS 등)')),
+              onTap: () => Navigator.of(sheet).pop('webdav'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+    if (mode == null || !context.mounted) return;
+    if (mode == 'webdav') {
+      _pushHere(
+        context,
+        NetworkServersScreen(
+          onOpenServer: (SavedServer s) =>
+              onOpenInExplorer(GalleryRequest.network(s.id)),
+        ),
+      );
+      return;
+    }
     final LocalEntry? picked = await SafFsSource.open();
     if (picked == null) return; // 취소
     SettingsStore.instance.setFsSource(
