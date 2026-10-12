@@ -159,6 +159,19 @@ class SettingsStore extends ChangeNotifier {
   /// 네트워크 캐시 상한(MB, 50~2000).
   int _thumbCacheMb = 200;
 
+  /// 네이티브 로그인(`google_sign_in`)에 넘기는 **웹 애플리케이션** OAuth
+  /// 클라이언트 ID(`serverClientId`).
+  ///
+  /// 안드로이드는 이 값이 없으면 계정 선택창 흐름이 서버 클라이언트 ID를
+  /// 요구하며 실패한다. 비어 있으면 네이티브 대신 루프백 폴백을 쓴다.
+  String _gdriveServerClientId = '';
+
+  /// 네이티브(계정 선택창) 로그인으로 연결돼 있는가.
+  ///
+  /// 루프백(브라우저) 연결은 [gdriveRefreshToken]으로 판단하므로 이 값은
+  /// 네이티브 경로에만 쓴다.
+  bool _gdriveNative = false;
+
   /// Google Drive 설치형 앱(loopback) OAuth 클라이언트 ID.
   ///
   /// 사용자가 클라우드 콘솔에서 만든 '데스크톱 앱' 클라이언트의 ID다.
@@ -283,6 +296,12 @@ class SettingsStore extends ChangeNotifier {
   /// 네트워크 캐시 상한(MB).
   int get thumbCacheMb => _thumbCacheMb;
 
+  /// 네이티브 로그인에 넘기는 웹 애플리케이션 OAuth 클라이언트 ID.
+  String get gdriveServerClientId => _gdriveServerClientId;
+
+  /// 네이티브(계정 선택창) 로그인으로 연결돼 있는가.
+  bool get gdriveNative => _gdriveNative;
+
   /// Google Drive 클라이언트 ID(설치형 앱).
   String get gdriveClientId => _gdriveClientId;
 
@@ -295,8 +314,8 @@ class SettingsStore extends ChangeNotifier {
   /// 연결된 Google 계정 표시(이메일/이름). 연결 전이면 ''.
   String get gdriveAccount => _gdriveAccount;
 
-  /// Google Drive에 연결되어 있는가(리프레시 토큰을 갖고 있는가).
-  bool get gdriveConnected => _gdriveRefreshToken.isNotEmpty;
+  /// Google Drive에 연결되어 있는가(네이티브 로그인 또는 루프백 리프레시 토큰).
+  bool get gdriveConnected => _gdriveRefreshToken.isNotEmpty || _gdriveNative;
 
   /// 뒤로가기로 더 갈 곳이 없을 때 홈 탭으로 돌아가는가.
   bool get backToHome => _backToHome;
@@ -476,6 +495,8 @@ class SettingsStore extends ChangeNotifier {
     s._networkConcurrency =
         (p.getInt('networkConcurrency') ?? 8).clamp(2, 12);
     s._thumbCacheMb = (p.getInt('thumbCacheMb') ?? 200).clamp(50, 2000);
+    s._gdriveServerClientId = p.getString('gdriveServerClientId') ?? '';
+    s._gdriveNative = p.getBool('gdriveNative') ?? false;
     s._gdriveClientId = p.getString('gdriveClientId') ?? '';
     s._gdriveClientSecret = p.getString('gdriveClientSecret') ?? '';
     s._gdriveRefreshToken = p.getString('gdriveRefreshToken') ?? '';
@@ -586,6 +607,22 @@ class SettingsStore extends ChangeNotifier {
     final int next = v.clamp(2, 12);
     if (_networkConcurrency == next) return;
     _networkConcurrency = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 네이티브 로그인에 넘기는 웹 애플리케이션 OAuth 클라이언트 ID.
+  void setGdriveServerClientId(String v) {
+    if (_gdriveServerClientId == v) return;
+    _gdriveServerClientId = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 네이티브(계정 선택창) 로그인 연결 표시.
+  void setGdriveNative(bool v) {
+    if (_gdriveNative == v) return;
+    _gdriveNative = v;
     _persist();
     notifyListeners();
   }
@@ -1053,6 +1090,8 @@ class SettingsStore extends ChangeNotifier {
       p.setBool('invertLabelOnBright', _invertLabelOnBright);
       p.setInt('networkConcurrency', _networkConcurrency);
       p.setInt('thumbCacheMb', _thumbCacheMb);
+      p.setString('gdriveServerClientId', _gdriveServerClientId);
+      p.setBool('gdriveNative', _gdriveNative);
       p.setString('gdriveClientId', _gdriveClientId);
       p.setString('gdriveClientSecret', _gdriveClientSecret);
       p.setString('gdriveRefreshToken', _gdriveRefreshToken);

@@ -8,15 +8,18 @@ import 'package:googleapis_auth/auth_io.dart';
 import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
+import 'gdrive_signin.dart';
 import 'settings_store.dart';
 
-/// Google Drive 설치형 앱(loopback) OAuth.
+/// Google Drive 연결의 **진입점**(네이티브 우선 + 루프백 폴백).
 ///
-/// - 사용자가 클라우드 콘솔에서 만든 **데스크톱 앱** 클라이언트 ID/시크릿을
-///   [SettingsStore]에 넣으면, `http://127.0.0.1:<임의 포트>`로 리디렉션을
-///   받는 루프백 방식으로 동작한다. 그래서 SHA-1 지문 등록이나
-///   `AndroidManifest.xml` 수정, `google_sign_in` 같은 별도 플러그인이
-///   필요 없다.
+/// - 기본 경로는 [gdrive_signin]의 네이티브 로그인(`google_sign_in`)이다 —
+///   설정에 웹 애플리케이션 OAuth 클라이언트 ID(`gdriveServerClientId`)가
+///   있으면 [connectPreferred]/[restore]가 그쪽을 먼저 쓴다.
+/// - 이 파일의 루프백 OAuth는 **폴백**으로 남는다. 사용자가 클라우드 콘솔에서
+///   만든 **데스크톱 앱** 클라이언트 ID/시크릿을 [SettingsStore]에 넣으면,
+///   `http://127.0.0.1:<임의 포트>`로 리디렉션을 받는 루프백 방식으로
+///   동작한다(SHA-1 지문 등록이 필요 없다).
 /// - 인증 URL은 기본 브라우저로 연다([launchUrl] + `externalApplication`).
 /// - 받은 리프레시 토큰·클라이언트 시크릿은 [SettingsStore](=
 ///   `SharedPreferences`)에 **평문**으로 저장한다. 별도 파일을 만들지 않는다.
@@ -28,9 +31,7 @@ class GDriveAuth {
   GDriveAuth._();
 
   /// 앱은 내려받기/읽기만 하므로 읽기 전용 권한만 요청한다.
-  static const List<String> scopes = <String>[
-    'https://www.googleapis.com/auth/drive.readonly',
-  ];
+  static const List<String> scopes = GDriveSignIn.scopes;
 
   /// Google OAuth 2.0 인증 엔드포인트(설치형 앱).
   static const String authorizationEndpoint =
@@ -43,6 +44,28 @@ class GDriveAuth {
   static Future<bool> _openInBrowser(Uri uri) =>
       launchUrl(uri, mode: LaunchMode.externalApplication);
 
+  /// 네이티브(계정 선택창) 우선, 아니면 루프백 OAuth로 연결한다.
+  ///
+  /// 설정에 웹 애플리케이션 클라이언트 ID(`gdriveServerClientId`)가 있으면
+  /// [GDriveSignIn.connect]로 계정 선택창을 띄우고, 없으면 이 파일의
+  /// 루프백 OAuth(브라우저)로 넘어간다.
+  static Future<AuthClient> connectPreferred({
+    String? clientId,
+    String? clientSecret,
+    Future<bool> Function(Uri uri)? openBrowser,
+  }) {
+    final SettingsStore settings = SettingsStore.instance;
+    final String webId = settings.gdriveServerClientId.trim();
+    if (webId.isNotEmpty) {
+      return GDriveSignIn.connect(serverClientId: webId);
+    }
+    return connect(
+      clientId: clientId ?? settings.gdriveClientId,
+      clientSecret: clientSecret ?? settings.gdriveClientSecret,
+      openBrowser: openBrowser,
+    );
+  }
+
   /// 루프백 인증으로 연결한다.
   ///
   /// 성공하면 토큰/시크릿/계정 표시를 [SettingsStore]에 저장하고, 이후
@@ -50,14 +73,16 @@ class GDriveAuth {
   /// 닫으면 내부 HTTP 클라이언트도 함께 닫힌다).
   ///
   /// 사용자가 브라우저에서 거부하면 예외를 던진다. [openBrowser]는 테스트
-  /// 주입용이며 기본값은 기본 브라우저로 여는 것이다.
+  /// 주입용이며 기본값은 기본 브라우저로 여는 것이다. [clientId]/
+  /// [clientSecret]을 생략하면 설정에 저장된 값을 쓴다.
   static Future<AuthClient> connect({
-    required String clientId,
-    required String clientSecret,
+    String? clientId,
+    String? clientSecret,
     Future<bool> Function(Uri uri)? openBrowser,
   }) async {
-    final String id = clientId.trim();
-    final String secret = clientSecret.trim();
+    final SettingsStore settings = SettingsStore.instance;
+    final String id = (clientId ?? settings.gdriveClientId).trim();
+    final String secret = (clientSecret ?? settings.gdriveClientSecret).trim();
     if (id.isEmpty) {
       throw Exception('Google Drive 클라이언트 ID를 입력하세요');
     }
@@ -137,6 +162,8 @@ class GDriveAuth {
       s.setGdriveClientSecret(secret);
       s.setGdriveRefreshToken(refreshToken);
       s.setGdriveAccount(account);
+      // 이제 활성 경로는 루프백이다(네이티브 표시를 끈다).
+      s.setGdriveNative(false);
       await _replyPage(callback, '연결되었습니다', '이 창을 닫고 앱으로 돌아가세요.');
       handedOff = true;
       return client;
@@ -154,15 +181,21 @@ class GDriveAuth {
     }
   }
 
-  /// 저장된 리프레시 토큰으로 다시 연결한다.
+  /// 저장된 로그인으로 다시 연결한다(네이티브 우선 → 루프백 폴백).
   ///
-  /// 클라이언트 ID/시크릿/토큰이 없거나 토큰이 더 이상 유효하지 않으면 null을
-  /// 준다(예외를 흘리지 않는다 — 호출측은 "연결 안 됨"으로 다룬다).
+  /// ① 네이티브(계정 선택창)로 연결한 적이 있으면 [GDriveSignIn.restore]로
+  /// 조용히 되살린다. ② 아니면(또는 네이티브 복원이 실패하면) 저장된
+  /// 리프레시 토큰(루프백)으로 되살린다.
+  ///
+  /// 둘 다 안 되면 null을 준다(예외를 흘리지 않는다 — 호출측은 "연결 안 됨"으로
+  /// 다룬다).
   static Future<AuthClient?> restore({
     String? clientId,
     String? clientSecret,
     String? refreshToken,
   }) async {
+    final AuthClient? native = await GDriveSignIn.restore();
+    if (native != null) return native;
     final SettingsStore s = SettingsStore.instance;
     final String id = (clientId ?? s.gdriveClientId).trim();
     final String secret = (clientSecret ?? s.gdriveClientSecret).trim();
@@ -188,6 +221,17 @@ class GDriveAuth {
     final SettingsStore s = SettingsStore.instance;
     s.setGdriveRefreshToken('');
     s.setGdriveAccount('');
+  }
+
+  /// 연결 해제: 활성 경로(네이티브 또는 루프백)를 정리한다.
+  ///
+  /// 네이티브로 연결돼 있었으면 [GDriveSignIn.disconnect](로그아웃 + 표시 정리)를
+  /// 먼저 부르고, 이어서 루프백 리프레시 토큰도 지운다.
+  static Future<void> disconnectPreferred() async {
+    if (SettingsStore.instance.gdriveNative) {
+      await GDriveSignIn.disconnect();
+    }
+    await disconnect();
   }
 
   /// 인증된 클라이언트로 계정 표시(이메일 → 이름 순)를 읽는다.

@@ -422,8 +422,23 @@ const Map<String, String> _en = <String, String>{
   '연결 실패: ': 'Connection failed: ',
   '클라우드 콘솔에서 OAuth 클라이언트 종류 "데스크톱 앱"을 만들어 ID/시크릿을 넣으세요. "Google Drive API"를 사용 설정해야 합니다.':
       'Create a "Desktop app" OAuth client in the Cloud Console and paste its ID/secret here. The "Google Drive API" must be enabled.',
-  'Google Drive 연결이 필요합니다. 편집에서 [연결]을 누르세요.':
-      'Google Drive connection required. Press Connect in Edit.',
+  'Google Drive 연결이 필요합니다. 편집에서 [Google 계정으로 연결]을 누르세요.':
+      'Google Drive connection required. Press Connect with Google account in Edit.',
+  // Google Drive(네이티브 로그인: google_sign_in)
+  'Google 계정으로 연결': 'Connect with Google account',
+  '웹 애플리케이션 OAuth 클라이언트 ID (serverClientId)':
+      'Web application OAuth client ID (serverClientId)',
+  '웹 애플리케이션 클라이언트 ID를 입력하세요':
+      'Enter the web application client ID',
+  '웹 클라이언트 ID가 바뀌었습니다. [Google 계정으로 연결]을 다시 눌러 주세요':
+      'Web client ID changed. Press Connect with Google account again',
+  '고급: 브라우저(루프백) 방식': 'Advanced: browser (loopback) method',
+  '데스크톱 앱 OAuth 클라이언트가 있으면 이 방식도 쓸 수 있습니다':
+      'Usable if you have a Desktop app OAuth client',
+  '클라우드 콘솔 준비: ① "API 및 서비스 > 라이브러리"에서 "Google Drive API" 사용 설정 ② "OAuth 동의 화면" 작성 + 테스트 사용자에 연결할 내 계정 추가 ③ "사용자 인증 정보 > OAuth 클라이언트 ID" 2종 만들기 — Android(패키지 com.laf.laf_gallery + 서명 SHA-1)와 웹 애플리케이션(그 ID를 위 serverClientId에 붙여넣기).':
+      'Cloud Console setup: ① APIs & Services > Library: enable "Google Drive API". ② Create the "OAuth consent screen" and add your account as a test user. ③ Credentials > OAuth client ID: create two clients — Android (package com.laf.laf_gallery + signing SHA-1) and Web application (paste its ID into serverClientId above).',
+  '연결하려는 계정이 "테스트 사용자"에 없으면 Google이 로그인을 막습니다(앱 심사 전 상태).':
+      'If your account is not a "test user", Google blocks the sign-in (app not verified yet).',
   '목록으로 보기': 'Browse list',
   '편집': 'Edit',
   '서버 편집': 'Edit server',

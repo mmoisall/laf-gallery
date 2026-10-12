@@ -652,6 +652,10 @@ RemoteClient buildRemoteClient({
   if (protocol == 'gdrive') {
     // host는 'gdrive' 고정 표식(주소가 아니다), root는 루트 폴더 ID다
     // (비면 'root' = 내 드라이브 최상위). 인증 정보는 SettingsStore에서 온다.
+    //
+    // GDriveAuth.restore()가 네이티브(계정 선택창) 로그인을 먼저 복원하고
+    // 실패하면 루프백 OAuth 리프레시 토큰으로 넘어간다 — 둘 다 `AuthClient?`라
+    // 여기서는 한 갈래로 부른다.
     return GoogleDriveRemoteClient(
       auth: () => GDriveAuth.restore(),
       rootId: root,

@@ -25,7 +25,8 @@ class _NetworkServersScreenState extends State<NetworkServersScreen> {
     }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(tr('Google Drive 연결이 필요합니다. 편집에서 [연결]을 누르세요.')),
+        content:
+            Text(tr('Google Drive 연결이 필요합니다. 편집에서 [Google 계정으로 연결]을 누르세요.')),
       ),
     );
     return false;

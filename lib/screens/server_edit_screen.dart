@@ -3,6 +3,7 @@ import 'package:googleapis_auth/auth_io.dart';
 
 import '../data/app_text.dart';
 import '../data/gdrive_auth.dart';
+import '../data/gdrive_signin.dart';
 import '../data/network_store.dart';
 import '../data/remote_client.dart';
 import '../data/settings_store.dart';
@@ -33,14 +34,18 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
   late final TextEditingController _user;
   late final TextEditingController _pass;
   late final TextEditingController _root;
+  late final TextEditingController _serverClientId;
   late final TextEditingController _clientId;
   late final TextEditingController _clientSecret;
   late String _protocol;
   late bool _smbSeal;
   late int _smbVersion;
 
-  /// Google Drive: 지금 리프레시 토큰으로 연결되어 있는가.
+  /// Google Drive: 지금 연결되어 있는가(네이티브 또는 루프백).
   late bool _connected;
+
+  /// 네이티브(계정 선택창)로 연결돼 있는가.
+  late bool _native;
 
   /// 연결된 계정 표시(이메일). 연결 전이면 ''.
   late String _account;
@@ -65,9 +70,12 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
     _user = TextEditingController(text: e?.user ?? '');
     _pass = TextEditingController(text: e?.pass ?? '');
     _root = TextEditingController(text: e?.root ?? '');
+    _serverClientId =
+        TextEditingController(text: settings.gdriveServerClientId);
     _clientId = TextEditingController(text: settings.gdriveClientId);
     _clientSecret = TextEditingController(text: settings.gdriveClientSecret);
     _connected = settings.gdriveConnected;
+    _native = settings.gdriveNative;
     _account = settings.gdriveAccount;
   }
 
@@ -79,6 +87,7 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
     _user.dispose();
     _pass.dispose();
     _root.dispose();
+    _serverClientId.dispose();
     _clientId.dispose();
     _clientSecret.dispose();
     super.dispose();
@@ -89,7 +98,49 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
         ?.showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// 루프백 인증으로 Google 계정을 연결한다(브라우저가 뜬다).
+  /// 네이티브 계정 선택창(google_sign_in)으로 연결한다.
+  ///
+  /// 웹 애플리케이션 OAuth 클라이언트 ID(serverClientId)가 필요하다.
+  Future<void> _connectDriveNative() async {
+    final String serverId = _serverClientId.text.trim();
+    if (serverId.isEmpty) {
+      _toast(tr('웹 애플리케이션 클라이언트 ID를 입력하세요'));
+      return;
+    }
+    setState(() => _connecting = true);
+    try {
+      // 이미 네이티브로 로그인돼 있으면 플러그인이 재로그인을 막으므로
+      // 먼저 로그아웃해 계정 선택창을 새로 띄운다(계정 바꾸기 포함).
+      if (_native) await GDriveSignIn.disconnect();
+      final AuthClient client =
+          await GDriveSignIn.connect(serverClientId: serverId);
+      // 연결 확인용으로만 쓴다 — 앱은 다시 필요할 때 토큰으로 새로 만든다.
+      client.close();
+      if (!mounted) return;
+      final SettingsStore settings = SettingsStore.instance;
+      setState(() {
+        _connecting = false;
+        _native = settings.gdriveNative;
+        _connected = settings.gdriveConnected;
+        _account = settings.gdriveAccount;
+      });
+      _toast(_account.isEmpty
+          ? tr('Google Drive에 연결되었습니다')
+          : tr('연결됨: {name}').replaceAll('{name}', _account));
+    } catch (e) {
+      if (!mounted) return;
+      final SettingsStore settings = SettingsStore.instance;
+      setState(() {
+        _connecting = false;
+        _native = settings.gdriveNative;
+        _connected = settings.gdriveConnected;
+        _account = settings.gdriveAccount;
+      });
+      _toast('${tr('연결 실패: ')}$e');
+    }
+  }
+
+  /// 루프백(브라우저) 인증으로 Google 계정을 연결한다(고급 폴백).
   Future<void> _connectDrive() async {
     final String id = _clientId.text.trim();
     final String secret = _clientSecret.text.trim();
@@ -109,7 +160,8 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
       final SettingsStore settings = SettingsStore.instance;
       setState(() {
         _connecting = false;
-        _connected = true;
+        _native = settings.gdriveNative;
+        _connected = settings.gdriveConnected;
         _account = settings.gdriveAccount;
       });
       _toast(_account.isEmpty
@@ -117,16 +169,23 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
           : tr('연결됨: {name}').replaceAll('{name}', _account));
     } catch (e) {
       if (!mounted) return;
-      setState(() => _connecting = false);
+      final SettingsStore settings = SettingsStore.instance;
+      setState(() {
+        _connecting = false;
+        _native = settings.gdriveNative;
+        _connected = settings.gdriveConnected;
+        _account = settings.gdriveAccount;
+      });
       _toast('${tr('연결 실패: ')}$e');
     }
   }
 
   Future<void> _disconnectDrive() async {
-    await GDriveAuth.disconnect();
+    await GDriveAuth.disconnectPreferred();
     if (!mounted) return;
     setState(() {
       _connected = false;
+      _native = false;
       _account = '';
     });
     _toast(tr('Google Drive 연결을 해제했습니다'));
@@ -139,7 +198,12 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
         return;
       }
       final SettingsStore settings = SettingsStore.instance;
-      if (_clientId.text.trim() != settings.gdriveClientId ||
+      if (_native) {
+        if (_serverClientId.text.trim() != settings.gdriveServerClientId) {
+          _toast(tr('웹 클라이언트 ID가 바뀌었습니다. [Google 계정으로 연결]을 다시 눌러 주세요'));
+          return;
+        }
+      } else if (_clientId.text.trim() != settings.gdriveClientId ||
           _clientSecret.text.trim() != settings.gdriveClientSecret) {
         _toast(tr('클라이언트 ID/시크릿이 바뀌었습니다. [연결]을 다시 눌러 주세요'));
         return;
@@ -197,27 +261,17 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
             ),
             if (_isGdrive) ...<Widget>[
               TextField(
-                controller: _clientId,
+                controller: _serverClientId,
                 decoration: InputDecoration(
-                  labelText: tr('클라이언트 ID'),
+                  labelText: tr('웹 애플리케이션 OAuth 클라이언트 ID (serverClientId)'),
                   hintText: 'xxxx.apps.googleusercontent.com',
                 ),
-              ),
-              TextField(
-                controller: _clientSecret,
-                obscureText: true,
-                decoration: InputDecoration(labelText: tr('클라이언트 시크릿')),
               ),
               TextField(
                 controller: _root,
                 decoration: InputDecoration(
                   labelText: tr('시작 폴더 ID (비우면 내 드라이브)'),
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                tr('클라우드 콘솔에서 OAuth 클라이언트 종류 "데스크톱 앱"을 만들어 ID/시크릿을 넣으세요. "Google Drive API"를 사용 설정해야 합니다.'),
-                style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: 8),
               Row(
@@ -242,13 +296,13 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 8),
               Row(
                 children: <Widget>[
                   FilledButton.icon(
-                    onPressed: _connecting ? null : _connectDrive,
-                    icon: const Icon(Icons.login),
-                    label: Text(tr('연결')),
+                    onPressed: _connecting ? null : _connectDriveNative,
+                    icon: const Icon(Icons.account_circle),
+                    label: Text(tr('Google 계정으로 연결')),
                   ),
                   const SizedBox(width: 8),
                   TextButton.icon(
@@ -266,6 +320,53 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
                   ],
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                tr('클라우드 콘솔 준비: ① "API 및 서비스 > 라이브러리"에서 "Google Drive API" 사용 설정 ② "OAuth 동의 화면" 작성 + 테스트 사용자에 연결할 내 계정 추가 ③ "사용자 인증 정보 > OAuth 클라이언트 ID" 2종 만들기 — Android(패키지 com.laf.laf_gallery + 서명 SHA-1)와 웹 애플리케이션(그 ID를 위 serverClientId에 붙여넣기).'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                tr('연결하려는 계정이 "테스트 사용자"에 없으면 Google이 로그인을 막습니다(앱 심사 전 상태).'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: const EdgeInsets.only(bottom: 8),
+                title: Text(tr('고급: 브라우저(루프백) 방식')),
+                subtitle: Text(
+                  tr('데스크톱 앱 OAuth 클라이언트가 있으면 이 방식도 쓸 수 있습니다'),
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                children: <Widget>[
+                  TextField(
+                    controller: _clientId,
+                    decoration: InputDecoration(
+                      labelText: tr('클라이언트 ID'),
+                      hintText: 'xxxx.apps.googleusercontent.com',
+                    ),
+                  ),
+                  TextField(
+                    controller: _clientSecret,
+                    obscureText: true,
+                    decoration: InputDecoration(labelText: tr('클라이언트 시크릿')),
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: FilledButton.icon(
+                      onPressed: _connecting ? null : _connectDrive,
+                      icon: const Icon(Icons.login),
+                      label: Text(tr('연결')),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    tr('클라우드 콘솔에서 OAuth 클라이언트 종류 "데스크톱 앱"을 만들어 ID/시크릿을 넣으세요. "Google Drive API"를 사용 설정해야 합니다.'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ],
               ),
             ] else ...<Widget>[
