@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:googleapis_auth/auth_io.dart';
 
 import '../data/app_text.dart';
+import '../data/signing_info.dart';
 import '../data/gdrive_auth.dart';
 import '../data/gdrive_signin.dart';
 import '../data/network_store.dart';
@@ -332,6 +333,54 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
                 tr('연결하려는 계정이 "테스트 사용자"에 없으면 Google이 로그인을 막습니다(앱 심사 전 상태).'),
                 style: Theme.of(context).textTheme.bodySmall,
               ),
+              const SizedBox(height: 8),
+              Container(
+                key: const Key('gdrive_console_values'),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.6),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(
+                      tr('Android OAuth 클라이언트에 넣을 값(길게 눌러 복사)'),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    SelectableText(
+                      '${tr('패키지 이름')}: $kAppPackageName',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    const SizedBox(height: 4),
+                    SelectableText(
+                      'SHA-1: $kReleaseSigningSha1',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      tr('디버그 빌드용 SHA-1: {v}')
+                          .replaceAll('{v}', kDebugSigningSha1),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      tr(
+                        'Play 스토어로 설치했다면 Play Console > 앱 서명 관리의 SHA-1도 함께 등록해야 합니다.',
+                      ),
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 4),
               ExpansionTile(
                 tilePadding: EdgeInsets.zero,
                 childrenPadding: const EdgeInsets.only(bottom: 8),
