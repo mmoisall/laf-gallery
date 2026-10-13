@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:googleapis_auth/auth_io.dart';
 import 'package:http/http.dart' as http;
+import 'package:laf_gallery/data/app_text.dart';
 import 'package:laf_gallery/data/gdrive_signin.dart';
 import 'package:laf_gallery/data/settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -259,5 +260,44 @@ void main() {
       await GDriveSignIn.restore(source: dead, transport: _FakeTransport()),
       isNull,
     );
+  });
+  group('네이티브 로그인 실패 안내', () {
+    test('예외 문구로 원인을 고른다', () {
+      expect(
+        classifyGDriveNativeFailure(Exception('Sign-in canceled')),
+        GDriveNativeFailure.canceled,
+      );
+      expect(
+        classifyGDriveNativeFailure(Exception('PlatformException(403: access_denied)')),
+        GDriveNativeFailure.accessDenied,
+      );
+      expect(
+        classifyGDriveNativeFailure(
+          Exception('com.google.android.gms.common.api.ApiException: 10: '),
+        ),
+        GDriveNativeFailure.clientMismatch,
+      );
+      expect(
+        classifyGDriveNativeFailure(Exception('signature mismatch')),
+        GDriveNativeFailure.clientMismatch,
+      );
+      expect(
+        classifyGDriveNativeFailure(Exception('boom')),
+        GDriveNativeFailure.unknown,
+      );
+    });
+
+    test('모든 안내 문구에 영어 번역이 있다', () {
+      setAppTextEnglish(true);
+      addTearDown(() => setAppTextEnglish(false));
+      bool checked = false;
+      for (final GDriveNativeFailure failure in GDriveNativeFailure.values) {
+        final String message = gdriveNativeFailureMessage(failure);
+        if (message.isEmpty) continue; // 원문을 그대로 쓰는 경우
+        expect(tr(message), isNot(message), reason: '$failure 번역 누락');
+        checked = true;
+      }
+      expect(checked, isTrue);
+    });
   });
 }

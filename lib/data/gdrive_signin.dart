@@ -333,3 +333,59 @@ class GDriveSignIn {
   static const String webClientIdMessage =
       '웹 애플리케이션 OAuth 클라이언트 ID(serverClientId)를 입력하세요';
 }
+
+/// 네이티브 로그인(계정 선택창)이 실패한 흔한 원인.
+enum GDriveNativeFailure {
+  /// 사용자가 계정 선택창/동의 화면을 닫았다.
+  canceled,
+
+  /// 구글이 앱 접근을 막았다 — 대개 콘솔의 "테스트 사용자"에 계정이 없어서다
+  /// (동의 화면이 "테스트" 상태면 승인된 테스터만 로그인할 수 있다).
+  accessDenied,
+
+  /// 앱 서명/패키지가 콘솔의 Android OAuth 클라이언트와 다르다.
+  clientMismatch,
+
+  /// 그 밖의 오류 — 원문을 그대로 보여 준다.
+  unknown,
+}
+
+/// 실패 예외의 문구로 원인을 고른다(순수 함수라 테스트로 고정한다).
+GDriveNativeFailure classifyGDriveNativeFailure(Object error) {
+  final String text = error.toString().toLowerCase();
+  bool has(List<String> keys) => keys.any(text.contains);
+
+  if (has(<String>['access_denied', 'accessdenied', '403'])) {
+    return GDriveNativeFailure.accessDenied;
+  }
+  if (has(<String>[
+    'developer_error',
+    'apiexception: 10',
+    'api: 10',
+    'signature',
+    'sha-1',
+    'sha1',
+  ])) {
+    return GDriveNativeFailure.clientMismatch;
+  }
+  if (has(<String>['cancel', '취소'])) return GDriveNativeFailure.canceled;
+  return GDriveNativeFailure.unknown;
+}
+
+/// 원인별 안내 문구(한국어 원문 — 화면에서 `tr()`로 번역해 쓴다).
+///
+/// [GDriveNativeFailure.unknown]은 빈 문자열이라 호출측이 원문을 보여 준다.
+String gdriveNativeFailureMessage(GDriveNativeFailure failure) {
+  switch (failure) {
+    case GDriveNativeFailure.canceled:
+      return '로그인이 취소되었습니다';
+    case GDriveNativeFailure.accessDenied:
+      return 'Google이 로그인을 차단했습니다 — 클라우드 콘솔 > OAuth 동의 화면 > "테스트 사용자"에 '
+          '이 계정을 추가했는지 확인하세요(앱 심사 전 상태).';
+    case GDriveNativeFailure.clientMismatch:
+      return '앱 서명이 콘솔의 Android OAuth 클라이언트와 다릅니다 — 패키지 이름과 SHA-1을 '
+          '확인하세요(위 "콘솔에 넣을 값" 참고).';
+    case GDriveNativeFailure.unknown:
+      return '';
+  }
+}

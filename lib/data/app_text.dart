@@ -439,6 +439,20 @@ const Map<String, String> _en = <String, String>{
       'Cloud Console setup: ① APIs & Services > Library: enable "Google Drive API". ② Create the "OAuth consent screen" and add your account as a test user. ③ Credentials > OAuth client ID: create two clients — Android (package com.laf.laf_gallery + signing SHA-1) and Web application (paste its ID into serverClientId above).',
   '연결하려는 계정이 "테스트 사용자"에 없으면 Google이 로그인을 막습니다(앱 심사 전 상태).':
       'If your account is not a "test user", Google blocks the sign-in (app not verified yet).',
+  "로그인이 취소되었습니다":
+      "Sign-in canceled",
+  "Google이 로그인을 차단했습니다 — 클라우드 콘솔 > OAuth 동의 화면 > \"테스트 사용자\"에 이 계정을 추가했는지 확인하세요(앱 심사 전 상태).":
+      "Google blocked the sign-in — check that this account is added under OAuth consent screen > Test users in the Cloud Console (app not verified yet).",
+  "앱 서명이 콘솔의 Android OAuth 클라이언트와 다릅니다 — 패키지 이름과 SHA-1을 확인하세요(위 \"콘솔에 넣을 값\" 참고).":
+      "The app signature does not match the Android OAuth client in the console — check the package name and SHA-1 (see \"values for the console\" above).",
+  "Android OAuth 클라이언트에 넣을 값(길게 눌러 복사)":
+      "Values to paste into the Android OAuth client (long-press to copy)",
+  "패키지 이름":
+      "Package name",
+  "디버그 빌드용 SHA-1: {v}":
+      "SHA-1 for debug builds: {v}",
+  "Play 스토어로 설치했다면 Play Console > 앱 서명 관리의 SHA-1도 함께 등록해야 합니다.":
+      "If installed from the Play Store, also register the SHA-1 from Play Console > App signing.",
   '목록으로 보기': 'Browse list',
   '편집': 'Edit',
   '서버 편집': 'Edit server',

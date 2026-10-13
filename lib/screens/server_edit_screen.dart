@@ -137,8 +137,16 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
         _connected = settings.gdriveConnected;
         _account = settings.gdriveAccount;
       });
-      _toast('${tr('연결 실패: ')}$e');
+      _toast(_connectFailureText(e));
     }
+  }
+
+  /// 연결 실패를 원인별 안내로 바꾼다(모르는 오류는 원문 그대로).
+  String _connectFailureText(Object error) {
+    final String hint = gdriveNativeFailureMessage(
+      classifyGDriveNativeFailure(error),
+    );
+    return hint.isEmpty ? '${tr('연결 실패: ')}$error' : tr(hint);
   }
 
   /// 루프백(브라우저) 인증으로 Google 계정을 연결한다(고급 폴백).
@@ -177,7 +185,7 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
         _connected = settings.gdriveConnected;
         _account = settings.gdriveAccount;
       });
-      _toast('${tr('연결 실패: ')}$e');
+      _toast(_connectFailureText(e));
     }
   }
 
