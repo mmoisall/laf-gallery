@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis_auth/auth_io.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import 'settings_store.dart';
 
@@ -55,7 +58,17 @@ class GDriveTokenExpiredException implements Exception {
 /// - 이미 받아 둔 토큰([initial])으로 만들고, 요청을 보낼 때 토큰이
 ///   만료됐으면 [GDriveTokenSource.refresh]로 **조용히** 갱신한다.
 /// - 갱신까지 실패하면 [GDriveTokenExpiredException]을 던진다.
+/// - 실제 응답이 `401`이면 토큰을 한 번 **강제로** 갱신해 원 요청을 다시
+///   보낸다(추정 만료가 빗나가도 스스로 복구한다). 그래도 401이면
+///   [GDriveTokenExpiredException]을 던진다.
+/// - `429`/`500`/`502`/`503`/`504`와 소켓/전송 오류는 지수 백오프로 재시도한다
+///   (`Retry-After`가 있으면 그 값을 우선). 최대 3회 시도.
+/// - 재시도는 **재생 가능한** [http.Request]만 대상으로 한다(본문을 다시 흘릴 수
+///   있는 요청). `MultipartRequest`/`StreamedRequest` 같은 스트리밍 요청은
+///   한 번만 보낸다.
 /// - [transport]를 주면 실제 소켓 대신 그것으로 보낸다(테스트 주입용).
+///   주지 않으면 연결/유휴 타임아웃을 둔 [IOClient]를 만든다.
+/// - [sleep]으로 백오프 대기를 주입한다(테스트에서 실제로 기다리지 않게).
 class GDriveSignInClient extends http.BaseClient implements AuthClient {
   GDriveSignInClient({
     required GDriveTokenSource source,
@@ -63,16 +76,35 @@ class GDriveSignInClient extends http.BaseClient implements AuthClient {
     List<String> scopes = GDriveSignIn.scopes,
     http.Client? transport,
     DateTime Function()? clock,
+    Future<void> Function(Duration duration)? sleep,
+    this.onAuthExpired,
   })  : _tokenSource = source,
         _scopes = scopes,
-        _transport = transport ?? http.Client(),
+        _transport = transport ?? _defaultTransport(),
         _now = clock ?? _utcNow,
+        _sleep = sleep ?? _defaultSleep,
         _credentials = _credentialsFor(initial, scopes);
+
+  /// 재시도해도 되는(일시적) 상태 코드.
+  static const Set<int> _retryableStatus = <int>{429, 500, 502, 503, 504};
+
+  /// 첫 시도 + 재시도 2회 = 최대 3회.
+  static const int _maxAttempts = 3;
+
+  /// 백오프 상한(`Retry-After`가 더 커도 이만큼만 기다린다).
+  static const Duration _maxBackoff = Duration(seconds: 5);
+
+  /// 지수 백오프(첫 재시도 0.4초, 다음 1.2초 …).
+  static const List<int> _backoffMs = <int>[400, 1200, 3600];
+
+  /// 토큰 갱신까지 실패했을 때 한 번 불린다(예: 캐시 무효화로 다음 시도에 재로그인).
+  final void Function()? onAuthExpired;
 
   final GDriveTokenSource _tokenSource;
   final List<String> _scopes;
   final http.Client _transport;
   final DateTime Function() _now;
+  final Future<void> Function(Duration duration) _sleep;
   AccessCredentials _credentials;
 
   /// 지금 쓰는 자격 증명(마지막으로 받은 토큰).
@@ -80,9 +112,78 @@ class GDriveSignInClient extends http.BaseClient implements AuthClient {
   AccessCredentials get credentials => _credentials;
 
   @override
+  /// 토큰이 완전히 만료됐다 — 캐시 같은 호출측에 알리고 예외를 던진다.
+  ///
+  /// 알림은 "다음 시도에서 새로 로그인해 보라"는 신호다(캐시를 비우면
+  /// 다음 restore가 조용한 재로그인을 시도한다).
+  Never _failExpired() {
+    final void Function()? notify = onAuthExpired;
+    if (notify != null) {
+      try {
+        notify();
+      } catch (_) {
+        // 알림 실패가 원래 오류를 가리면 안 된다.
+      }
+    }
+    throw const GDriveTokenExpiredException();
+  }
+
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
-    request.headers['Authorization'] = 'Bearer ${await _validToken()}';
-    return _transport.send(request);
+    // 본문을 다시 흘릴 수 있는 요청만 재생할 수 있다.
+    final bool replayable = request is http.Request;
+    http.BaseRequest current = request;
+    int attempts = 0;
+    bool refreshedAfter401 = false;
+
+    while (true) {
+      current.headers['Authorization'] = 'Bearer ${await _validToken()}';
+      final http.StreamedResponse response;
+      try {
+        response = await _transport.send(current);
+      } on SocketException {
+        if (!replayable || !_canRetry(attempts)) rethrow;
+        await _sleep(_backoffFor(attempts));
+        attempts++;
+        current = _clone(request);
+        continue;
+      } on http.ClientException {
+        if (!replayable || !_canRetry(attempts)) rethrow;
+        await _sleep(_backoffFor(attempts));
+        attempts++;
+        current = _clone(request);
+        continue;
+      }
+
+      final int status = response.statusCode;
+      // 401: 토큰이 실제로 거부됐다 — 한 번 강제 갱신해 다시 보낸다.
+      if (status == 401 && replayable) {
+        await _drain(response);
+        // 갱신 후에도 401이면 더는 방법이 없다(다시 로그인 필요).
+        if (refreshedAfter401) _failExpired();
+        final GDriveToken? next = await _forceRefresh();
+        if (next == null || next.accessToken.isEmpty) {
+          _failExpired();
+        }
+        _credentials = _credentialsFor(next, _scopes);
+        refreshedAfter401 = true;
+        current = _clone(request);
+        continue;
+      }
+      // 429/5xx: Retry-After 우선, 없으면 지수 백오프로 다시 보낸다.
+      if (_retryableStatus.contains(status) &&
+          replayable &&
+          _canRetry(attempts)) {
+        final Duration wait =
+            _retryAfterOf(response.headers['retry-after']) ??
+                _backoffFor(attempts);
+        await _drain(response);
+        await _sleep(wait);
+        attempts++;
+        current = _clone(request);
+        continue;
+      }
+      return response;
+    }
   }
 
   @override
@@ -92,13 +193,73 @@ class GDriveSignInClient extends http.BaseClient implements AuthClient {
   Future<String> _validToken() async {
     final AccessToken current = _credentials.accessToken;
     if (!_now().isAfter(current.expiry)) return current.data;
-    final GDriveToken? next = await _tokenSource.refresh(_scopes);
+    final GDriveToken? next = await _forceRefresh();
     if (next == null || next.accessToken.isEmpty) {
-      throw const GDriveTokenExpiredException();
+      _failExpired();
     }
     _credentials = _credentialsFor(next, _scopes);
     return next.accessToken;
   }
+
+  /// 실패를 흘리지 않고 토큰을 강제로 다시 받는다(못 받으면 null).
+  Future<GDriveToken?> _forceRefresh() async {
+    try {
+      return await _tokenSource.refresh(_scopes);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 아직 재시도할 여지가 있는가.
+  static bool _canRetry(int attempts) => attempts < _maxAttempts - 1;
+
+  /// 다음 재시도까지 기다릴 시간(지수 백오프, 상한 [_maxBackoff]).
+  Duration _backoffFor(int attempt) {
+    final int index = attempt < 0
+        ? 0
+        : (attempt >= _backoffMs.length ? _backoffMs.length - 1 : attempt);
+    return Duration(milliseconds: _backoffMs[index]);
+  }
+
+  /// `Retry-After`(초 단위)를 읽는다. 없거나 형식이 다르면 null.
+  Duration? _retryAfterOf(String? value) {
+    if (value == null) return null;
+    final int? seconds = int.tryParse(value.trim());
+    if (seconds == null || seconds < 0) return null;
+    final Duration d = Duration(seconds: seconds);
+    return d > _maxBackoff ? _maxBackoff : d;
+  }
+
+  /// 재시도 전에 이전 응답을 정리한다(연결을 붙잡지 않게).
+  Future<void> _drain(http.StreamedResponse response) async {
+    try {
+      await response.stream.drain<void>();
+    } catch (_) {
+      // 이미 끊긴 응답이어도 재시도는 계속한다.
+    }
+  }
+
+  /// 재생 가능한 요청을 다시 보내기 위해 복제한다(원본은 한 번만 쓸 수 있다).
+  static http.Request _clone(http.Request request) => http.Request(
+        request.method,
+        request.url,
+      )
+        ..headers.addAll(request.headers)
+        ..followRedirects = request.followRedirects
+        ..maxRedirects = request.maxRedirects
+        ..persistentConnection = request.persistentConnection
+        ..bodyBytes = request.bodyBytes;
+
+  /// 실제 소켓용 클라이언트(연결/유휴 타임아웃을 둔다).
+  static http.Client _defaultTransport() {
+    final HttpClient http = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15)
+      ..idleTimeout = const Duration(seconds: 20);
+    return IOClient(http);
+  }
+
+  static Future<void> _defaultSleep(Duration duration) =>
+      Future<void>.delayed(duration);
 
   static AccessCredentials _credentialsFor(
     GDriveToken token,
@@ -241,6 +402,7 @@ class GDriveSignIn {
     GDriveTokenSource? source,
     http.Client? transport,
     DateTime Function()? clock,
+    void Function()? onAuthExpired,
   }) async {
     final SettingsStore settings = SettingsStore.instance;
     final String id = (serverClientId ?? settings.gdriveServerClientId).trim();
@@ -271,6 +433,7 @@ class GDriveSignIn {
       initial: token,
       transport: transport,
       clock: clock,
+      onAuthExpired: onAuthExpired,
     );
   }
 
@@ -282,6 +445,7 @@ class GDriveSignIn {
     GDriveTokenSource? source,
     http.Client? transport,
     DateTime Function()? clock,
+    void Function()? onAuthExpired,
   }) async {
     final SettingsStore settings = SettingsStore.instance;
     if (!settings.gdriveNative) return null;
@@ -310,6 +474,7 @@ class GDriveSignIn {
       initial: token,
       transport: transport,
       clock: clock,
+      onAuthExpired: onAuthExpired,
     );
   }
 

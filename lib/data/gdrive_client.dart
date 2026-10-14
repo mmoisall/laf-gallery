@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -17,8 +18,11 @@ import 'remote_client.dart';
 /// - Google 문서/시트/슬라이드 같은 **구글 앱 문서는 원본 바이트가 없어**
 ///   내려받을 수 없으므로 [list]에서 뺀다([googleAppDocMimes]). 폴더는 남긴다.
 ///   (export로 변환해 받는 방법도 있지만 이 앱은 원본 파일만 다룬다.)
-/// - Drive API의 미디어 다운로드는 `Range` 헤더를 받지 않으므로
-///   [readRange]는 항상 null을 준다(호출측이 전체 다운로드로 넘어간다).
+/// - [readRange]는 `Range: bytes=…`로 미디어 일부만 받는다(헤더 확인 등).
+///   서버가 Range를 무시(200)하거나 응답이 실패하면 null을 준다.
+/// - [thumbnail]은 `thumbnailLink`가 주는 **작은 미리보기**를 받는다(원본을
+///   통째로 내려받지 않게). 링크가 없거나 실패하면 null(호출측이 전체
+///   다운로드로 폴백).
 class GoogleDriveRemoteClient implements RemoteClient {
   /// 폴더를 나타내는 MIME 타입.
   static const String folderMime = 'application/vnd.google-apps.folder';
@@ -47,6 +51,11 @@ class GoogleDriveRemoteClient implements RemoteClient {
 
   drive.DriveApi? _api;
 
+  /// 최초 [_ensureApi]가 만든 Future(동시 호출이 같은 Future를 공유한다).
+  ///
+  /// 그래서 토큰 복원(`auth()`)이 최초 한 번만 불린다.
+  Future<drive.DriveApi>? _apiFuture;
+
   GoogleDriveRemoteClient({
     required this.auth,
     String? rootId,
@@ -59,6 +68,11 @@ class GoogleDriveRemoteClient implements RemoteClient {
   @override
   String get rootPath => _rootId;
 
+  /// 인증 클라이언트를 얻는다(주입 [_injected]가 있으면 그것).
+  ///
+  /// 반환된 클라이언트의 **소유권은 이 클래스에 없다** — 주입 클라이언트도,
+  /// `auth()`(=[GDriveAuth.restore])가 준 공유 캐시 클라이언트도 여기서 닫지
+  /// 않는다([dispose] 참고). 캐시 클라이언트의 수명은 [GDriveAuth]가 쥔다.
   Future<http.Client> _httpClient() async {
     final http.Client? injected = _injected;
     if (injected != null) return injected;
@@ -71,9 +85,22 @@ class GoogleDriveRemoteClient implements RemoteClient {
     return client;
   }
 
-  Future<drive.DriveApi> _ensureApi() async {
+  /// Drive API 핸들. 최초 한 번만 만들고, 동시 호출은 같은 Future를 공유한다.
+  Future<drive.DriveApi> _ensureApi() {
     final drive.DriveApi? existing = _api;
-    if (existing != null) return existing;
+    if (existing != null) return Future<drive.DriveApi>.value(existing);
+    final Future<drive.DriveApi>? pending = _apiFuture;
+    if (pending != null) return pending;
+    final Future<drive.DriveApi> created = _createApi();
+    _apiFuture = created;
+    // 실패하면 다음 호출에서 다시 시도할 수 있게 진행 표시를 비운다.
+    unawaited(created.then((drive.DriveApi _) {}, onError: (Object _) {
+      if (identical(_apiFuture, created)) _apiFuture = null;
+    }));
+    return created;
+  }
+
+  Future<drive.DriveApi> _createApi() async {
     final drive.DriveApi api = drive.DriveApi(await _httpClient());
     _api = api;
     return api;
@@ -160,14 +187,83 @@ class GoogleDriveRemoteClient implements RemoteClient {
     return local.path;
   }
 
-  /// Drive API는 미디어 다운로드에 `Range`를 받지 않는다 → 항상 null.
+  /// 미디어 일부만 `Range` 헤더로 받는다(헤더 확인/앞부분 읽기용).
   ///
-  /// 호출측(헤더 확인 등)은 null을 보고 전체 다운로드로 넘어간다.
+  /// - `206 Partial Content`면 그 바이트. `200`이면 서버가 Range를 무시한
+  ///   것이므로 null(호출측이 전체 다운로드로 넘어간다).
+  /// - `416`/`404`/`403` 등이나 예외도 null.
   @override
-  Future<Uint8List?> readRange(String path, int offset, int length) async =>
-      null;
+  Future<Uint8List?> readRange(String path, int offset, int length) async {
+    if (length <= 0) return null;
+    try {
+      final http.Client client = await _httpClient();
+      final Uri uri = Uri.https(
+        'www.googleapis.com',
+        '/drive/v3/files/${Uri.encodeComponent(_idFor(path))}',
+        <String, String>{'alt': 'media'},
+      );
+      final http.Request request = http.Request('GET', uri)
+        ..headers['Range'] = 'bytes=$offset-${offset + length - 1}';
+      final http.StreamedResponse response = await client.send(request);
+      if (response.statusCode != 206) {
+        await response.stream.drain<void>();
+        return null;
+      }
+      final BytesBuilder builder = BytesBuilder(copy: false);
+      await for (final List<int> chunk in response.stream) {
+        builder.add(chunk);
+      }
+      final Uint8List bytes = builder.takeBytes();
+      return bytes.isEmpty ? null : bytes;
+    } catch (_) {
+      return null;
+    }
+  }
 
-  /// 인증 클라이언트는 [GDriveAuth]가 소유하므로 여기서 닫지 않는다(no-op).
+  /// [drive.File.thumbnailLink]가 주는 작은 미리보기를 받는다.
+  ///
+  /// 원본을 통째로 내려받지 않고 타일용 이미지를 바로 받기 위해 쓴다.
+  /// - 링크가 없거나 요청이 실패하면 null(호출측이 전체 다운로드로 폴백).
+  /// - 결과가 비었거나 [_maxThumbBytes]를 넘으면(원본을 준 경우 등) null.
+  @override
+  Future<Uint8List?> thumbnail(String path, {int size = 400}) async {
+    try {
+      final drive.DriveApi api = await _ensureApi();
+      final Object result = await api.files.get(
+        _idFor(path),
+        $fields: 'thumbnailLink',
+      );
+      if (result is! drive.File) return null;
+      final String? link = result.thumbnailLink;
+      if (link == null || link.isEmpty) return null;
+      final http.Client client = await _httpClient();
+      final http.Response response =
+          await client.get(Uri.parse(_sizedThumbLink(link, size)));
+      if (response.statusCode != 200) return null;
+      final Uint8List bytes = response.bodyBytes;
+      if (bytes.isEmpty || bytes.length > _maxThumbBytes) return null;
+      return bytes;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// 썸네일로 받아도 되는 최대 크기(이보다 크면 원본을 준 것으로 본다).
+  static const int _maxThumbBytes = 200 * 1024;
+
+  /// `thumbnailLink`의 `=sNNN` 크기 지정을 원하는 값으로 바꾼다(없으면 붙인다).
+  static String _sizedThumbLink(String link, int size) {
+    final int s = size < 1 ? 400 : size;
+    final RegExp re = RegExp(r'=s\d+');
+    if (re.hasMatch(link)) return link.replaceFirst(re, '=s$s');
+    return '$link=s$s';
+  }
+
+  /// 아무것도 닫지 않는다.
+  ///
+  /// 인증 클라이언트(주입 `client` 또는 `auth()`=[GDriveAuth.restore]가 준
+  /// 공유 캐시 클라이언트)를 여기서 닫으면, 다른 화면이 함께 쓰는 클라이언트가
+  /// 죽는다. 수명은 [GDriveAuth]가 쥐고 [GDriveAuth.dispose]가 닫는다.
   @override
   Future<void> dispose() async {}
 

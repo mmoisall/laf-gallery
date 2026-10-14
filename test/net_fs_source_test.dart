@@ -20,6 +20,10 @@ class _FakeClient implements RemoteClient {
   final List<String> listed = <String>[];
   final List<String> downloads = <String>[];
 
+  /// 원격 썸네일 요청 기록(`path|size`)과 돌려줄 바이트.
+  final List<String> thumbs = <String>[];
+  Uint8List? thumbBytes;
+
   @override
   String get rootPath => '/';
 
@@ -41,6 +45,11 @@ class _FakeClient implements RemoteClient {
   @override
   Future<Uint8List?> readRange(String path, int offset, int length) async =>
       null;
+  @override
+  Future<Uint8List?> thumbnail(String path, {int size = 400}) async {
+    thumbs.add('$path|$size');
+    return thumbBytes;
+  }
   @override
   Future<String> download(String path, String name) async {
     downloads.add('$path|$name');
@@ -137,6 +146,26 @@ void main() {
     final String local = await src.readToCache('/dir/a.png', 'a.png');
     expect(local, '/tmp/a.png');
     expect(client.downloads, <String>['/dir/a.png|a.png']);
+  });
+
+  test('thumbBytes는 원격 썸네일에 위임하고, 없으면 null', () async {
+    final _FakeClient client = _FakeClient(<String, List<RemoteEntry>>{});
+    client.thumbBytes = Uint8List.fromList(<int>[1, 2, 3]);
+    final NetFsSource src = NetFsSource(
+      _server(protocol: 'gdrive', root: 'root'),
+      client: client,
+    );
+
+    expect(await src.thumbBytes('f1', size: 128), <int>[1, 2, 3]);
+    expect(client.thumbs, <String>['f1|128']);
+
+    // 썸네일을 못 주면 null(호출측이 전체 다운로드로 넘어간다).
+    client.thumbBytes = null;
+    expect(await src.thumbBytes('f2'), isNull);
+
+    // 빈 id는 요청조차 보내지 않는다.
+    expect(await src.thumbBytes(''), isNull);
+    expect(client.thumbs, <String>['f1|128', 'f2|400']);
   });
 
   test('SMB 공유가 없으면 공유 목록을 보여주고, 고르면 그 공유를 루트로 다시 연결한다',

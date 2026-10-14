@@ -48,6 +48,12 @@ abstract class LocalFsSource {
   /// 네트워크에서 큰 사진의 비율을 알기 위해 전체를 받지 않아도 되게 한다.
   Future<Uint8List?> readRange(String id, int offset, int length) async => null;
 
+  /// 서버가 직접 주는 작은 썸네일 바이트(지원하지 않으면 null).
+  ///
+  /// Google Drive처럼 썸네일 API가 있는 저장공간만 값을 준다. 값이 없으면
+  /// 호출측은 전체 파일을 받아 축소하는 기존 경로를 쓴다.
+  Future<Uint8List?> thumbBytes(String id, {int size = 400}) async => null;
+
   /// 다른 폴더로 옮긴다(지원하지 않는 저장공간은 예외).
   Future<void> move(String id, bool isDir, String destDirId) =>
       throw UnsupportedError(tr('이 저장공간은 이동을 지원하지 않습니다'));
@@ -217,6 +223,10 @@ class DirectFsSource implements LocalFsSource {
     }
   }
 
+  /// 직접 접근 파일에는 서버 썸네일이 없다(파일을 그대로 읽는다).
+  @override
+  Future<Uint8List?> thumbBytes(String id, {int size = 400}) async => null;
+
   @override
   Future<void> move(String id, bool isDir, String destDirId) async {
     final String name = id.split(Platform.pathSeparator).last;
@@ -358,6 +368,10 @@ class SafFsSource implements LocalFsSource {
   @override
   Future<Uint8List?> readRange(String id, int offset, int length) async =>
       null;
+
+  /// SAF 문서에는 서버 썸네일이 없다.
+  @override
+  Future<Uint8List?> thumbBytes(String id, {int size = 400}) async => null;
   @override
   Future<void> move(String id, bool isDir, String destDirId) async {
     await _saf.moveTo(id, isDir, _parentUriOf(id), destDirId);

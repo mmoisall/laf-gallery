@@ -41,6 +41,12 @@ abstract class RemoteClient {
   Future<Uint8List?> readRange(String path, int offset, int length) async =>
       null;
 
+  /// 서버가 직접 주는 작은 썸네일 바이트(있으면). 지원하지 않으면 null.
+  ///
+  /// 원본을 통째로 내려받지 않고 타일 이미지를 얻기 위해 쓴다. SMB/WebDAV/FTP는
+  /// 썸네일 API가 없어 null을 준다(호출측은 전체 다운로드로 넘어간다).
+  Future<Uint8List?> thumbnail(String path, {int size = 400}) async => null;
+
   Future<void> dispose();
 }
 
@@ -152,6 +158,10 @@ class FtpRemoteClient implements RemoteClient {
       length: length,
     );
   }
+
+  /// FTP에는 서버 썸네일이 없다.
+  @override
+  Future<Uint8List?> thumbnail(String path, {int size = 400}) async => null;
 
   @override
   Future<void> dispose() async {
@@ -282,6 +292,10 @@ class Smb2RemoteClient implements RemoteClient {
       return null;
     }
   }
+
+  /// SMB에는 서버 썸네일이 없다.
+  @override
+  Future<Uint8List?> thumbnail(String path, {int size = 400}) async => null;
 
 
   @override
@@ -520,6 +534,10 @@ class WebDavRemoteClient implements RemoteClient {
       return null;
     }
   }
+
+  /// WebDAV에는 표준 썸네일 API가 없다.
+  @override
+  Future<Uint8List?> thumbnail(String path, {int size = 400}) async => null;
 
   @override
   Future<void> dispose() async {

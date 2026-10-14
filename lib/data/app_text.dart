@@ -252,6 +252,8 @@ const Map<String, String> _en = <String, String>{
   '형식': 'Format',
   'SAF 폴더': 'SAF folder',
   '폴더를 열 수 없습니다': 'Could not open the folder',
+  'Google Drive 인증이 만료되었습니다. 설정에서 다시 연결하세요':
+      'Google Drive sign-in expired. Reconnect in Settings',
   '전체 파일 접근이 허용되지 않았습니다': 'All files access was not granted',
   '파일을 읽을 수 없습니다': 'Could not read the file',
   '이 파일을 열 수 있는 앱이 없습니다': 'No app can open this file',

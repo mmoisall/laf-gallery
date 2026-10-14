@@ -40,6 +40,46 @@ class GDriveAuth {
   /// 사용자가 브라우저에서 인증을 마칠 때까지 기다리는 상한.
   static const Duration consentTimeout = Duration(minutes: 10);
 
+  /// [restore]가 되살린 인증 클라이언트 캐시(키 = 네이티브 여부 + 계정 표시).
+  ///
+  /// 화면마다 [restore]를 불러도 같은 클라이언트를 재사용해 소켓/토큰 갱신을
+  /// 낭비하지 않는다. 만료가 임박하면(5분 이내) 버리고 새로 만든다.
+  static AuthClient? _cached;
+  static String _cachedKey = '';
+
+  /// 캐시 키(네이티브 여부 + 계정 표시).
+  static String _cacheKeyOf(SettingsStore s) =>
+      '${s.gdriveNative}|${s.gdriveAccount}';
+
+  /// 캐시된 클라이언트가 아직 쓸 만한가(만료 5분 이전이 아님).
+  static bool _cachedUsable(AuthClient client) {
+    try {
+      final DateTime expiry = client.credentials.accessToken.expiry;
+      return DateTime.now()
+          .toUtc()
+          .isBefore(expiry.subtract(const Duration(minutes: 5)));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// 캐시를 비우고 쥐고 있던 클라이언트를 닫는다.
+  static void _invalidateCache() {
+    final AuthClient? old = _cached;
+    _cached = null;
+    _cachedKey = '';
+    if (old != null) {
+      try {
+        old.close();
+      } catch (_) {
+        // 이미 닫힌 클라이언트를 닫아도 조용히 넘어간다.
+      }
+    }
+  }
+
+  /// 캐시된 인증 클라이언트를 닫는다(앱 종료/테스트 정리용).
+  static void dispose() => _invalidateCache();
+
   /// 브라우저로 인증 URL을 연다(기본 동작).
   static Future<bool> _openInBrowser(Uri uri) =>
       launchUrl(uri, mode: LaunchMode.externalApplication);
@@ -53,17 +93,19 @@ class GDriveAuth {
     String? clientId,
     String? clientSecret,
     Future<bool> Function(Uri uri)? openBrowser,
-  }) {
+  }) async {
     final SettingsStore settings = SettingsStore.instance;
     final String webId = settings.gdriveServerClientId.trim();
-    if (webId.isNotEmpty) {
-      return GDriveSignIn.connect(serverClientId: webId);
-    }
-    return connect(
-      clientId: clientId ?? settings.gdriveClientId,
-      clientSecret: clientSecret ?? settings.gdriveClientSecret,
-      openBrowser: openBrowser,
-    );
+    final AuthClient client = webId.isNotEmpty
+        ? await GDriveSignIn.connect(serverClientId: webId)
+        : await connect(
+            clientId: clientId ?? settings.gdriveClientId,
+            clientSecret: clientSecret ?? settings.gdriveClientSecret,
+            openBrowser: openBrowser,
+          );
+    // 새 연결이 활성 경로다 — 낡은 캐시는 버린다(연결 버튼은 드물게 눌린다).
+    _invalidateCache();
+    return client;
   }
 
   /// 루프백 인증으로 연결한다.
@@ -166,6 +208,8 @@ class GDriveAuth {
       s.setGdriveNative(false);
       await _replyPage(callback, '연결되었습니다', '이 창을 닫고 앱으로 돌아가세요.');
       handedOff = true;
+      // 새 연결이 활성 경로다 — 낡은 캐시는 버린다.
+      _invalidateCache();
       return client;
     } finally {
       await server.close(force: true);
@@ -187,14 +231,59 @@ class GDriveAuth {
   /// 조용히 되살린다. ② 아니면(또는 네이티브 복원이 실패하면) 저장된
   /// 리프레시 토큰(루프백)으로 되살린다.
   ///
+  /// 성공한 클라이언트는 **정적 캐시**에 두고 재사용한다(키 = 네이티브 여부 +
+  /// 계정 표시). 그래서 화면마다 [restore]를 불러도 플러그인/토큰 갱신이 다시
+  /// 일어나지 않는다. 만료가 임박(5분 이내)하거나 설정이 바뀌면 새로 만든다.
+  ///
   /// 둘 다 안 되면 null을 준다(예외를 흘리지 않는다 — 호출측은 "연결 안 됨"으로
   /// 다룬다).
   static Future<AuthClient?> restore({
     String? clientId,
     String? clientSecret,
     String? refreshToken,
+    GDriveTokenSource? source,
+    http.Client? transport,
+    DateTime Function()? clock,
   }) async {
-    final AuthClient? native = await GDriveSignIn.restore();
+    final SettingsStore s = SettingsStore.instance;
+    final String key = _cacheKeyOf(s);
+    final AuthClient? cached = _cached;
+    if (cached != null && key == _cachedKey && _cachedUsable(cached)) {
+      return cached;
+    }
+    // 낡은 캐시(만료 임박/설정 변경)는 닫고 새로 만든다.
+    _invalidateCache();
+    final AuthClient? client = await _restoreUncached(
+      clientId: clientId,
+      clientSecret: clientSecret,
+      refreshToken: refreshToken,
+      source: source,
+      transport: transport,
+      clock: clock,
+    );
+    if (client != null) {
+      _cached = client;
+      _cachedKey = key;
+    }
+    return client;
+  }
+
+  /// 캐시를 거치지 않는 실제 복원(네이티브 → 루프백).
+  static Future<AuthClient?> _restoreUncached({
+    String? clientId,
+    String? clientSecret,
+    String? refreshToken,
+    GDriveTokenSource? source,
+    http.Client? transport,
+    DateTime Function()? clock,
+  }) async {
+    final AuthClient? native = await GDriveSignIn.restore(
+      source: source,
+      transport: transport,
+      clock: clock,
+      // 조용한 갱신까지 실패하면 캐시를 비운다 → 다음 시도가 다시 로그인한다.
+      onAuthExpired: _invalidateCache,
+    );
     if (native != null) return native;
     final SettingsStore s = SettingsStore.instance;
     final String id = (clientId ?? s.gdriveClientId).trim();
@@ -228,6 +317,8 @@ class GDriveAuth {
   /// 네이티브로 연결돼 있었으면 [GDriveSignIn.disconnect](로그아웃 + 표시 정리)를
   /// 먼저 부르고, 이어서 루프백 리프레시 토큰도 지운다.
   static Future<void> disconnectPreferred() async {
+    // 활성 클라이언트부터 닫는다(캐시가 죽은 클라이언트를 들고 있지 않게).
+    _invalidateCache();
     if (SettingsStore.instance.gdriveNative) {
       await GDriveSignIn.disconnect();
     }

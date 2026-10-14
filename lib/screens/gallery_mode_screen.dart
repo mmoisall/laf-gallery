@@ -15,6 +15,7 @@ import '../data/favorites_store.dart';
 import '../data/file_kinds.dart';
 import '../data/file_times.dart';
 import '../data/folder_prefs_store.dart';
+import '../data/gdrive_signin.dart';
 import '../data/image_size_probe.dart';
 import '../data/local_fs.dart';
 import '../data/path_utils.dart';
@@ -509,6 +510,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   }
 
   final Map<String, Future<String?>> _localPaths = <String, Future<String?>>{};
+
+  /// 원격 썸네일(경로|목표 크기)별 요청. 진행 중/완료 결과를 공유한다.
+  final Map<String, Future<String?>> _remoteThumbs = <String, Future<String?>>{};
   final Map<String, Future<String?>> _covers = <String, Future<String?>>{};
   final Map<String, Future<TextPreviewData?>> _texts =
       <String, Future<TextPreviewData?>>{};
@@ -839,11 +843,15 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       _applyConcurrency();
       // 즐겨찾기에서 넘어온 항목이 보이게 스크롤한다(타일이 지어진 뒤).
       if (widget.highlightPath != null) _scrollToHighlight();
-    } catch (_) {
+    } catch (e) {
       if (!mounted || token != _loadToken) return;
       setState(() {
         _entries = <GalleryEntry>[];
-        _error = tr('폴더를 열 수 없습니다');
+        // 원인을 삼키지 않는다 — 인증 만료는 다시 연결을 안내하고, 나머지는
+        // 원문을 함께 보여 준다.
+        _error = e is GDriveTokenExpiredException
+            ? tr('Google Drive 인증이 만료되었습니다. 설정에서 다시 연결하세요')
+            : '${tr('폴더를 열 수 없습니다')}: $e';
         _loading = false;
       });
     }
@@ -852,7 +860,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 자세히 보기용 생성 시각을 네이티브에서 받아 캐시한다(없으면 그대로 둔다).
   ///
   /// SAF(content://) 처럼 파일 경로가 아닌 항목은 값이 비어 나온다.
+  /// 네트워크(원격 id)는 네이티브 파일이 아니므로 조회하지 않는다(낭비 방지).
   Future<void> _loadCreatedTimes() async {
+    if (_source?.kind == 'net') return;
     final List<String> paths = <String>[
       for (final GalleryEntry e in _entries) e.path,
     ];
@@ -1172,18 +1182,29 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   /// 타일에 쓸 이미지 경로. 네트워크/SAF는 작은 썸네일 파일로 줄여 캐시한다.
   ///
   /// 원본을 통째로 받는 것은 처음 한 번뿐이고, 다음부터는 작은 파일만 읽는다.
+  /// 원격(Google Drive 등)이 서버 썸네일을 주면 그 바이트를 바로 캐시해
+  /// **전체 다운로드와 축소를 건너뛴다**.
   Future<String?> _thumbFileOf(
     BuildContext context,
     GalleryEntry e,
     double extent,
   ) async {
+    final LocalFsSource? src = _source;
+    final bool direct = src == null || src.kind == 'direct';
+    final int px = direct
+        ? 0
+        : thumbBucketPx(
+            extent,
+            MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
+          );
+    // 원격은 서버가 주는 작은 썸네일을 먼저 시도한다(원본 전체를 받지 않는다).
+    if (px > 0) {
+      final String? remote = await _remoteThumbOf(e, px);
+      if (remote != null) return remote;
+    }
     final String? local = await _localPathOf(e.path, e.name);
     if (local == null || local.isEmpty) return null;
-    if (_source == null || _source!.kind == 'direct') return local;
-    final int px = thumbBucketPx(
-      extent,
-      MediaQuery.maybeDevicePixelRatioOf(context) ?? 1.0,
-    );
+    if (direct) return local;
     final String? small = await ThumbDownscale.instance.smallOf(
       id: e.path,
       originalPath: local,
@@ -1192,6 +1213,38 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       mtimeMs: e.mtimeMs > 0 ? e.mtimeMs : null,
     );
     return small ?? local;
+  }
+
+  /// 원격이 직접 주는 썸네일 바이트를 받아 작은 썸네일 캐시에 넣는다(없으면 null).
+  ///
+  /// 캐시 키/저장 규칙은 [ThumbDownscale]과 같은 것을 써서(같은 타일 크기면)
+  /// 축소 경로와 결과를 공유한다. 네트워크 소스가 아니거나 썸네일을 못 주면
+  /// null이라 호출측이 기존(전체 다운로드 + 축소) 경로로 넘어간다.
+  Future<String?> _remoteThumbOf(GalleryEntry e, int px) {
+    return _remoteThumbs.putIfAbsent('${e.path}|$px', () async {
+      final LocalFsSource? src = _source;
+      if (src == null || src.kind != 'net') return null;
+      final (int?, int?)? stamp = _stampOf(e.path);
+      final String key = ThumbDownscale.keyOf(
+        e.path,
+        px: px,
+        sizeBytes: stamp?.$1,
+        mtimeMs: stamp?.$2,
+      );
+      final String? cached = ThumbDiskCache.instance.pathOf(key);
+      if (cached != null) return cached;
+      try {
+        final Uint8List? bytes = await src.thumbBytes(e.path, size: px);
+        if (bytes == null || bytes.isEmpty) return null;
+        return await ThumbDiskCache.instance.putBytes(
+          key,
+          bytes,
+          extension: '.jpg',
+        );
+      } catch (_) {
+        return null;
+      }
+    });
   }
 
   /// 경로별 크기/수정시각(디스크 캐시 키에 쓴다).

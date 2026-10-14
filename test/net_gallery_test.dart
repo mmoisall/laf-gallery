@@ -86,6 +86,8 @@ class _FakeNetSource implements LocalFsSource {
     return Uint8List.sublistView(all, offset, end);
   }
   @override
+  Future<Uint8List?> thumbBytes(String id, {int size = 400}) async => null;
+  @override
   Future<void> move(String id, bool isDir, String destDirId) async {
     throw UnsupportedError('move');
   }

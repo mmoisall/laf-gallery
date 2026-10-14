@@ -32,6 +32,38 @@ class _FakeTransport extends http.BaseClient {
   void close() => closed = true;
 }
 
+/// 상태 코드를 순서대로 돌려주는 전송 계층(재시도 검증용).
+class _ScriptedTransport extends http.BaseClient {
+  _ScriptedTransport(this.statuses);
+
+  final List<int> statuses;
+
+  /// 모든 응답에 붙일 헤더(Retry-After 등).
+  Map<String, String> headers = <String, String>{};
+
+  final List<http.BaseRequest> requests = <http.BaseRequest>[];
+  int _i = 0;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    requests.add(request);
+    final int status =
+        statuses[_i < statuses.length ? _i : statuses.length - 1];
+    _i++;
+    return http.StreamedResponse(
+      Stream<List<int>>.value(utf8.encode('{}')),
+      status,
+      headers: <String, String>{
+        'content-type': 'application/json',
+        ...headers,
+      },
+    );
+  }
+
+  @override
+  void close() {}
+}
+
 /// `google_sign_in` 플러그인을 타지 않는 가짜 토큰 소스.
 class _FakeSource implements GDriveTokenSource {
   @override
@@ -261,6 +293,127 @@ void main() {
       isNull,
     );
   });
+  test('401이면 토큰을 강제 갱신해 재전송한다', () async {
+    final _FakeSource source = _FakeSource();
+    final _ScriptedTransport transport = _ScriptedTransport(<int>[401, 200]);
+    final GDriveSignInClient client = GDriveSignInClient(
+      source: source,
+      initial: GDriveToken('old', _base.add(const Duration(hours: 1))),
+      transport: transport,
+      clock: () => _base,
+      sleep: (Duration _) async {},
+    );
+
+    final http.Response res = await client.get(_driveUrl);
+
+    expect(res.statusCode, 200);
+    expect(source.refreshCalls, 1, reason: '401에서 한 번 강제 갱신');
+    expect(transport.requests.length, 2);
+    expect(
+      transport.requests.last.headers['Authorization'],
+      'Bearer refreshed-1',
+    );
+  });
+
+  test('갱신 후에도 401이면 GDriveTokenExpiredException', () async {
+    final _FakeSource source = _FakeSource();
+    final _ScriptedTransport transport = _ScriptedTransport(<int>[401, 401]);
+    final GDriveSignInClient client = GDriveSignInClient(
+      source: source,
+      initial: GDriveToken('old', _base.add(const Duration(hours: 1))),
+      transport: transport,
+      clock: () => _base,
+      sleep: (Duration _) async {},
+    );
+
+    await expectLater(
+      client.get(_driveUrl),
+      throwsA(isA<GDriveTokenExpiredException>()),
+    );
+    expect(source.refreshCalls, 1);
+    expect(transport.requests.length, 2);
+  });
+
+  test('401인데 갱신도 실패하면 GDriveTokenExpiredException', () async {
+    final _FakeSource source = _FakeSource()..refreshWorks = false;
+    final _ScriptedTransport transport = _ScriptedTransport(<int>[401]);
+    final GDriveSignInClient client = GDriveSignInClient(
+      source: source,
+      initial: GDriveToken('old', _base.add(const Duration(hours: 1))),
+      transport: transport,
+      clock: () => _base,
+      sleep: (Duration _) async {},
+    );
+
+    await expectLater(
+      client.get(_driveUrl),
+      throwsA(isA<GDriveTokenExpiredException>()),
+    );
+    expect(source.refreshCalls, 1);
+  });
+
+  test('429 + Retry-After: 0 이면 그만큼만 기다려 재시도한다', () async {
+    final _FakeSource source = _FakeSource();
+    final List<Duration> waits = <Duration>[];
+    final _ScriptedTransport transport = _ScriptedTransport(<int>[429, 200]);
+    transport.headers = <String, String>{'retry-after': '0'};
+    final GDriveSignInClient client = GDriveSignInClient(
+      source: source,
+      initial: GDriveToken('tok', _base.add(const Duration(hours: 1))),
+      transport: transport,
+      clock: () => _base,
+      sleep: (Duration d) async => waits.add(d),
+    );
+
+    final http.Response res = await client.get(_driveUrl);
+
+    expect(res.statusCode, 200);
+    expect(transport.requests.length, 2);
+    expect(waits, <Duration>[Duration.zero]);
+  });
+
+  test('5xx는 지수 백오프로 재시도한다(주입 sleep으로 대기값 확인)', () async {
+    final _FakeSource source = _FakeSource();
+    final List<Duration> waits = <Duration>[];
+    final _ScriptedTransport transport =
+        _ScriptedTransport(<int>[503, 500, 200]);
+    final GDriveSignInClient client = GDriveSignInClient(
+      source: source,
+      initial: GDriveToken('tok', _base.add(const Duration(hours: 1))),
+      transport: transport,
+      clock: () => _base,
+      sleep: (Duration d) async => waits.add(d),
+    );
+
+    final http.Response res = await client.get(_driveUrl);
+
+    expect(res.statusCode, 200);
+    expect(transport.requests.length, 3);
+    expect(waits, <Duration>[
+      const Duration(milliseconds: 400),
+      const Duration(milliseconds: 1200),
+    ]);
+  });
+
+  test('스트리밍 요청은 재시도하지 않는다(1회)', () async {
+    final _FakeSource source = _FakeSource();
+    final _ScriptedTransport transport = _ScriptedTransport(<int>[503]);
+    final GDriveSignInClient client = GDriveSignInClient(
+      source: source,
+      initial: GDriveToken('tok', _base.add(const Duration(hours: 1))),
+      transport: transport,
+      clock: () => _base,
+      sleep: (Duration _) async {},
+    );
+
+    final http.StreamedRequest req = http.StreamedRequest('GET', _driveUrl);
+    req.sink.close();
+    final http.StreamedResponse res = await client.send(req);
+
+    expect(res.statusCode, 503);
+    expect(transport.requests.length, 1, reason: '재생 불가 요청은 재시도 없음');
+  });
+
   group('네이티브 로그인 실패 안내', () {
     test('예외 문구로 원인을 고른다', () {
       expect(

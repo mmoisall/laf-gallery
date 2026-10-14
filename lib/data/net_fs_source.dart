@@ -269,6 +269,23 @@ class NetFsSource implements LocalFsSource {
     });
   }
 
+  /// 서버가 직접 주는 작은 썸네일 바이트(없으면 null).
+  ///
+  /// 헤더 읽기와 같은 슬롯을 쓴다(짧고 잦은 요청). Google Drive만 값을 주고,
+  /// 나머지는 null이라 호출측이 전체 다운로드로 넘어간다.
+  @override
+  Future<Uint8List?> thumbBytes(String id, {int size = 400}) {
+    if (id.isEmpty) return Future<Uint8List?>.value();
+    return _withHeaderSlot(() async {
+      try {
+        await _ensureConnected();
+        return await _ensureClient.thumbnail(id, size: size);
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+
   @override
   Future<String> readToCache(String id, String name) => _withReadSlot(() async {
         await _ensureConnected();

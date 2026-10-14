@@ -1,11 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:googleapis_auth/auth_io.dart';
 import 'package:http/http.dart' as http;
 import 'package:laf_gallery/data/gdrive_auth.dart';
 import 'package:laf_gallery/data/gdrive_client.dart';
+import 'package:laf_gallery/data/gdrive_signin.dart';
+import 'package:laf_gallery/data/local_fs.dart';
+import 'package:laf_gallery/data/net_fs_source.dart';
+import 'package:laf_gallery/data/network_store.dart';
 import 'package:laf_gallery/data/remote_client.dart';
 import 'package:laf_gallery/data/settings_store.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -82,15 +87,62 @@ class _FakeDrive {
       });
     }
     if (url.path.startsWith('/drive/v3/files/')) {
+      final String id = url.pathSegments.last;
       if (url.queryParameters['alt'] != 'media') {
+        // 썸네일 링크 조회(fields=thumbnailLink).
+        if ((url.queryParameters['fields'] ?? '').contains('thumbnailLink')) {
+          if (id == 'f2') {
+            return _json(<String, dynamic>{
+              'thumbnailLink':
+                  'https://lh3.googleusercontent.com/thumb-f2=s220',
+            });
+          }
+          if (id == 'failthumb') {
+            return _json(<String, dynamic>{
+              'thumbnailLink':
+                  'https://lh3.googleusercontent.com/thumb-bad=s220',
+            });
+          }
+        }
         return _json(<String, dynamic>{});
       }
-      final String id = url.pathSegments.last;
       if (id == 'gone') {
         return _error(404, 'File not found: gone.');
       }
       if (id == 'doc1') {
         return _error(403, 'This file cannot be downloaded (fileNotDownloadable).');
+      }
+      // 미디어 부분 읽기(Range).
+      final String? range = request.headers['range'];
+      if (range != null) {
+        if (id == 'boom') {
+          throw http.ClientException('socket down');
+        }
+        if (id == 'norange') {
+          // 서버가 Range를 무시하고 200으로 전체를 준다.
+          return http.StreamedResponse(
+            Stream<List<int>>.value(_bytes),
+            200,
+            contentLength: _bytes.length,
+          );
+        }
+        final RegExpMatch? m = RegExp(r'bytes=(\d+)-(\d+)').firstMatch(range);
+        if (m == null) return _error(416, 'Bad range');
+        final int start = int.parse(m.group(1)!);
+        final int end = int.parse(m.group(2)!);
+        final List<int> slice = _bytes.sublist(
+          start.clamp(0, _bytes.length),
+          (end + 1).clamp(0, _bytes.length),
+        );
+        return http.StreamedResponse(
+          Stream<List<int>>.value(slice),
+          206,
+          contentLength: slice.length,
+          headers: <String, String>{
+            'content-range':
+                'bytes $start-${start + slice.length - 1}/${_bytes.length}',
+          },
+        );
       }
       final List<int> body = id == 'f2' ? _bytes : <int>[];
       return http.StreamedResponse(
@@ -98,6 +150,17 @@ class _FakeDrive {
         200,
         contentLength: body.length,
         headers: <String, String>{'content-type': 'image/png'},
+      );
+    }
+    if (url.host == 'lh3.googleusercontent.com') {
+      if (url.path.contains('thumb-bad')) {
+        return _error(500, 'thumbnail failed');
+      }
+      return http.StreamedResponse(
+        Stream<List<int>>.value(<int>[7, 8, 9]),
+        200,
+        contentLength: 3,
+        headers: <String, String>{'content-type': 'image/jpeg'},
       );
     }
     return _error(404, 'Not found: ${url.path}');
@@ -172,6 +235,30 @@ class _FakeAuthClient extends http.BaseClient implements AuthClient {
   void close() => closed = true;
 }
 
+/// `google_sign_in`을 타지 않는 토큰 소스(복원 캐시 검증용).
+class _StubTokenSource implements GDriveTokenSource {
+  int refreshCalls = 0;
+
+  @override
+  String? get accountLabel => 'me@example.com';
+
+  @override
+  Future<GDriveToken> authorize(List<String> scopes) async =>
+      GDriveToken('auth', DateTime.now().toUtc().add(const Duration(hours: 1)));
+
+  @override
+  Future<GDriveToken?> refresh(List<String> scopes) async {
+    refreshCalls++;
+    return GDriveToken(
+      'refreshed-$refreshCalls',
+      DateTime.now().toUtc().add(const Duration(hours: 1)),
+    );
+  }
+
+  @override
+  Future<void> signOut() async {}
+}
+
 GoogleDriveRemoteClient _client(_FakeDrive drive, {String? rootId}) =>
     GoogleDriveRemoteClient(
       auth: () async => null, // 주입 클라이언트를 쓰므로 불리지 않는다.
@@ -184,6 +271,7 @@ void main() {
 
   setUp(() {
     drive = _FakeDrive();
+    GDriveAuth.dispose();
   });
 
   test('루트는 "root", 설정한 폴더 ID를 주면 그 ID를 쓴다', () {
@@ -286,11 +374,107 @@ void main() {
     );
   });
 
-  test('readRange는 항상 null(Drive는 Range를 받지 않는다)', () async {
+  test('readRange: 206이면 조각을, 200(서버가 무시)이면 null', () async {
     final GoogleDriveRemoteClient c = _client(drive);
-    expect(await c.readRange('f2', 0, 4), isNull);
-    expect(await c.readRange('f2', 10, 20), isNull);
-    expect(drive.requests, isEmpty, reason: '부분 읽기는 요청조차 보내지 않는다');
+
+    final Uint8List? part = await c.readRange('f2', 1, 3);
+    expect(part, <int>[11, 12, 13]);
+    final Uri url = drive.requests.last;
+    expect(url.path, '/drive/v3/files/f2');
+    expect(url.queryParameters['alt'], 'media');
+    expect(drive.sent.last.headers['range'], 'bytes=1-3');
+
+    // 서버가 Range를 무시하고 200으로 전체를 주면 null(호출측이 전체 다운로드).
+    expect(await c.readRange('norange', 0, 2), isNull);
+  });
+
+  test('readRange: 없음/권한없음/전송 예외는 null', () async {
+    final GoogleDriveRemoteClient c = _client(drive);
+    expect(await c.readRange('gone', 0, 2), isNull);
+    expect(await c.readRange('doc1', 0, 2), isNull);
+    expect(await c.readRange('boom', 0, 2), isNull, reason: '전송 예외를 삼킨다');
+  });
+
+  test('thumbnail: thumbnailLink를 목표 크기로 받아 온다', () async {
+    final GoogleDriveRemoteClient c = _client(drive);
+
+    final Uint8List? bytes = await c.thumbnail('f2', size: 256);
+
+    expect(bytes, <int>[7, 8, 9]);
+    final Uri meta = drive.requests.firstWhere(
+      (Uri u) =>
+          u.path == '/drive/v3/files/f2' && u.queryParameters['alt'] != 'media',
+    );
+    expect(meta.queryParameters['fields'], 'thumbnailLink');
+    final Uri img = drive.requests.last;
+    expect(img.host, 'lh3.googleusercontent.com');
+    expect(img.path, contains('=s256'));
+  });
+
+  test('thumbnail: 링크가 없거나 실패하면 null', () async {
+    final GoogleDriveRemoteClient c = _client(drive);
+    expect(await c.thumbnail('nolink'), isNull, reason: '링크 없음');
+    expect(await c.thumbnail('failthumb'), isNull, reason: '이미지 요청 실패');
+    expect(await c.thumbnail('boom'), isNull, reason: '메타데이터 요청 실패');
+  });
+
+  test('_ensureApi: 동시 호출이 restore를 한 번만 부른다', () async {
+    int authCalls = 0;
+    final GoogleDriveRemoteClient c = GoogleDriveRemoteClient(
+      auth: () async {
+        authCalls++;
+        return _FakeAuthClient(drive);
+      },
+    );
+
+    final List<List<RemoteEntry>> results =
+        await Future.wait(<Future<List<RemoteEntry>>>[
+      c.list(''),
+      c.list(''),
+    ]);
+
+    expect(authCalls, 1, reason: '최초 생성 Future를 공유한다');
+    expect(results[0], isNotEmpty);
+    expect(results[1], isNotEmpty);
+  });
+
+  test('원격 dispose는 GDriveAuth 공유 캐시 클라이언트를 닫지 않는다', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'gdriveServerClientId': 'web.apps.googleusercontent.com',
+      'gdriveNative': true,
+      'gdriveAccount': 'me@example.com',
+    });
+    await SettingsStore.init();
+    GDriveAuth.dispose();
+
+    final _StubTokenSource source = _StubTokenSource();
+    final _FakeAuthClient transport = _FakeAuthClient(drive);
+    final GoogleDriveRemoteClient remote = GoogleDriveRemoteClient(
+      auth: () => GDriveAuth.restore(source: source, transport: transport),
+    );
+    final NetFsSource fs = NetFsSource(
+      SavedServer(
+        id: '1',
+        name: 'Drive',
+        protocol: 'gdrive',
+        host: 'gdrive',
+        root: 'root',
+      ),
+      client: remote,
+    );
+
+    final List<LocalEntry> listed = await fs.list('');
+    expect(listed, isNotEmpty);
+    expect(source.refreshCalls, 1);
+
+    // NetFsSource가 원격을 dispose해도 공유 캐시 클라이언트는 살아 있어야 한다.
+    fs.dispose();
+    expect(transport.closed, isFalse);
+
+    final AuthClient? again =
+        await GDriveAuth.restore(source: source, transport: transport);
+    expect(again, isNotNull);
+    expect(source.refreshCalls, 1, reason: '캐시를 재사용한다');
   });
 
   test('dispose는 아무것도 하지 않는다(인증 클라이언트는 GDriveAuth 소유)', () async {

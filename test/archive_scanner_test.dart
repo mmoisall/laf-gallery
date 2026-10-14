@@ -40,6 +40,8 @@ class FakeFsSource implements LocalFsSource {
   Future<Uint8List?> readRange(String id, int offset, int length) async =>
       null;
   @override
+  Future<Uint8List?> thumbBytes(String id, {int size = 400}) async => null;
+  @override
   Future<void> move(String id, bool isDir, String destDirId) async {
     throw UnsupportedError('move');
   }
