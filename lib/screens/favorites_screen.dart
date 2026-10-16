@@ -504,6 +504,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
       mode: SettingsStore.instance.entryViewMode,
       columns: SettingsStore.instance.entryColumns,
       staggerKind: SettingsStore.instance.entryStaggerKind,
+      aspectTiles: SettingsStore.instance.galleryAspectTiles,
       labelFontScale: SettingsStore.instance.favoritesLabelFontScale,
       shrinkWrap: true,
       // 갤모드 일반 미디어와 같은 타일: 모서리 라운딩 없음.

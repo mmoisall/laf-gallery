@@ -208,6 +208,11 @@ class SettingsStore extends ChangeNotifier {
 
   /// 갤러리모드에서 사진·동영상 타일의 이름 라벨을 켤지(하단 툴바 토글).
   bool _galleryContentLabels = true;
+
+  /// 타일 모양을 항목의 원본 비율에 따라 바꿀지(하단 툴바 토글).
+  ///
+  /// null이면 자동(보기 방식 기본값)이다.
+  bool? _galleryAspectTiles;
   List<String> _explorerLastPathIds = <String>[];
   List<String> _explorerLastPathNames = <String>[];
   String _explorerLastRootId = ''; // 로컬 소스 루트 id(선택)
@@ -285,6 +290,12 @@ class SettingsStore extends ChangeNotifier {
 
   /// 사진·동영상 타일 이름 라벨 표시 여부.
   bool get galleryContentLabels => _galleryContentLabels;
+
+  /// 타일 모양을 항목의 원본 비율에 따라 바꿀지.
+  ///
+  /// - `true`: 원본 비율 / `false`: 정사각(1:1) / `null`: 자동(모드 기본값 —
+  ///   grid는 정사각, 나머지 보기 방식은 원본 비율).
+  bool? get galleryAspectTiles => _galleryAspectTiles;
 
   /// 라벨 배경이 밝으면 글자색을 뒤집을지.
   bool get invertLabelOnBright => _invertLabelOnBright;
@@ -491,6 +502,7 @@ class SettingsStore extends ChangeNotifier {
             .clamp(0, ExplorerRootMode.values.length - 1)];
     s._gallerySplitFolders = p.getBool('gallerySplitFolders') ?? true;
     s._galleryContentLabels = p.getBool('galleryContentLabels') ?? true;
+    s._galleryAspectTiles = p.getBool('galleryAspectTiles');
     s._invertLabelOnBright = p.getBool('invertLabelOnBright') ?? false;
     s._networkConcurrency =
         (p.getInt('networkConcurrency') ?? 8).clamp(2, 12);
@@ -553,6 +565,14 @@ class SettingsStore extends ChangeNotifier {
   void setGalleryContentLabels(bool v) {
     if (_galleryContentLabels == v) return;
     _galleryContentLabels = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 타일 모양을 설정한다(null이면 자동).
+  void setGalleryAspectTiles(bool? v) {
+    if (_galleryAspectTiles == v) return;
+    _galleryAspectTiles = v;
     _persist();
     notifyListeners();
   }
@@ -1087,6 +1107,12 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('explorerRootMode', _explorerRootMode.index);
       p.setBool('gallerySplitFolders', _gallerySplitFolders);
       p.setBool('galleryContentLabels', _galleryContentLabels);
+      final bool? aspectTiles = _galleryAspectTiles;
+      if (aspectTiles == null) {
+        p.remove('galleryAspectTiles');
+      } else {
+        p.setBool('galleryAspectTiles', aspectTiles);
+      }
       p.setBool('invertLabelOnBright', _invertLabelOnBright);
       p.setInt('networkConcurrency', _networkConcurrency);
       p.setInt('thumbCacheMb', _thumbCacheMb);

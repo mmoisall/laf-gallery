@@ -91,6 +91,35 @@ List<EntryItem> _withPending(List<EntryItem> items, int count) {
   ];
 }
 
+/// 비율을 1(정사각)로 고정한 사본. 이미 정사각이면 그대로 돌려준다.
+EntryItem _squared(EntryItem it) {
+  if (it.aspect == 1) return it;
+  return EntryItem(
+    id: it.id,
+    title: it.title,
+    subtitle: it.subtitle,
+    thumb: it.thumb,
+    aspect: 1,
+    group: it.group,
+    detail: it.detail,
+    selected: it.selected,
+    showLabel: it.showLabel,
+    thumbPath: it.thumbPath,
+    trailing: it.trailing,
+    onTap: it.onTap,
+    onLongPress: it.onLongPress,
+  );
+}
+
+/// 모든 항목의 비율을 1로 맞춘 목록(이미 정사각뿐이면 원본을 그대로 돌려준다).
+///
+/// 팩커는 [flowAspect]로 항목의 비율을 읽으므로, 팩커 내부를 건드리지 않고
+/// 입력 비율만 통제하는 지점이 여기다.
+List<EntryItem> _squaredAspects(List<EntryItem> items) {
+  if (items.every((EntryItem e) => e.aspect == 1)) return items;
+  return <EntryItem>[for (final EntryItem e in items) _squared(e)];
+}
+
 /// 보기 모드에 따라 목록을 그리는 공용 위젯.
 class EntryView extends StatelessWidget {
   final List<EntryItem> items;
@@ -138,6 +167,15 @@ class EntryView extends StatelessWidget {
   /// 엇갈림 배치 방식.
   final StaggerKind staggerKind;
 
+  /// 타일 모양을 항목의 원본 비율([EntryItem.aspect])에 따라 바꿀지.
+  ///
+  /// - `true`: 모든 모드에서 비율을 따른다(grid 모드도 정사각 격자 대신
+  ///   비율을 따르는 세로 메이슨리로 배치).
+  /// - `false`: 모든 모드를 정사각(1:1)으로 그린다.
+  /// - `null`(기본): **자동** — 기존 동작 그대로. grid는 정사각, 나머지
+  ///   (staggered/detail/compact)는 비율을 따른다.
+  final bool? aspectTiles;
+
   /// 타일(목록 모드에서는 한 줄)에 붙일 키. 없으면 [EntryItem.id] 키를 쓴다.
   ///
   /// 부모가 항목별 [GlobalKey]를 넘기면 그 키로 타일의 화면 사각형을 얻을 수
@@ -164,6 +202,7 @@ class EntryView extends StatelessWidget {
     this.controller,
     this.axis = Axis.vertical,
     this.staggerKind = StaggerKind.vertical,
+    this.aspectTiles,
   });
 
   int get _cols => columns < 2 ? 2 : (columns > 8 ? 8 : columns);
@@ -196,6 +235,10 @@ class EntryView extends StatelessWidget {
   // --- grid ---------------------------------------------------------------
 
   Widget _buildGrid(BuildContext context) {
+    // 원본 비율 타일이면 정사각 격자 대신 비율을 따르는 세로 메이슨리로 그린다.
+    if (aspectTiles == true) {
+      return _buildStaggered(context, kind: StaggerKind.vertical);
+    }
     final List<EntryItem> listed = _withPending(items, pendingCount);
     final List<_GroupRun> runs = _groupRuns(listed);
     final bool grouped = runs.any((_GroupRun r) => r.label != null);
@@ -272,8 +315,11 @@ class EntryView extends StatelessWidget {
 
   // --- staggered ----------------------------------------------------------
 
-  Widget _buildStaggered(BuildContext context) {
-    final List<EntryItem> listed = _withPending(items, pendingCount);
+  Widget _buildStaggered(BuildContext context, {StaggerKind? kind}) {
+    final StaggerKind flowKind = kind ?? staggerKind;
+    // 정사각 모드면 비율을 1로 맞춰 엇갈려도 모양이 정사각이 되게 한다.
+    List<EntryItem> listed = _withPending(items, pendingCount);
+    if (aspectTiles == false) listed = _squaredAspects(listed);
     final List<_GroupRun> runs = _groupRuns(listed);
     final bool grouped = runs.any((_GroupRun r) => r.label != null);
     final double flowWidth = _flowWidth(context);
@@ -293,7 +339,7 @@ class EntryView extends StatelessWidget {
               columns: _cols,
               flowWidth: flowWidth,
               axis: axis,
-              kind: staggerKind,
+              kind: flowKind,
               buildTile: (EntryItem it, double extent) => _tile(context, it, extent),
             ),
           ),
@@ -321,7 +367,7 @@ class EntryView extends StatelessWidget {
               columns: _cols,
               flowWidth: flowWidth,
               axis: axis,
-              kind: staggerKind,
+              kind: flowKind,
               buildTile: (EntryItem it, double extent) => _tile(context, it, extent),
             ),
           ),
@@ -745,6 +791,7 @@ EntryViewScrollMetrics measureEntryViewScroll({
   required Size viewportSize,
   required EdgeInsets scrollPadding,
   int pendingCount = 0,
+  bool? aspectTiles,
 }) {
   if (pendingCount > 0) {
     items = _withPending(items, pendingCount);
@@ -804,7 +851,7 @@ EntryViewScrollMetrics measureEntryViewScroll({
       cursor = _safeExtentAdd(cursor, rowExtent);
     }
     contentExtent = _safeExtentAdd(cursor, padEnd);
-  } else if (mode == EntryViewMode.grid) {
+  } else if (mode == EntryViewMode.grid && aspectTiles != true) {
     final int cols = columns.clamp(2, 8);
     final bool grouped = items.any((EntryItem item) => item.group != null);
     final double crossPadding = grouped
@@ -847,28 +894,35 @@ EntryViewScrollMetrics measureEntryViewScroll({
         ? _safeExtentAdd(cursor, padEnd)
         : _safeExtentAdd(_safeExtentAdd(cursor, padEnd), 3);
   } else {
+    // 엇갈림 모드(또는 비율을 따르는 그리드)는 모두 세로/가로 팩킹 배치를 쓴다.
+    final StaggerKind kind = mode == EntryViewMode.grid
+        ? StaggerKind.vertical
+        : staggerKind;
+    // 정사각 모드면 그리는 쪽과 같은 방식으로 비율을 1로 맞춘다.
+    final List<EntryItem> flowItems =
+        aspectTiles == false ? _squaredAspects(items) : items;
     final int cols = columns.clamp(2, 8);
-    final bool grouped = items.any((EntryItem item) => item.group != null);
+    final bool grouped = flowItems.any((EntryItem item) => item.group != null);
     final double flowWidth =
         (viewportCrossExtent - _kGridPadding.horizontal).clamp(1.0, double.infinity);
     double cursor = grouped ? padStart : _safeExtentAdd(padStart, 3);
     int runStart = 0;
-    while (runStart < items.length) {
+    while (runStart < flowItems.length) {
       int runEnd = runStart + 1;
-      while (runEnd < items.length &&
-          items[runEnd].group == items[runStart].group) {
+      while (runEnd < flowItems.length &&
+          flowItems[runEnd].group == flowItems[runStart].group) {
         runEnd++;
       }
-      final String? group = items[runStart].group;
+      final String? group = flowItems[runStart].group;
       if (group != null) {
         cursor = _safeExtentAdd(cursor, _entryHeaderExtent(group, axis));
       }
       if (grouped) cursor = _safeExtentAdd(cursor, _kGridPadding.top);
 
-      final List<EntryItem> run = items.sublist(runStart, runEnd);
+      final List<EntryItem> run = flowItems.sublist(runStart, runEnd);
       final List<PlacedTile> placed = layoutFlow(
         run,
-        kind: staggerKind,
+        kind: kind,
         columns: cols,
         width: flowWidth,
       );

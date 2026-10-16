@@ -675,6 +675,7 @@ class _AlbumsScreenState extends State<AlbumsScreen> {
                     ? Axis.horizontal
                     : Axis.vertical,
                 staggerKind: SettingsStore.instance.entryStaggerKind,
+                aspectTiles: SettingsStore.instance.galleryAspectTiles,
                 onZoomIn: SettingsStore.instance.zoomInEntries,
                 onZoomOut: SettingsStore.instance.zoomOutEntries,
                 invertLabelOnBright: SettingsStore.instance.invertLabelOnBright,

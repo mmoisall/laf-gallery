@@ -123,6 +123,7 @@ class _FolderListScreenState extends State<FolderListScreen> {
                           ? Axis.horizontal
                           : Axis.vertical,
                       staggerKind: s.entryStaggerKind,
+                      aspectTiles: s.galleryAspectTiles,
                       invertLabelOnBright: s.invertLabelOnBright,
                       onZoomIn: s.zoomInEntries,
                       onZoomOut: s.zoomOutEntries,

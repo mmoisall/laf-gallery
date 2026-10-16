@@ -73,6 +73,12 @@ class _ScrubberEntry {
 }
 
 /// 탐색기 탭의 기본 화면. 로컬 저장소를 그리드로 보여주고 폴더를 타고 들어간다.
+/// 지금 화면에서 '원본 비율 타일'이 켜진 것으로 보이는가.
+///
+/// 설정이 null(자동)이면 보기 방식 기본값을 따른다(grid만 정사각).
+bool _aspectTilesOn(SettingsStore s) =>
+    s.galleryAspectTiles ?? (s.entryViewMode != EntryViewMode.grid);
+
 class GalleryModeScreen extends StatefulWidget {
   /// 스크롤 방향에 따라 상단 크롬을 감추는 공용 컨트롤러.
   final ScrollChromeController chrome;
@@ -373,6 +379,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       axis: axis,
       viewportSize: viewportSize,
       scrollPadding: scrollPadding,
+      aspectTiles: SettingsStore.instance.galleryAspectTiles,
     );
     final Map<String, GalleryEntry> byId = <String, GalleryEntry>{
       for (final GalleryEntry entry in entries) entry.path: entry,
@@ -1414,7 +1421,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
             if (f.isDir) continue;
             final FileKind k = fileKindOf(f.name);
             if (k == FileKind.image) {
-              return await _localPathOf(f.id, f.name);
+              final String? local = await _localPathOf(f.id, f.name);
+              // 표지 비율을 알면 폴더 타일도 원본 비율/스태거드 배치에 참여한다
+              // (네트워크 분기 _netFolderCover와 동일하게 기억한다).
+              if (local != null && local.isNotEmpty) {
+                unawaited(_rememberAspect(dir.path, local, f.size, f.mtimeMs));
+              }
+              return local;
             }
             if (k == FileKind.book) {
               final String? local = await _localPathOf(f.id, f.name);
@@ -2073,6 +2086,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                               columns: columns,
                                               axis: axis,
                                               staggerKind: kind,
+                                              aspectTiles:
+                                                  settings.galleryAspectTiles,
                                               labelFontScale: SettingsStore
                                                   .instance
                                                   .galleryLabelFontScale,
@@ -2749,6 +2764,20 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                 : Icons.folder_copy_outlined,
                             onPressed: () => s.setGallerySplitFolders(
                               !s.gallerySplitFolders,
+                            ),
+                          ),
+                          _toolIcon(
+                            label: _aspectTilesOn(s)
+                                ? tr('타일 모양: 원본 비율')
+                                : tr('타일 모양: 정사각형'),
+                            icon: _aspectTilesOn(s)
+                                ? Icons.aspect_ratio
+                                : Icons.crop_square,
+                            tooltip: _aspectTilesOn(s)
+                                ? tr('타일 모양: 정사각형으로')
+                                : tr('타일 모양: 원본 비율로'),
+                            onPressed: () => s.setGalleryAspectTiles(
+                              !_aspectTilesOn(s),
                             ),
                           ),
                         ],

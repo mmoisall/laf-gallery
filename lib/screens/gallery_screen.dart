@@ -36,6 +36,12 @@ double _assetAspect(AssetEntity a) {
   return (h / w).clamp(0.1, 10);
 }
 
+/// 지금 화면에서 '원본 비율 타일'이 켜진 것으로 보이는가.
+///
+/// 설정이 null(자동)이면 보기 방식 기본값을 따른다(grid만 정사각).
+bool _aspectTilesOn(SettingsStore s) =>
+    s.galleryAspectTiles ?? (s.entryViewMode != EntryViewMode.grid);
+
 class GalleryScreen extends StatefulWidget {
   /// 스크롤 방향에 따라 상단 앱바를 감추는 공용 컨트롤러.
   final ScrollChromeController chrome;
@@ -950,6 +956,18 @@ class _GalleryScreenState extends State<GalleryScreen> {
                 ),
                 _toolButton(
                   context,
+                  icon: _aspectTilesOn(s)
+                      ? Icons.aspect_ratio
+                      : Icons.crop_square,
+                  label: _aspectTilesOn(s)
+                      ? tr('타일 모양: 원본 비율')
+                      : tr('타일 모양: 정사각형'),
+                  onTap: () => setState(
+                    () => s.setGalleryAspectTiles(!_aspectTilesOn(s)),
+                  ),
+                ),
+                _toolButton(
+                  context,
                   icon: Icons.search,
                   label: tr('검색'),
                   onTap: () {
@@ -1275,6 +1293,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                       ? Axis.horizontal
                       : Axis.vertical,
                   staggerKind: SettingsStore.instance.entryStaggerKind,
+                  aspectTiles: SettingsStore.instance.galleryAspectTiles,
                   tileRadius: 0,
                   labelFontScale: SettingsStore.instance.galleryLabelFontScale,
                   invertLabelOnBright:
@@ -1568,6 +1587,7 @@ class _TimelineState extends State<_Timeline> {
       viewportSize: viewportSize,
       scrollPadding: scrollPadding,
       pendingCount: widget.pending,
+      aspectTiles: SettingsStore.instance.galleryAspectTiles,
     );
     _metrics = metrics;
     final List<EntryViewScrollPosition> positions = metrics.items;
@@ -1817,6 +1837,7 @@ class _TimelineState extends State<_Timeline> {
                 columns: columns,
                 axis: axis,
                 staggerKind: kind,
+                aspectTiles: settings.galleryAspectTiles,
                 scrollPadding: pad,
                 tileRadius: 0,
                 scrollLocked: _scrubbing,
@@ -2059,6 +2080,7 @@ class _NameTimelineState extends State<_NameTimeline> {
       viewportSize: viewportSize,
       scrollPadding: scrollPadding,
       pendingCount: widget.pending,
+      aspectTiles: SettingsStore.instance.galleryAspectTiles,
     );
     _maybeFocusOnAsset();
   }
@@ -2229,6 +2251,7 @@ class _NameTimelineState extends State<_NameTimeline> {
                 columns: columns,
                 axis: axis,
                 staggerKind: kind,
+                aspectTiles: settings.galleryAspectTiles,
                 scrollPadding: pad,
                 tileRadius: 0,
                 scrollLocked: _scrubbing,
