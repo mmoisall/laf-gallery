@@ -48,6 +48,7 @@ class _NetworkBrowserScreenState extends State<NetworkBrowserScreen> {
         root: _selectedShare ?? widget.server.root,
         seal: seal,
         smbVersion: widget.server.smbVersion,
+        link: widget.server.link,
       );
 
   @override

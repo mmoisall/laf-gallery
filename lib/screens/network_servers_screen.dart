@@ -138,12 +138,18 @@ class _ServerTile extends StatelessWidget {
             ? Icons.cloud_sync_outlined
             : p == 'gdrive'
                 ? Icons.add_to_drive
-                : Icons.cloud_outlined;
+                : p == 'mega'
+                    ? Icons.cloud_queue
+                    : Icons.cloud_outlined;
     // Google Drive는 주소가 없고('gdrive' 표식) 대신 연결된 계정을 보여준다.
     final String account = p == 'gdrive' ? SettingsStore.instance.gdriveAccount : '';
     final String subtitle = p == 'gdrive'
         ? (account.isEmpty ? 'Google Drive' : 'Google Drive · $account')
-        : '${server.protocol.toUpperCase()} · ${server.host}${server.port == 0 ? '' : ':${server.port}'}';
+        : p == 'mega'
+            ? (server.link.trim().isEmpty
+                ? 'MEGA · ${server.user}'
+                : 'MEGA · ${tr('공유 링크')}')
+            : '${server.protocol.toUpperCase()} · ${server.host}${server.port == 0 ? '' : ':${server.port}'}';
     return ListTile(
       leading: CircleAvatar(
         backgroundColor: const Color(0xFF1E88E5).withValues(alpha: 0.15),

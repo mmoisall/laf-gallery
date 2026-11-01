@@ -52,7 +52,9 @@ class NetFsSource implements LocalFsSource {
   /// 있으므로 설정값(네트워크 동시 요청 수)까지 허용한다.
   int get _maxConcurrent {
     final String p = server.protocol;
-    if (p != 'smb' && p != 'webdav' && p != 'gdrive') return 1;
+    if (p != 'smb' && p != 'webdav' && p != 'gdrive' && p != 'mega') {
+      return 1;
+    }
     final int v = _settingsConcurrency;
     return v < 1 ? 1 : v;
   }
@@ -110,6 +112,7 @@ class NetFsSource implements LocalFsSource {
         root: _share ?? server.root,
         seal: _seal,
         smbVersion: server.smbVersion,
+        link: server.link,
       );
 
   RemoteClient get _ensureClient => _client ??= _build();

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:googleapis_auth/auth_io.dart';
 
 import '../data/app_text.dart';
+import '../data/mega_client.dart';
+import '../data/mega_link.dart';
 import '../data/signing_info.dart';
 import '../data/gdrive_auth.dart';
 import '../data/gdrive_signin.dart';
@@ -35,6 +37,7 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
   late final TextEditingController _user;
   late final TextEditingController _pass;
   late final TextEditingController _root;
+  late final TextEditingController _link;
   late final TextEditingController _serverClientId;
   late final TextEditingController _clientId;
   late final TextEditingController _clientSecret;
@@ -56,6 +59,8 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
 
   bool get _isGdrive => _protocol == 'gdrive';
 
+  bool get _isMega => _protocol == 'mega';
+
   @override
   void initState() {
     super.initState();
@@ -71,6 +76,7 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
     _user = TextEditingController(text: e?.user ?? '');
     _pass = TextEditingController(text: e?.pass ?? '');
     _root = TextEditingController(text: e?.root ?? '');
+    _link = TextEditingController(text: e?.link ?? '');
     _serverClientId =
         TextEditingController(text: settings.gdriveServerClientId);
     _clientId = TextEditingController(text: settings.gdriveClientId);
@@ -88,6 +94,7 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
     _user.dispose();
     _pass.dispose();
     _root.dispose();
+    _link.dispose();
     _serverClientId.dispose();
     _clientId.dispose();
     _clientSecret.dispose();
@@ -200,6 +207,83 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
     _toast(tr('Google Drive 연결을 해제했습니다'));
   }
 
+  /// 2단계 인증 코드를 묻는 다이얼로그(MEGA 로그인 중 필요할 때).
+  Future<String?> _askMfaCode() async {
+    final TextEditingController controller = TextEditingController();
+    try {
+      return await showDialog<String>(
+        context: context,
+        builder: (BuildContext ctx) => AlertDialog(
+          title: Text(tr('MEGA 2단계 인증')),
+          content: TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText: tr('인증 앱의 6자리 코드'),
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: Text(tr('취소')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+              child: Text(tr('확인')),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+  }
+
+  /// MEGA 로그인 또는 공유 링크를 실제로 열어 확인한다.
+  Future<void> _checkMega() async {
+    final String mail = _user.text.trim();
+    final String linkText = _link.text.trim();
+    if (linkText.isEmpty) {
+      if (mail.isEmpty || _pass.text.isEmpty) {
+        _toast(tr('MEGA 이메일과 비밀번호를 입력하세요'));
+        return;
+      }
+    } else {
+      try {
+        MegaLink.parse(linkText);
+      } catch (e) {
+        _toast('$e');
+        return;
+      }
+    }
+    setState(() => _connecting = true);
+    MegaRemoteClient? client;
+    try {
+      client = MegaRemoteClient(
+        email: mail,
+        password: _pass.text,
+        root: _root.text.trim(),
+        link: linkText,
+        mfaPrompt: _askMfaCode,
+      );
+      await client.connect();
+      final int count = (await client.list(client.rootPath)).length;
+      if (!mounted) return;
+      setState(() => _connecting = false);
+      _toast(linkText.isEmpty
+          ? tr('MEGA 연결 확인됨')
+          : tr('MEGA 링크 확인됨 ({n}개 항목)')
+              .replaceAll('{n}', '$count'));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _connecting = false);
+      _toast('${tr('연결 실패: ')}$e');
+    } finally {
+      await client?.dispose();
+    }
+  }
+
   void _save() {
     if (_isGdrive) {
       if (!_connected) {
@@ -218,7 +302,27 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
         return;
       }
     }
-    final String fallback = _isGdrive ? 'Google Drive' : _host.text.trim();
+    if (_isMega) {
+      final String linkText = _link.text.trim();
+      if (linkText.isEmpty) {
+        if (_user.text.trim().isEmpty || _pass.text.isEmpty) {
+          _toast(tr('MEGA 이메일과 비밀번호를 입력하세요'));
+          return;
+        }
+      } else {
+        try {
+          MegaLink.parse(linkText);
+        } catch (e) {
+          _toast('$e');
+          return;
+        }
+      }
+    }
+    final String fallback = _isGdrive
+        ? 'Google Drive'
+        : _isMega
+            ? 'MEGA'
+            : _host.text.trim();
     final String name =
         _name.text.trim().isEmpty ? fallback : _name.text.trim();
     final SavedServer server = SavedServer(
@@ -226,15 +330,18 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
           DateTime.now().microsecondsSinceEpoch.toString(),
       name: name,
       protocol: _protocol,
-      // WebDAV/Google Drive는 주소가 없다(host는 표식, gdrive는 고정 문자열).
-      host: _isGdrive ? 'gdrive' : _host.text.trim(),
+      // WebDAV/Google Drive/MEGA는 주소가 없다(host는 표식).
+      host: _isGdrive ? 'gdrive' : (_isMega ? 'mega' : _host.text.trim()),
       // WebDAV는 주소에 포트가 들어가므로 저장하지 않는다.
-      port: _protocol == 'webdav' ? 0 : (int.tryParse(_port.text.trim()) ?? 0),
-      user: _isGdrive ? '' : _user.text,
+      port: (_protocol == 'webdav' || _isGdrive || _isMega)
+          ? 0
+          : (int.tryParse(_port.text.trim()) ?? 0),
+      user: _isMega ? _user.text.trim() : (_isGdrive ? '' : _user.text),
       pass: _isGdrive ? '' : _pass.text,
       root: _root.text.trim(),
       smbSeal: _smbSeal,
       smbVersion: _smbVersion,
+      link: _isMega ? _link.text.trim() : '',
     );
     Navigator.of(context).pop(server);
   }
@@ -257,6 +364,7 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
                   ButtonSegment<String>(value: 'webdav', label: Text('WebDAV')),
                   ButtonSegment<String>(
                       value: 'gdrive', label: Text('Google Drive')),
+                  ButtonSegment<String>(value: 'mega', label: Text('MEGA')),
                 ],
                 selected: <String>{_protocol},
                 onSelectionChanged: (Set<String> v) =>
@@ -425,6 +533,63 @@ class _ServerEditorDialogState extends State<_ServerEditorDialog> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ],
+              ),
+            ] else if (_isMega) ...<Widget>[
+              TextField(
+                controller: _link,
+                keyboardType: TextInputType.url,
+                decoration: InputDecoration(
+                  labelText: tr('공유 링크 (선택)'),
+                  hintText: 'https://mega.nz/folder/...',
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                tr('링크를 넣으면 로그인 없이 그 폴더/파일을 엽니다. 비우면 아래 계정으로 로그인합니다.'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _user,
+                keyboardType: TextInputType.emailAddress,
+                decoration: InputDecoration(
+                  labelText: tr('MEGA 이메일'),
+                  hintText: 'me@example.com',
+                ),
+              ),
+              TextField(
+                controller: _pass,
+                obscureText: true,
+                decoration: InputDecoration(labelText: tr('MEGA 비밀번호')),
+              ),
+              TextField(
+                controller: _root,
+                decoration: InputDecoration(
+                  labelText: tr('시작 폴더 핸들 (선택)'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: <Widget>[
+                  FilledButton.icon(
+                    onPressed: _connecting ? null : _checkMega,
+                    icon: const Icon(Icons.verified_outlined),
+                    label: Text(tr('연결 확인')),
+                  ),
+                  if (_connecting) ...<Widget>[
+                    const SizedBox(width: 8),
+                    const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                tr('MEGA는 읽기 전용입니다(폴더 탐색·다운로드·썸네일). 2단계 인증을 쓰면 [연결 확인] 때 코드를 묻습니다. 비밀번호는 서버 항목에 평문으로 저장됩니다.'),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ] else ...<Widget>[
               TextField(

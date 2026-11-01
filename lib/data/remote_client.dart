@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'ftp_range_reader.dart';
 import 'gdrive_auth.dart';
 import 'gdrive_client.dart';
+import 'mega_client.dart';
 
 import 'package:dart_smb2/dart_smb2.dart';
 import 'package:ftpconnect/ftpconnect.dart';
@@ -662,7 +663,19 @@ RemoteClient buildRemoteClient({
   required String root,
   bool seal = true,
   int smbVersion = 1,
+  String link = '',
 }) {
+  if (protocol == 'mega') {
+    // host는 'mega' 표식(주소가 아니다). link가 있으면 세션 없이 공개 링크를
+    // 열고, 없으면 user(이메일)/pass(비밀번호)로 로그인한다. root는 시작
+    // 폴더 핸들(선택)이다.
+    return MegaRemoteClient(
+      email: user,
+      password: pass,
+      root: root,
+      link: link,
+    );
+  }
   if (protocol == 'webdav') {
     // host에 `https://server/dav` 꼴 주소가 그대로 들어 있다.
     return WebDavRemoteClient(baseUrl: host, user: user, pass: pass);

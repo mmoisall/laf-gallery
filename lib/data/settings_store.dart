@@ -189,6 +189,18 @@ class SettingsStore extends ChangeNotifier {
   /// 연결된 Google 계정(표시용 이메일/이름). 연결 전이면 ''.
   String _gdriveAccount = '';
 
+  /// MEGA 세션 ID(base64url). 계정 모드에서 로그인을 재사용한다.
+  String _megaSessionId = '';
+
+  /// MEGA 마스터 키(base64url, 16바이트). 노드 키/속성 복호에 쓴다.
+  ///
+  /// Google Drive의 리프레시 토큰처럼 **평문**으로 저장한다(다른 네트워크
+  /// 자격 증명과 같은 수준).
+  String _megaMasterKey = '';
+
+  /// 위 세션을 만든 MEGA 이메일. 이메일이 일치할 때만 재사용한다.
+  String _megaSessionEmail = '';
+
   /// 다른 탭에서 더 뒤로 갈 곳이 없으면 홈 탭으로 돌아간다(기본 켜짐).
   bool _backToHome = true;
 
@@ -327,6 +339,21 @@ class SettingsStore extends ChangeNotifier {
 
   /// Google Drive에 연결되어 있는가(네이티브 로그인 또는 루프백 리프레시 토큰).
   bool get gdriveConnected => _gdriveRefreshToken.isNotEmpty || _gdriveNative;
+
+  /// MEGA 세션 ID(base64url). 없으면 ''.
+  String get megaSessionId => _megaSessionId;
+
+  /// MEGA 마스터 키(base64url, 16바이트). 없으면 ''.
+  String get megaMasterKey => _megaMasterKey;
+
+  /// MEGA 세션을 만든 이메일.
+  String get megaSessionEmail => _megaSessionEmail;
+
+  /// 재사용 가능한 MEGA 세션이 있는가(세 필드가 모두 채워짐).
+  bool get megaSessionConnected =>
+      _megaSessionId.isNotEmpty &&
+      _megaMasterKey.isNotEmpty &&
+      _megaSessionEmail.isNotEmpty;
 
   /// 뒤로가기로 더 갈 곳이 없을 때 홈 탭으로 돌아가는가.
   bool get backToHome => _backToHome;
@@ -513,6 +540,9 @@ class SettingsStore extends ChangeNotifier {
     s._gdriveClientSecret = p.getString('gdriveClientSecret') ?? '';
     s._gdriveRefreshToken = p.getString('gdriveRefreshToken') ?? '';
     s._gdriveAccount = p.getString('gdriveAccount') ?? '';
+    s._megaSessionId = p.getString('megaSessionId') ?? '';
+    s._megaMasterKey = p.getString('megaMasterKey') ?? '';
+    s._megaSessionEmail = p.getString('megaSessionEmail') ?? '';
     s._backToHome = p.getBool('backToHome') ?? true;
     s._labelFontScale = _scale(p.getDouble('labelFontScale'));
     s._labelFontScaleGallery = _scale(p.getDouble('labelFontScaleGallery'));
@@ -675,6 +705,40 @@ class SettingsStore extends ChangeNotifier {
   void setGdriveAccount(String v) {
     if (_gdriveAccount == v) return;
     _gdriveAccount = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// MEGA 세션(세션 ID/마스터 키/이메일)을 한 번에 저장한다.
+  ///
+  /// [masterKeyBase64]는 16바이트 마스터 키의 base64url이다.
+  void setMegaSession({
+    required String sessionId,
+    required String masterKeyBase64,
+    required String email,
+  }) {
+    if (_megaSessionId == sessionId &&
+        _megaMasterKey == masterKeyBase64 &&
+        _megaSessionEmail == email) {
+      return;
+    }
+    _megaSessionId = sessionId;
+    _megaMasterKey = masterKeyBase64;
+    _megaSessionEmail = email;
+    _persist();
+    notifyListeners();
+  }
+
+  /// MEGA 세션을 지운다(만료/로그인 실패 시).
+  void clearMegaSession() {
+    if (_megaSessionId.isEmpty &&
+        _megaMasterKey.isEmpty &&
+        _megaSessionEmail.isEmpty) {
+      return;
+    }
+    _megaSessionId = '';
+    _megaMasterKey = '';
+    _megaSessionEmail = '';
     _persist();
     notifyListeners();
   }
@@ -1122,6 +1186,9 @@ class SettingsStore extends ChangeNotifier {
       p.setString('gdriveClientSecret', _gdriveClientSecret);
       p.setString('gdriveRefreshToken', _gdriveRefreshToken);
       p.setString('gdriveAccount', _gdriveAccount);
+      p.setString('megaSessionId', _megaSessionId);
+      p.setString('megaMasterKey', _megaMasterKey);
+      p.setString('megaSessionEmail', _megaSessionEmail);
       p.setBool('backToHome', _backToHome);
       p.setDouble('labelFontScale', _labelFontScale);
       p.setDouble('labelFontScaleGallery', _labelFontScaleGallery);

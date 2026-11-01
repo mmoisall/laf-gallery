@@ -607,4 +607,21 @@ const Map<String, String> _en = <String, String>{
   '그룹 추가': 'Add group',
   '아직 그룹이 없습니다': 'No groups yet',
   '툴바의 그룹 추가(＋)로 북마크를 묶어 둘 수 있습니다.': 'Use “Add group” in the toolbar to bundle bookmarks.',
+  // MEGA
+  '공유 링크': 'Shared link',
+  '공유 링크 (선택)': 'Shared link (optional)',
+  'MEGA 이메일': 'MEGA email',
+  'MEGA 비밀번호': 'MEGA password',
+  '시작 폴더 핸들 (선택)': 'Start folder handle (optional)',
+  '연결 확인': 'Test connection',
+  'MEGA 연결 확인됨': 'MEGA connection verified',
+  'MEGA 링크 확인됨 ({n}개 항목)': 'MEGA link verified ({n} items)',
+  'MEGA 이메일과 비밀번호를 입력하세요':
+      'Enter your MEGA email and password',
+  'MEGA 2단계 인증': 'MEGA two-step verification',
+  '인증 앱의 6자리 코드': '6-digit code from your authenticator app',
+  '링크를 넣으면 로그인 없이 그 폴더/파일을 엽니다. 비우면 아래 계정으로 로그인합니다.':
+      'With a link, the folder/file opens without signing in. Leave it empty to sign in with the account below.',
+  'MEGA는 읽기 전용입니다(폴더 탐색·다운로드·썸네일). 2단계 인증을 쓰면 [연결 확인] 때 코드를 묻습니다. 비밀번호는 서버 항목에 평문으로 저장됩니다.':
+      'MEGA is read-only here (browse, download, thumbnails). With two-step verification, Test connection asks for the code. The password is stored in plain text with the server entry.',
 };
