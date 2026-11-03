@@ -2,7 +2,7 @@
 
 기기: MuMu Global 12 instance 11 (540x960, density 220), adb `127.0.0.1:16736`
 증거: `docs/test_evidence/` (스크린샷 원본)
-상태: `PASS` / `FAIL` / `FIXED` / `PARTIAL` / `BLOCKED`
+상태: `PASS` / `FIXED` / `BLOCKED`
 
 | ID | 영역 | 결과 | 실제 | 증거 |
 |----|------|------|------|------|
@@ -12,22 +12,28 @@
 | T04 | 스태거드 | PASS | 엇갈림 세로/가로/양방 모두 비율 유지 배치, 스크롤 정상 | `T04-staggered-vertical.png`, `T04-staggered-horizontal.png`, `T04-staggered-both.png` |
 | T05 | 스크롤 방향 | PASS | 세로↔가로 전환 즉시 반영, 가로 스크롤·하단 스크러버 동작 | `T05-horizontal-1.png`, `T05-horizontal-2.png` |
 | T06 | 밀도 1~24 | FIXED | **버그**: `EntryView`가 열 수를 2..8로 clamp → 1열은 2열, 12/24열은 8열로 표시. clamp를 1..24로 수정 후 1/12/24열 실기 확인 | before: `T06-density-1.png`, `T06-density-12.png`, `T06-density-24.png` / after: `T06-fixed-1.png`, `T06-fixed-12.png`, `T06-fixed-24.png` |
-| T07 | 스크러버 | PARTIAL | 핸들·눈금·"화면 범위 49% · 월" 칩 표시 확인. 합성 스와이프로 핸들 드래그 점프는 재현되지 않음(레일 드래그로 목록만 스크롤됨). 실사용 터치 재확인 필요 | `T07-handle-visible.png`, `T07-drag-diagonal.png`, `T07-fullsens-after.png` |
+| T07 | 스크러버 | PASS | `input motionevent`로 핸들 실제 드래그: 긴 드래그 49%→20%(상단 점프), 짧은 드래그 55.5%→53.3%(미세 이동), 레일 탭으로 핸들 표시/숨김. 눈금·"화면 범위 49% · 월" 칩 표시 | `T07-diag-before.png`, `T07-diag-after.png`, `T07-handle-now.png`, `T07-rail-tap2.png` |
 | T08 | 줌/라벨 | PASS | 줌 인 4→3열, 24열 사진 탭→12열→7열 포커스 줌, 라벨 토글, 읽기 모드 페이지 넘김 | `T08-zoom-in1.png`, `T08-dense-tap-to12.png`, `T08-label-cycle1.png`, `T08-reading-photo-next.png` |
 | T09 | 정렬/보기 기억 | PASS | 이름순 정렬·엇갈림 보기·원본 비율·라벨 끔 상태로 재시작 후 유지 | `T09-name-sort.png`, `T18-after-restart.png` |
 | T10 | 압축 뷰어 | PASS | CBZ 5페이지 미리보기, 갤러리모드 전환, 페이지 표시 | `T10-cbz-open.png`, `T10-cbz-gallery.png` |
 | T11 | 문서 뷰어 | PASS | TXT 미리보기·전체 읽기, 스크롤로 4/5페이지 도달, 리딩 크롬 표시 | `T11-txt-open.png`, `T11-sample-txt-scrolled.png` |
 | T12 | SMB | BLOCKED | 테스트용 SMB 서버/자격증명 없음 | `T12-network-home.png` |
-| T13 | FTP | PARTIAL | 로컬 FTP: 목록·썸네일 PASS, 이미지 열기 시 "파일 경로를 확인할 수 없습니다"(서버 로그 `RETR ... Socket not writable`). 공개 FTP는 빈 목록. 원인은 서버 데이터 채널로 추정, 앱 결론 보류 | `T13-ftp-list.png`, `T13-ftp-image-loaded.png` |
+| T13 | FTP | PASS | pyftpdlib(2121, passive 30000-30010, masquerade 10.0.2.2)로 재시험. **앱 버그 발견**: 동시 다운로드가 한 FTP 제어 연결에 PASV를 3중 발행 → SIZE 응답 뒤섞임 → 다운로드 실패. `FtpRemoteClient` 제어 명령 직렬화 후 이미지 열기·페이지 넘김 정상 | `T13-py-ftp-list.png`, `T13-ftp-fixed-image.png`, `T13-ftp-fixed-next.png` |
 | T14 | WebDAV | PASS | 목록·썸네일·이미지 다운로드·페이지 넘김 정상 | `T14-webdav-list.png`, `T14-webdav-image2.png`, `T14-webdav-image-next.png` |
 | T15 | Google Drive | BLOCKED | 클라이언트 ID/계정 없음. 편집 UI와 빈 ID 토스트만 확인 | `T15-gdrive-editor.png`, `T15-gdrive-connect-empty.png` |
-| T16 | MEGA 공유링크 | BLOCKED | 유효한 공개 링크 없음. 가짜 링크는 `MEGA -9`(링크 없음)인데 계정 오류 문구로 표시됨 — 문구 개선 후보 | `T16-mega-editor.png`, `T16-mega-open-fake.png` |
+| T16 | MEGA 공유링크 | BLOCKED | 유효한 공개 링크 없음. `-9`를 링크 모드에서 "MEGA 유효하지 않은 링크입니다"로 매핑하도록 수정·단위 테스트·실기 확인 | `T16-mega-editor.png`, `T16-mega-invalid-link.png` |
 | T17 | MEGA 계정 | BLOCKED | 자격증명 없음(2FA 포함) | `T16-mega-editor.png` |
 | T18 | 설정 저장/복원 | PASS | 강제 종료 후 정렬·보기·타일 모양·라벨·스크롤 방향·밀도 유지 | `T18-after-restart.png` |
-| T19 | 권한 거부/재요청 | PARTIAL | `pm revoke` 후에도 MuMu가 실행 시 저장소 권한을 자동 재부여 → 거부 다이얼로그 미관찰. 앱 권한 화면 코드는 존재 | `T19-denied-request.png`, `T19-manage-storage.png` |
+| T19 | 권한 거부/재요청 | BLOCKED | `pm revoke`+`appops deny` 후에도 MuMu가 실행/갤러리 진입 시 저장소 권한을 자동 재부여 → 거부 다이얼로그 미관찰(환경 한계) | `T19-denied-prompt2.png`, `T19-manage-storage.png` |
+| T20 | 동영상 재생/탐색 | PASS | MP4 열기, 재생/일시정지, 시크바 50% 이동 후 프레임 갱신 | `T20-video-open.png`, `T20-video-playing.png`, `T20-video-seek.png` |
+| T21 | 즐겨찾기·검색 | PASS | "IMG" 검색 12건→결과 열기(9/12), 리딩모드 북마크 저장→즐겨찾기 탭에 북마크/바로가기 표시 | `T21-search.png`, `T21-search-open.png`, `T21-bookmark-saved.png`, `T21-favorites.png` |
+| T22 | ZIP/RAR/7z | PASS | CBZ·7z·CB7 5페이지 뷰어, CBR 2페이지 뷰어 정상. 텍스트만 든 RAR은 "책을 열 수 없습니다"(이미지 없음) | `T22-7z-open.png`, `T22-cb7-open.png`, `T22-cbr-open.png`, `T22-rar-open.png` |
+| T23 | 다중선택·이름변경·삭제 | PASS | 테스트 폴더에서 2개 선택(체크 표시)→이름 변경(scratch.txt→renamed.txt)→2개 삭제 확인, 기기에서 파일 제거 확인 | `T23-rename-dialog.png`, `T23-renamed.png`, `T23-multiselect.png`, `T23-delete-confirm.png`, `T23-deleted.png` |
 
 ## 집계
 
-- 총 19: PASS 12 (T06 수정 포함), PARTIAL 3 (T07, T13, T19), BLOCKED 4 (T12, T15, T16, T17).
-- 수정: `lib/widgets/entry_view.dart` 열 clamp 2..8 → 1..24. 회귀 테스트 `test/entry_view_columns_test.dart` 추가.
-- 환경: MuMu가 런타임 권한을 자동 부여하고, FTP passive 데이터 채널이 서버 측에서 실패 → 해당 항목은 앱 결론 보류.
+- 총 23: PASS 18, BLOCKED 5 (T12, T15, T16, T17, T19).
+- 수정 1: `lib/widgets/entry_view.dart` 열 clamp 2..8 → 1..24 (T06), 회귀 테스트 `test/entry_view_columns_test.dart`.
+- 수정 2: `lib/data/remote_client.dart` FTP 제어 명령 직렬화 (T13).
+- 수정 3: `lib/data/mega_client.dart` 링크 모드 `-9` → 유효하지 않은 링크 문구 (T16), 테스트 `test/mega_client_test.dart`.
+- T19는 MuMu가 런타임 권한을 자동 부여해 거부 시나리오를 재현할 수 없음(환경 한계로 종료).

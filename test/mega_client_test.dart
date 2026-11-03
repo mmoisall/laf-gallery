@@ -422,4 +422,27 @@ void main() {
     expect(await client.readRange('FILEZZZZ', 10, 5), plain.sublist(10, 15));
     await client.dispose();
   });
+
+  test('파일 링크가 없으면(-9) 계정 오류가 아니라 유효하지 않은 링크로 안내한다', () async {
+    final String link =
+        'https://mega.nz/file/FILEZZZZ#${megaBase64Encode(Uint8List(32))}';
+    final _FakeMega fake = _FakeMega()..apiJson = () => '[-9]';
+    final MegaApi api =
+        MegaApi(client: _FakeHttp(fake), retryDelay: Duration.zero);
+    final MegaRemoteClient client = MegaRemoteClient(link: link, api: api);
+
+    await expectLater(
+      client.connect(),
+      throwsA(
+        isA<MegaApiException>()
+            .having((MegaApiException e) => e.code, 'code', -9)
+            .having(
+              (MegaApiException e) => e.message,
+              'message',
+              contains('유효하지 않은 링크'),
+            ),
+      ),
+    );
+    await client.dispose();
+  });
 }
