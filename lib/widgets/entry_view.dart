@@ -124,7 +124,7 @@ List<EntryItem> _squaredAspects(List<EntryItem> items) {
 class EntryView extends StatelessWidget {
   final List<EntryItem> items;
   final EntryViewMode mode;
-  final int columns; // 2..8
+  final int columns; // 1..24
 
   final Widget? empty;
 
@@ -205,7 +205,7 @@ class EntryView extends StatelessWidget {
     this.aspectTiles,
   });
 
-  int get _cols => columns < 2 ? 2 : (columns > 8 ? 8 : columns);
+  int get _cols => columns < 1 ? 1 : (columns > 24 ? 24 : columns);
 
   @override
   Widget build(BuildContext context) {
@@ -852,7 +852,7 @@ EntryViewScrollMetrics measureEntryViewScroll({
     }
     contentExtent = _safeExtentAdd(cursor, padEnd);
   } else if (mode == EntryViewMode.grid && aspectTiles != true) {
-    final int cols = columns.clamp(2, 8);
+    final int cols = columns.clamp(1, 24);
     final bool grouped = items.any((EntryItem item) => item.group != null);
     final double crossPadding = grouped
         ? 0
@@ -901,7 +901,7 @@ EntryViewScrollMetrics measureEntryViewScroll({
     // 정사각 모드면 그리는 쪽과 같은 방식으로 비율을 1로 맞춘다.
     final List<EntryItem> flowItems =
         aspectTiles == false ? _squaredAspects(items) : items;
-    final int cols = columns.clamp(2, 8);
+    final int cols = columns.clamp(1, 24);
     final bool grouped = flowItems.any((EntryItem item) => item.group != null);
     final double flowWidth =
         (viewportCrossExtent - _kGridPadding.horizontal).clamp(1.0, double.infinity);
