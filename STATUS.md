@@ -1,6 +1,6 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
-- 기준 버전: `v1.120.0+147` (`067060b`)
+- 기준 버전: `v1.121.0+148` (이 커밋)
 - 테스트 기기: MuMu Global 12 instance 11 (Android 12, 540x960, density 220), adb `127.0.0.1:16736`
 - 증거 경로: `docs/test_evidence/`
 - 매트릭스: `docs/TEST_STATUS.md`
