@@ -1,3 +1,25 @@
+# UI 화면비·인셋 매트릭스 (2026-11-05, v1.121.0+148)
+
+기기: MuMu Global 12 instance 11 (Android 12), adb `127.0.0.1:16736`
+증거: `docs/ui_matrix/` (해상도별 스크린샷, `issue-horizontal-aspect/` 전/후)
+상세·개선안: `docs/UI_IMPROVEMENTS.md`
+상태: `PASS` / `FIXED` / `ISSUE`
+
+| ID | 항목 | 결과 | 실제 | 증거 |
+|----|------|------|------|------|
+| UI01 | 가로 스크롤 + 엇갈림 프레임 비율 | FIXED | 세로 사진이 가로 타일로 그려지던 문제. 비율 반전 보정 후 3해상도에서 정상 | `issue-horizontal-aspect/before-*` → `after-*` |
+| UI02 | 프레임 비율/빈 공간(세로 스크롤 비교) | PASS | 세로 스크롤은 수정 전후 동일하게 정상 | `issue-horizontal-aspect/*-vertical*` |
+| UI03 | 상단 인셋(세로) | ISSUE | 앱바 아래 약 130dp 빈 공간(1024×768·720×1280·540×960) | `res-1024x768/gallery-vertical.png`, `res-540x960/gallery-vertical.png` |
+| UI04 | 상단 인셋(가로) | ISSUE | 첫 행이 앱바 밑에서 잘리고, 정렬 열이 하단 툴바 밑으로 넘침 | `res-1280x800/gallery-horizontal.png` |
+| UI05 | 컴팩트 툴바 | ISSUE | 8버튼 라벨 잘림(“가로 스…”, “생성일 …”, “타일 모…”) | `res-540x960/gallery-vertical.png`, `res-1080x1920-560dpi/gallery-vertical.png` |
+| UI06 | 확장 폭 레이아웃 | ISSUE | 홈 2열 고정·카드 과대, 설정 행 1024dp, 갤러리 기본 4열 | `res-1024x768/home.png`, `res-1024x768/settings.png`, `res-1024x1024/home.png` |
+| UI07 | 탭 스와이프 vs 가로 스크롤 | ISSUE | 가로 갤러리 offset 0에서 오른쪽 스와이프 시 홈 탭으로 이동(3회) | 재현 절차: `docs/UI_IMPROVEMENTS.md` P1-4 |
+| UI08 | 글자 크기 1.15/1.3 | ISSUE | 설정 `언어/테마` 제목이 한 글자 폭으로 줄바꿈, 툴바/앱바 라벨 잘림 | `font-scale-1.15/settings.png`, `font-scale-1.3/settings.png` |
+| UI09 | 날짜 칩 | ISSUE | 좌측 가장자리에서 잘리고 타일 위에 겹침 | `res-1024x768/gallery-vertical.png`, `res-540x960/gallery-vertical.png` |
+| UI10 | 테마/읽기/검색/다중선택 | PASS | 라이트·다크, 읽기 모드, 검색 결과, 롱프레스 선택 바 정상 | `theme-light/`, `res-720x1280/reading.png`, `res-720x1280/search.png`, `res-720x1280/multiselect.png` |
+
+- 집계: FIXED 1, PASS 3, ISSUE 6. ISSUE는 `docs/UI_IMPROVEMENTS.md`의 P1/P2로 등록.
+
 # 기능 테스트 매트릭스 (MuMu instance 11, Android 12, v1.120.0+147)
 
 기기: MuMu Global 12 instance 11 (540x960, density 220), adb `127.0.0.1:16736`

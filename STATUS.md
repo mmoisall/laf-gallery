@@ -1,5 +1,15 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-05 UI 화면비 라운드
+
+- 빌드: `1.121.0+148` + P0 수정. 논리 309×549 ~ 1024×768dp 9종 + 가로/1:1, 글자 0.85/1.15/1.3, 라이트/다크 실기 확인.
+- 수정(P0): **가로 스크롤 + 엇갈림에서 타일 프레임이 90° 뒤집히던 문제**. `EntryView` 흐름 배치에 `invertAspect` 도입(그리기·스크롤 인덱스 동일 경로). 회귀 테스트 `test/entry_view_horizontal_aspect_test.dart`, `test/entry_view_scroll_index_test.dart` 기대값 갱신.
+- 검증: 720×1280·1280×800·1024×768 전/후 스크린샷(`docs/ui_matrix/issue-horizontal-aspect/`), `flutter analyze` 0, `flutter test` 578건 통과.
+- 문서: `docs/UI_IMPROVEMENTS.md`(매트릭스·P0/P1/P2·개선안·구현 계획), 증거 `docs/ui_matrix/`.
+- 남은 P1: 상단 인셋 비대칭(세로 큰 여백/가로 첫 행 가림), 컴팩트 툴바 라벨 잘림, 확장 폭 적응형 레이아웃 부재, 가로 스크롤 시작에서 셸 탭 스와이프 충돌, 글자 1.15/1.3 설정 행 깨짐.
+- 환경: MuMu가 폭>높이 `wm size` override를 회전시켜 논리 크기를 뒤집음 → 가로는 인스턴스 해상도 800×1280@213 + 회전 1로 1280×800 측정. 1440×3120은 상한 1080×1920으로 축소.
+- 정리: 인스턴스 11 해상도 `540×960@220` 복구, `wm size/density reset`, font_scale 1.0, dark 유지.
+
 - 기준 버전: `v1.121.0+148` (이 커밋)
 - 테스트 기기: MuMu Global 12 instance 11 (Android 12, 540x960, density 220), adb `127.0.0.1:16736`
 - 증거 경로: `docs/test_evidence/`

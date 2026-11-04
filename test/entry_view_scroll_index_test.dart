@@ -84,6 +84,7 @@ void main() {
             kind: kind,
             columns: 2,
             width: layoutWidth,
+            invertAspect: axis == Axis.horizontal,
           );
           final EntryViewScrollMetrics metrics = _measure(
             items,

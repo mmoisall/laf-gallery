@@ -925,6 +925,7 @@ EntryViewScrollMetrics measureEntryViewScroll({
         kind: kind,
         columns: cols,
         width: flowWidth,
+        invertAspect: !vertical,
       );
       final List<TileBand> bands = bandTiles(placed);
       final Map<PlacedTile, int> placedIndexes =
@@ -1076,6 +1077,16 @@ double flowAspect(EntryItem item) {
   return a.clamp(0.1, 10);
 }
 
+/// 배치에 쓸 비율. 스크롤 축이 가로면 흐름 좌표를 전치해 그리므로
+/// ([transpose]) 타일 프레임이 사진과 같은 방향을 유지하도록 비를 뒤집는다.
+///
+/// 전치만 하고 비를 뒤집지 않으면 높이/너비 `a`인 사진이 화면에서 너비/높이
+/// `a`로 그려져 세로 사진이 가로로, 가로 사진이 세로로 보인다.
+double _flowAspect(EntryItem item, bool invert) {
+  final double a = flowAspect(item);
+  return invert ? 1 / a : a;
+}
+
 /// 세로 물결: 열(lane)별로 가장 낮은 곳에 쌓는다. 타일 높이 = 타일폭 * 비.
 ///
 /// 같은 열에 놓인 타일은 같은 [PlacedTile.left]를 갖는다.
@@ -1084,6 +1095,7 @@ List<PlacedTile> packVertical(
   required int columns,
   required double width,
   double gap = _kGap,
+  bool invertAspect = false,
 }) {
   if (items.isEmpty) return const <PlacedTile>[];
   final int cols = columns < 1 ? 1 : columns;
@@ -1098,7 +1110,7 @@ List<PlacedTile> packVertical(
     for (int i = 1; i < cols; i++) {
       if (lanes[i] < lanes[lane]) lane = i;
     }
-    final double h = tileW * flowAspect(it);
+    final double h = tileW * _flowAspect(it, invertAspect);
     out.add(PlacedTile(
       item: it,
       left: lane * (tileW + gap),
@@ -1121,6 +1133,7 @@ List<PlacedTile> packJustifiedRows(
   required double width,
   required int columns,
   double gap = _kGap,
+  bool invertAspect = false,
 }) {
   if (items.isEmpty) return const <PlacedTile>[];
   final double w = width.isFinite && width > 0 ? width : 1;
@@ -1139,7 +1152,7 @@ List<PlacedTile> packJustifiedRows(
     h = h.clamp(1.0, target * 4);
     double x = 0;
     for (final EntryItem it in row) {
-      final double tw = h / flowAspect(it);
+      final double tw = h / _flowAspect(it, invertAspect);
       out.add(PlacedTile(item: it, left: x, top: y, width: tw, height: h));
       x += tw + gap;
     }
@@ -1149,7 +1162,7 @@ List<PlacedTile> packJustifiedRows(
   }
 
   for (final EntryItem it in items) {
-    final double inv = 1 / flowAspect(it);
+    final double inv = 1 / _flowAspect(it, invertAspect);
     final int n = row.length + 1;
     final double candH = (w - gap * (n - 1)) / (sumInv + inv);
     row.add(it);
@@ -1168,6 +1181,7 @@ List<PlacedTile> packMosaic(
   required int columns,
   required double width,
   double gap = _kGap,
+  bool invertAspect = false,
 }) {
   if (items.isEmpty) return const <PlacedTile>[];
   final int cols = columns < 1 ? 1 : columns;
@@ -1179,7 +1193,7 @@ List<PlacedTile> packMosaic(
   final List<PlacedTile> out = <PlacedTile>[];
   for (int i = 0; i < items.length; i++) {
     final EntryItem it = items[i];
-    final double a = flowAspect(it);
+    final double a = _flowAspect(it, invertAspect);
     final bool span = cols >= 2 && (i % 5 == 1 || i % 5 == 3);
     if (span) {
       int best = 0;
@@ -1231,20 +1245,39 @@ PlacedTile transpose(PlacedTile p) => PlacedTile(
     );
 
 /// 종류에 맞는 배치 함수로 보낸다(모두 흐름 공간 좌표).
+///
+/// [invertAspect]는 스크롤 축이 가로일 때 쓴다. 좌표를 [transpose]해 그리므로
+/// 비율도 뒤집어야 타일 프레임이 사진과 같은 방향을 유지한다.
 List<PlacedTile> layoutFlow(
   List<EntryItem> items, {
   required StaggerKind kind,
   required int columns,
   required double width,
   double gap = _kGap,
+  bool invertAspect = false,
 }) {
   return switch (kind) {
-    StaggerKind.vertical =>
-      packVertical(items, columns: columns, width: width, gap: gap),
-    StaggerKind.horizontal =>
-      packJustifiedRows(items, width: width, columns: columns, gap: gap),
-    StaggerKind.both =>
-      packMosaic(items, columns: columns, width: width, gap: gap),
+    StaggerKind.vertical => packVertical(
+        items,
+        columns: columns,
+        width: width,
+        gap: gap,
+        invertAspect: invertAspect,
+      ),
+    StaggerKind.horizontal => packJustifiedRows(
+        items,
+        width: width,
+        columns: columns,
+        gap: gap,
+        invertAspect: invertAspect,
+      ),
+    StaggerKind.both => packMosaic(
+        items,
+        columns: columns,
+        width: width,
+        gap: gap,
+        invertAspect: invertAspect,
+      ),
   };
 }
 
@@ -1321,6 +1354,7 @@ class _StaggeredSliver extends StatelessWidget {
       kind: kind,
       columns: columns,
       width: flowWidth,
+      invertAspect: horizontal,
     ));
     // 총 길이를 정확히 알려 준다.
     //
