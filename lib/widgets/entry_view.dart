@@ -214,13 +214,48 @@ class EntryView extends StatelessWidget {
         empty ?? Center(child: Text(tr('항목이 없습니다'))),
       );
     }
-    final Widget body = switch (mode) {
-      EntryViewMode.grid => _buildGrid(context),
-      EntryViewMode.staggered => _buildStaggered(context),
-      EntryViewMode.detail => _buildDetail(context),
-      EntryViewMode.compact => _buildCompact(context),
-    };
-    return _maybePinch(body);
+    return _maybePinch(
+      LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints constraints) {
+          final bool horizontal = axis == Axis.horizontal;
+          // 가로 스크롤에서 위/아래 바 여백은 '스크롤 내용 여백'이 아니라
+          // 뷰포트(교차축)를 줄여야 한다. 그래야 열 높이가 실제 가용 높이에
+          // 맞고, 첫 행이 앱바 밑으로 숨거나 하단 바를 넘지 않는다.
+          final EdgeInsets crossPad = horizontal
+              ? EdgeInsets.only(
+                  top: scrollPadding.top,
+                  bottom: scrollPadding.bottom,
+                )
+              : EdgeInsets.zero;
+          final EdgeInsets contentPad = horizontal
+              ? EdgeInsets.only(
+                  left: scrollPadding.left,
+                  right: scrollPadding.right,
+                )
+              : scrollPadding;
+          final double crossExtent = horizontal
+              ? constraints.maxHeight - crossPad.vertical
+              : constraints.maxWidth;
+          final Widget view = switch (mode) {
+            EntryViewMode.grid => _buildGrid(
+              context,
+              contentPad,
+              crossExtent,
+            ),
+            EntryViewMode.staggered => _buildStaggered(
+              context,
+              contentPad,
+              crossExtent,
+            ),
+            EntryViewMode.detail => _buildDetail(context, contentPad),
+            EntryViewMode.compact => _buildCompact(context, contentPad),
+          };
+          return crossPad == EdgeInsets.zero
+              ? view
+              : Padding(padding: crossPad, child: view);
+        },
+      ),
+    );
   }
 
   Widget _maybePinch(Widget child) {
@@ -234,10 +269,19 @@ class EntryView extends StatelessWidget {
 
   // --- grid ---------------------------------------------------------------
 
-  Widget _buildGrid(BuildContext context) {
+  Widget _buildGrid(
+    BuildContext context,
+    EdgeInsets pad,
+    double crossExtent,
+  ) {
     // 원본 비율 타일이면 정사각 격자 대신 비율을 따르는 세로 메이슨리로 그린다.
     if (aspectTiles == true) {
-      return _buildStaggered(context, kind: StaggerKind.vertical);
+      return _buildStaggered(
+        context,
+        pad,
+        crossExtent,
+        kind: StaggerKind.vertical,
+      );
     }
     final List<EntryItem> listed = _withPending(items, pendingCount);
     final List<_GroupRun> runs = _groupRuns(listed);
@@ -252,12 +296,15 @@ class EntryView extends StatelessWidget {
             : null,
         slivers: <Widget>[
           SliverPadding(
-            padding: _gridPad(scrollPadding),
+            padding: _gridPad(pad),
             sliver: SliverGrid.builder(
               gridDelegate: _gridDelegate(_cols),
               itemCount: listed.length,
-              itemBuilder: (BuildContext c, int i) =>
-                  _tile(context, listed[i], _approxExtent(c)),
+              itemBuilder: (BuildContext c, int i) => _tile(
+                context,
+                listed[i],
+                _approxExtent(crossExtent, pad),
+              ),
             ),
           ),
         ],
@@ -271,9 +318,9 @@ class EntryView extends StatelessWidget {
             ? const NeverScrollableScrollPhysics()
             : null,
       slivers: <Widget>[
-        if (scrollPadding.top > 0)
+        if (pad.top > 0)
           SliverToBoxAdapter(
-              child: SizedBox(height: scrollPadding.top)),
+              child: SizedBox(height: pad.top)),
         for (final _GroupRun run in runs) ...<Widget>[
           if (run.label != null)
             SliverToBoxAdapter(child: _GroupHeader(label: run.label!)),
@@ -282,26 +329,29 @@ class EntryView extends StatelessWidget {
             sliver: SliverGrid.builder(
               gridDelegate: _gridDelegate(_cols),
               itemCount: run.items.length,
-              itemBuilder: (BuildContext c, int i) =>
-                  _tile(context, run.items[i], _approxExtent(c)),
+              itemBuilder: (BuildContext c, int i) => _tile(
+                context,
+                run.items[i],
+                _approxExtent(crossExtent, pad),
+              ),
             ),
           ),
         ],
-        if (scrollPadding.bottom > 0)
+        if (pad.bottom > 0)
           SliverToBoxAdapter(
-              child: SizedBox(height: scrollPadding.bottom)),
+              child: SizedBox(height: pad.bottom)),
       ],
     );
   }
 
   /// 화면 교차축 기준 타일 한 변(논리 px). 썸네일 디코드 크기 힌트로 쓴다.
-  double _approxExtent(BuildContext context) {
-    final Size size = MediaQuery.sizeOf(context);
+  double _approxExtent(double crossExtent, EdgeInsets pad) {
     final bool vertical = axis == Axis.vertical;
-    final double cross = vertical ? size.width : size.height;
-    final double pad =
+    final double crossPad = vertical ? pad.horizontal : pad.vertical;
+    final double gridPad =
         vertical ? _kGridPadding.horizontal : _kGridPadding.vertical;
-    final double w = cross - pad - _kGap * (_cols - 1);
+    final double w =
+        crossExtent - crossPad - gridPad - _kGap * (_cols - 1);
     return w <= 0 ? 1 : w / _cols;
   }
 
@@ -315,14 +365,19 @@ class EntryView extends StatelessWidget {
 
   // --- staggered ----------------------------------------------------------
 
-  Widget _buildStaggered(BuildContext context, {StaggerKind? kind}) {
+  Widget _buildStaggered(
+    BuildContext context,
+    EdgeInsets pad,
+    double crossExtent, {
+    StaggerKind? kind,
+  }) {
     final StaggerKind flowKind = kind ?? staggerKind;
     // 정사각 모드면 비율을 1로 맞춰 엇갈려도 모양이 정사각이 되게 한다.
     List<EntryItem> listed = _withPending(items, pendingCount);
     if (aspectTiles == false) listed = _squaredAspects(listed);
     final List<_GroupRun> runs = _groupRuns(listed);
     final bool grouped = runs.any((_GroupRun r) => r.label != null);
-    final double flowWidth = _flowWidth(context);
+    final double flowWidth = _flowWidth(crossExtent, pad);
     if (!grouped) {
       return CustomScrollView(
         controller: controller,
@@ -333,7 +388,7 @@ class EntryView extends StatelessWidget {
             : null,
         slivers: <Widget>[
           SliverPadding(
-            padding: _gridPad(scrollPadding),
+            padding: _gridPad(pad),
             sliver: _StaggeredSliver(
               items: listed,
               columns: _cols,
@@ -354,9 +409,9 @@ class EntryView extends StatelessWidget {
             ? const NeverScrollableScrollPhysics()
             : null,
       slivers: <Widget>[
-        if (scrollPadding.top > 0)
+        if (pad.top > 0)
           SliverToBoxAdapter(
-              child: SizedBox(height: scrollPadding.top)),
+              child: SizedBox(height: pad.top)),
         for (final _GroupRun run in runs) ...<Widget>[
           if (run.label != null)
             SliverToBoxAdapter(child: _GroupHeader(label: run.label!)),
@@ -372,29 +427,29 @@ class EntryView extends StatelessWidget {
             ),
           ),
         ],
-        if (scrollPadding.bottom > 0)
+        if (pad.bottom > 0)
           SliverToBoxAdapter(
-              child: SizedBox(height: scrollPadding.bottom)),
+              child: SizedBox(height: pad.bottom)),
       ],
     );
   }
 
   /// 흐름 공간의 교차축 길이(스크롤 축과 수직 방향의 여유 px).
   ///
-  /// 세로 스크롤이면 화면 폭, 가로 스크롤이면 화면 높이에서 패딩을 뺀 값이다.
-  double _flowWidth(BuildContext context) {
-    final Size size = MediaQuery.sizeOf(context);
+  /// 세로 스크롤이면 화면 폭, 가로 스크롤이면 바 사이의 실제 가용 높이에서
+  /// 패딩을 뺀 값이다(이미 줄어든 뷰포트가 기준).
+  double _flowWidth(double crossExtent, EdgeInsets pad) {
     final bool vertical = axis == Axis.vertical;
-    final double cross = vertical ? size.width : size.height;
-    final double pad =
+    final double crossPad = vertical ? pad.horizontal : pad.vertical;
+    final double gridPad =
         vertical ? _kGridPadding.horizontal : _kGridPadding.vertical;
-    final double v = cross - pad;
+    final double v = crossExtent - crossPad - gridPad;
     return v > 0 ? v : 1;
   }
 
   // --- detail -------------------------------------------------------------
 
-  Widget _buildDetail(BuildContext context) {
+  Widget _buildDetail(BuildContext context, EdgeInsets pad) {
     // 행 목록(헤더+항목)만 먼저 만들고 위젯은 보이는 행만 만든다.
     final List<_Row> rows = _rows();
     final bool horizontal = axis == Axis.horizontal;
@@ -403,7 +458,7 @@ class EntryView extends StatelessWidget {
       controller: controller,
       scrollDirection: axis,
       shrinkWrap: shrinkWrap,
-      padding: scrollPadding,
+      padding: pad,
       physics: (shrinkWrap || scrollLocked)
             ? const NeverScrollableScrollPhysics()
             : null,
@@ -457,7 +512,7 @@ class EntryView extends StatelessWidget {
 
   // --- compact ------------------------------------------------------------
 
-  Widget _buildCompact(BuildContext context) {
+  Widget _buildCompact(BuildContext context, EdgeInsets pad) {
     final ThemeData theme = Theme.of(context);
     final List<_Row> rows = _rows();
     final bool horizontal = axis == Axis.horizontal;
@@ -466,7 +521,7 @@ class EntryView extends StatelessWidget {
       controller: controller,
       scrollDirection: axis,
       shrinkWrap: shrinkWrap,
-      padding: scrollPadding,
+      padding: pad,
       physics: (shrinkWrap || scrollLocked)
             ? const NeverScrollableScrollPhysics()
             : null,
@@ -903,8 +958,15 @@ EntryViewScrollMetrics measureEntryViewScroll({
         aspectTiles == false ? _squaredAspects(items) : items;
     final int cols = columns.clamp(1, 24);
     final bool grouped = flowItems.any((EntryItem item) => item.group != null);
-    final double flowWidth =
-        (viewportCrossExtent - _kGridPadding.horizontal).clamp(1.0, double.infinity);
+    // 그리는 쪽과 같게: 가로 스크롤은 위/아래 여백이 뷰포트(교차축)를 줄인다.
+    final double flowCrossPadding =
+        _nonNegativeFinite(vertical
+            ? scrollPadding.horizontal + _kGridPadding.horizontal
+            : scrollPadding.vertical + _kGridPadding.vertical);
+    final double flowWidth = (viewportCrossExtent - flowCrossPadding).clamp(
+      1.0,
+      double.infinity,
+    );
     double cursor = grouped ? padStart : _safeExtentAdd(padStart, 3);
     int runStart = 0;
     while (runStart < flowItems.length) {
@@ -1017,13 +1079,31 @@ class _GroupHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 10, 2, 6),
+      // 가장자리에 붙지 않게 좌우 여백을 주고, 타일 위에서도 읽히도록
+      // 배경 pill을 쓴다(가로 스크롤에서는 위쪽에 붙인다).
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
       child: Align(
-        alignment: Alignment.centerLeft,
-        child: Text(
-          label,
-          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+        alignment: AlignmentDirectional.topStart,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 320),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: scheme.surfaceContainerHighest.withValues(alpha: 0.9),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
         ),
       ),
     );
