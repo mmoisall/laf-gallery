@@ -13,6 +13,8 @@ import '../data/local_sort.dart';
 import '../data/photos_repository.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart';
+import '../widgets/breakpoints.dart';
+import '../widgets/chrome_insets.dart';
 import '../widgets/entry_chrome.dart';
 import '../widgets/entry_view.dart';
 import '../widgets/gallery_scrubber.dart';
@@ -63,7 +65,8 @@ class GalleryScreen extends StatefulWidget {
   State<GalleryScreen> createState() => _GalleryScreenState();
 }
 
-class _GalleryScreenState extends State<GalleryScreen> {
+class _GalleryScreenState extends State<GalleryScreen>
+    with ChromeInsetHost<GalleryScreen> {
   static const int _pageSize = 200;
 
   /// 첫 화면을 그리기 전에 미리 읽는 페이지 수.
@@ -850,11 +853,165 @@ class _GalleryScreenState extends State<GalleryScreen> {
   /// 스크러버 조작은 드래그 알림이 아니라 컨트롤러 상태를 바꾸지 않는다.
   /// 갤러리모드 하단 툴바: 보기 방식 · 정렬 · 줌 · 검색.
   ///
-  /// 선택/검색 중에는 앱바가 그 일을 맡으므로 툴바를 감춘다.
+  /// 좁은 화면(<600dp)이나 글자가 큰 경우에는 5개만 두고 나머지는
+  /// '더보기' 메뉴로 넘긴다(라벨 잘림 방지). 버튼은 항상 48dp 터치 높이.
   Widget _galleryToolbar(BuildContext context) {
     if (_selecting || _searching) return const SizedBox.shrink();
     final SettingsStore s = SettingsStore.instance;
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final double width = MediaQuery.sizeOf(context).width;
+    final double textScale = MediaQuery.textScalerOf(context).scale(1);
+    final bool tight =
+        windowClassOf(width).isCompact || textScale > 1.15;
+
+    Widget viewButton() => Expanded(
+      child: PopupMenuButton<String>(
+        tooltip: tr('보기 방식'),
+        onSelected: (String v) => applyTileView(s, v),
+        itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
+          tileViewItem(
+            value: 'grid',
+            icon: Icons.grid_view,
+            label: tr('그리드'),
+            checked: tileViewKey(s) == 'grid',
+          ),
+          tileViewItem(
+            value: 'staggered-h',
+            icon: Icons.view_day,
+            label: tr('엇갈림 가로'),
+            checked: tileViewKey(s) == 'staggered-h',
+          ),
+          tileViewItem(
+            value: 'staggered-v',
+            icon: Icons.view_week,
+            label: tr('엇갈림 세로'),
+            checked: tileViewKey(s) == 'staggered-v',
+          ),
+          tileViewItem(
+            value: 'staggered-b',
+            icon: Icons.view_quilt,
+            label: tr('엇갈림 양방'),
+            checked: tileViewKey(s) == 'staggered-b',
+          ),
+        ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Center(
+            child: _toolButtonContent(
+              context,
+              icon: tileViewIcon(s),
+              label: tr('보기'),
+            ),
+          ),
+        ),
+      ),
+    );
+    Widget axisButton() => _toolButton(
+      context,
+      icon: s.galleryAxis == GalleryAxis.vertical
+          ? Icons.swap_vert
+          : Icons.swap_horiz,
+      label: s.galleryAxis == GalleryAxis.vertical ? tr('세로') : tr('가로'),
+      tooltip: s.galleryAxis == GalleryAxis.vertical
+          ? tr('세로 스크롤')
+          : tr('가로 스크롤'),
+      onTap: () => s.setGalleryAxis(
+        s.galleryAxis == GalleryAxis.vertical
+            ? GalleryAxis.horizontal
+            : GalleryAxis.vertical,
+      ),
+    );
+    Widget sortButton() => _toolButton(
+      context,
+      icon: Icons.sort,
+      label: tr('정렬'),
+      tooltip: photoSortLabel(s.photoSort),
+      onTap: () => _showSortSheet(context),
+    );
+    Widget zoomOut() => _toolButton(
+      context,
+      icon: Icons.zoom_out,
+      label: tr('줌 아웃'),
+      onTap: () => _stepColumns(1),
+    );
+    Widget zoomIn() => _toolButton(
+      context,
+      icon: Icons.zoom_in,
+      label: tr('줌 인'),
+      onTap: () => _stepColumns(-1),
+    );
+    Widget labels() => _toolButton(
+      context,
+      icon: s.photoLabelsEnabled
+          ? Icons.label
+          : Icons.label_off_outlined,
+      label: tr('라벨'),
+      onTap: () => s.setPhotoLabelsEnabled(!s.photoLabelsEnabled),
+    );
+    Widget aspect() => _toolButton(
+      context,
+      icon: _aspectTilesOn(s) ? Icons.aspect_ratio : Icons.crop_square,
+      label: tr('타일'),
+      tooltip: _aspectTilesOn(s)
+          ? tr('타일 모양: 원본 비율')
+          : tr('타일 모양: 정사각형'),
+      onTap: () => setState(
+        () => s.setGalleryAspectTiles(!_aspectTilesOn(s)),
+      ),
+    );
+    Widget search() => _toolButton(
+      context,
+      icon: Icons.search,
+      label: tr('검색'),
+      onTap: () {
+        widget.chrome.show();
+        setState(() => _searching = true);
+      },
+    );
+
+    final List<Widget> row = tight
+        ? <Widget>[
+            viewButton(),
+            axisButton(),
+            sortButton(),
+            zoomIn(),
+            search(),
+            _toolOverflow(
+              context,
+              <_GalleryTool>[
+                _GalleryTool(Icons.zoom_out, tr('줌 아웃'), () => _stepColumns(1)),
+                _GalleryTool(
+                  s.photoLabelsEnabled
+                      ? Icons.label
+                      : Icons.label_off_outlined,
+                  tr('라벨'),
+                  () => s.setPhotoLabelsEnabled(!s.photoLabelsEnabled),
+                ),
+                _GalleryTool(
+                  _aspectTilesOn(s)
+                      ? Icons.aspect_ratio
+                      : Icons.crop_square,
+                  _aspectTilesOn(s)
+                      ? tr('타일 모양: 원본 비율')
+                      : tr('타일 모양: 정사각형'),
+                  () => setState(
+                    () => s.setGalleryAspectTiles(!_aspectTilesOn(s)),
+                  ),
+                ),
+              ],
+            ),
+          ]
+        : <Widget>[
+            viewButton(),
+            axisButton(),
+            sortButton(),
+            zoomOut(),
+            zoomIn(),
+            labels(),
+            aspect(),
+            search(),
+          ];
+
     return ListenableBuilder(
       listenable: widget.chrome,
       builder: (BuildContext context, Widget? child) => ClipRect(
@@ -870,130 +1027,59 @@ class _GalleryScreenState extends State<GalleryScreen> {
         elevation: 0,
         child: SafeArea(
           top: false,
-          child: SizedBox(
-            height: 52,
-            child: Row(
-              children: <Widget>[
-                // 갤러리모드와 같은 '보기 방식' 팝업(그리드/엇갈림 가로·세로·양방).
-                Expanded(
-                  child: PopupMenuButton<String>(
-                    tooltip: tr('보기 방식'),
-                    onSelected: (String v) => applyTileView(s, v),
-                    itemBuilder: (BuildContext context) =>
-                        <PopupMenuEntry<String>>[
-                          tileViewItem(
-                            value: 'grid',
-                            icon: Icons.grid_view,
-                            label: tr('그리드'),
-                            checked: tileViewKey(s) == 'grid',
-                          ),
-                          tileViewItem(
-                            value: 'staggered-h',
-                            icon: Icons.view_day,
-                            label: tr('엇갈림 가로'),
-                            checked: tileViewKey(s) == 'staggered-h',
-                          ),
-                          tileViewItem(
-                            value: 'staggered-v',
-                            icon: Icons.view_week,
-                            label: tr('엇갈림 세로'),
-                            checked: tileViewKey(s) == 'staggered-v',
-                          ),
-                          tileViewItem(
-                            value: 'staggered-b',
-                            icon: Icons.view_quilt,
-                            label: tr('엇갈림 양방'),
-                            checked: tileViewKey(s) == 'staggered-b',
-                          ),
-                        ],
-                    child: _toolButtonContent(
-                      context,
-                      icon: tileViewIcon(s),
-                      label: tr('보기'),
-                    ),
-                  ),
-                ),
-                // 갤러리모드와 같은 스크롤 방향 전환.
-                _toolButton(
-                  context,
-                  icon: s.galleryAxis == GalleryAxis.vertical
-                      ? Icons.swap_vert
-                      : Icons.swap_horiz,
-                  label: s.galleryAxis == GalleryAxis.vertical
-                      ? tr('세로 스크롤')
-                      : tr('가로 스크롤'),
-                  onTap: () => s.setGalleryAxis(
-                    s.galleryAxis == GalleryAxis.vertical
-                        ? GalleryAxis.horizontal
-                        : GalleryAxis.vertical,
-                  ),
-                ),
-                _toolButton(
-                  context,
-                  icon: Icons.sort,
-                  label: photoSortLabel(s.photoSort),
-                  onTap: () => _showSortSheet(context),
-                ),
-                _toolButton(
-                  context,
-                  icon: Icons.zoom_out,
-                  label: tr('줌 아웃'),
-                  onTap: () => _stepColumns(1),
-                ),
-                _toolButton(
-                  context,
-                  icon: Icons.zoom_in,
-                  label: tr('줌 인'),
-                  onTap: () => _stepColumns(-1),
-                ),
-                _toolButton(
-                  context,
-                  icon: s.photoLabelsEnabled
-                      ? Icons.label
-                      : Icons.label_off_outlined,
-                  label: tr('라벨'),
-                  onTap: () => s.setPhotoLabelsEnabled(!s.photoLabelsEnabled),
-                ),
-                _toolButton(
-                  context,
-                  icon: _aspectTilesOn(s)
-                      ? Icons.aspect_ratio
-                      : Icons.crop_square,
-                  label: _aspectTilesOn(s)
-                      ? tr('타일 모양: 원본 비율')
-                      : tr('타일 모양: 정사각형'),
-                  onTap: () => setState(
-                    () => s.setGalleryAspectTiles(!_aspectTilesOn(s)),
-                  ),
-                ),
-                _toolButton(
-                  context,
-                  icon: Icons.search,
-                  label: tr('검색'),
-                  onTap: () {
-                    widget.chrome.show();
-                    setState(() => _searching = true);
-                  },
-                ),
-              ],
-            ),
-          ),
+          child: SizedBox(height: 52, child: Row(children: row)),
         ),
       ),
     );
   }
 
-  /// 위/아래 바가 덮는 만큼의 스크롤 여백(바가 숨겨도 값은 그대로).
-  EdgeInsets _barPadding(BuildContext context) {
-    final MediaQueryData mq = MediaQuery.of(context);
-    final double top =
-        ShellInsets.stripOf(context) +
-        mq.padding.top +
-        kToolbarHeight +
-        (_scopeActive ? _kScopeBannerH : 0);
-    final double bottom = mq.padding.bottom + 52;
-    return EdgeInsets.only(top: top, bottom: bottom);
+  /// 툴바에서 밀려난 동작을 담는 '더보기' 메뉴.
+  Widget _toolOverflow(BuildContext context, List<_GalleryTool> actions) {
+    return Expanded(
+      child: PopupMenuButton<int>(
+        tooltip: tr('더보기'),
+        icon: const Icon(Icons.more_vert),
+        onSelected: (int i) => actions[i].onTap(),
+        itemBuilder: (BuildContext context) => <PopupMenuEntry<int>>[
+          for (int i = 0; i < actions.length; i++)
+            PopupMenuItem<int>(
+              value: i,
+              child: Row(
+                children: <Widget>[
+                  Icon(actions[i].icon, size: 18),
+                  const SizedBox(width: 12),
+                  Flexible(child: Text(actions[i].label)),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
   }
+
+  /// 위/아래 바가 덮는 만큼의 스크롤 여백(바가 숨겨도 값은 그대로).
+  ///
+  /// 레이아웃이 끝나면 실제 바/본문 사각형으로 잰 값([chromeInsets])을 쓰고,
+  /// 첫 프레임만 상수 근사값을 쓴다.
+  EdgeInsets _barPadding(BuildContext context) {
+    final EdgeInsets measured = chromeInsets.padding;
+    if (!chromeInsets.isZero) return measured;
+    final MediaQueryData mq = MediaQuery.of(context);
+    return EdgeInsets.only(
+      top:
+          ShellInsets.stripOf(context) +
+          mq.padding.top +
+          kToolbarHeight +
+          (_scopeActive ? _kScopeBannerH : 0),
+      bottom: mq.padding.bottom + 52,
+    );
+  }
+
+  /// 창 폭 구간에 맞춘 실제 열 수(기본 4열이면 medium 5·expanded 6).
+  int _columnsFor(BuildContext context) => galleryColumnsFor(
+    windowClassOf(MediaQuery.sizeOf(context).width),
+    configured: SettingsStore.instance.galleryColumns,
+  );
 
   /// 툴바 버튼 내용(아이콘 + 작은 라벨). 팝업 버튼 안에서도 쓴다.
   Widget _toolButtonContent(
@@ -1003,8 +1089,9 @@ class _GalleryScreenState extends State<GalleryScreen> {
   }) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
       child: Column(
+        mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
           Icon(icon, size: 20, color: scheme.onSurfaceVariant),
@@ -1012,8 +1099,14 @@ class _GalleryScreenState extends State<GalleryScreen> {
             Text(
               label,
               maxLines: 1,
+              softWrap: false,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.2,
+                color: scheme.onSurfaceVariant,
+              ),
             ),
         ],
       ),
@@ -1025,19 +1118,26 @@ class _GalleryScreenState extends State<GalleryScreen> {
     required IconData icon,
     required String label,
     required VoidCallback onTap,
+    String? tooltip,
   }) {
-    return Expanded(
-      child: InkWell(
-        onTap: onTap,
-        child: _toolButtonContent(context, icon: icon, label: label),
+    final Widget child = InkWell(
+      onTap: onTap,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Center(
+          child: _toolButtonContent(context, icon: icon, label: label),
+        ),
       ),
+    );
+    return Expanded(
+      child: tooltip == null ? child : Tooltip(message: tooltip, child: child),
     );
   }
 
   /// 열 수를 한 단계 옮긴다(음수 = 사진 크게).
   void _stepColumns(int delta) {
     final List<int> options = SettingsStore.galleryColumnOptions;
-    final int index = options.indexOf(SettingsStore.instance.galleryColumns);
+    final int index = options.indexOf(_columnsFor(context));
     final int current = index < 0 ? 3 : index;
     final int next = (current + delta).clamp(0, options.length - 1);
     if (next == current) return;
@@ -1076,6 +1176,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     final bool pinned = _selecting || _searching;
     final double strip = ShellInsets.stripOf(context);
     return PreferredSize(
+      key: chromeMetrics.barKey,
       preferredSize: Size.fromHeight(bar.preferredSize.height + strip),
       child: ListenableBuilder(
         listenable: widget.chrome,
@@ -1259,6 +1360,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
+        SizedBox(height: _barPadding(context).top),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: Text(
@@ -1286,7 +1388,10 @@ class _GalleryScreenState extends State<GalleryScreen> {
                       ),
                   ],
                   mode: SettingsStore.instance.entryViewMode,
-                  columns: SettingsStore.instance.galleryColumns,
+                  columns: galleryColumnsFor(
+                    windowClassOf(MediaQuery.sizeOf(context).width),
+                    configured: SettingsStore.instance.galleryColumns,
+                  ),
                   axis:
                       SettingsStore.instance.galleryAxis ==
                           GalleryAxis.horizontal
@@ -1322,13 +1427,23 @@ class _GalleryScreenState extends State<GalleryScreen> {
       SettingsStore.instance.galleryColumns,
       minLabelColumns,
     );
+    seedChromeInsets(
+      topBarHeight: kToolbarHeight + (_scopeActive ? _kScopeBannerH : 0),
+      bottomBarHeight: 52,
+    );
+    scheduleChromeMeasure();
     return Scaffold(
       // 위/아래 바를 화면 위에 겹쳐 그린다 — 바가 숨을 때 본문이 밀리지 않게.
       extendBodyBehindAppBar: true,
       extendBody: true,
       appBar: _chromeBar(context),
-      bottomNavigationBar: _galleryToolbar(context),
-      body: _loading && _error == null && _assets.isEmpty && _loadTotal == 0
+      bottomNavigationBar: KeyedSubtree(
+        key: chromeMetrics.bottomKey,
+        child: _galleryToolbar(context),
+      ),
+      body: KeyedSubtree(
+        key: chromeMetrics.bodyKey,
+        child: _loading && _error == null && _assets.isEmpty && _loadTotal == 0
           ? _loadingView()
           : Stack(
               fit: StackFit.expand,
@@ -1434,6 +1549,7 @@ class _GalleryScreenState extends State<GalleryScreen> {
                 if (_loading && _error == null) _loadingProgressBanner(context),
               ],
             ),
+          ),
     );
   }
 }
@@ -1806,7 +1922,10 @@ class _TimelineState extends State<_Timeline> {
     final bool horizontal = settings.galleryAxis == GalleryAxis.horizontal;
     final Axis axis = horizontal ? Axis.horizontal : Axis.vertical;
     final EntryViewMode mode = settings.entryViewMode;
-    final int columns = settings.galleryColumns;
+    final int columns = galleryColumnsFor(
+      windowClassOf(MediaQuery.sizeOf(context).width),
+      configured: settings.galleryColumns,
+    );
     final StaggerKind kind = settings.entryStaggerKind;
     final EdgeInsets bars = widget.barPadding;
     // 제한 권한 배너는 스크롤 내용 위에 고정해 띄운다(로딩 진행 배너와 같은 방식).
@@ -2225,7 +2344,10 @@ class _NameTimelineState extends State<_NameTimeline> {
     final bool horizontal = settings.galleryAxis == GalleryAxis.horizontal;
     final Axis axis = horizontal ? Axis.horizontal : Axis.vertical;
     final EntryViewMode mode = settings.entryViewMode;
-    final int columns = settings.galleryColumns;
+    final int columns = galleryColumnsFor(
+      windowClassOf(MediaQuery.sizeOf(context).width),
+      configured: settings.galleryColumns,
+    );
     final StaggerKind kind = settings.entryStaggerKind;
     final EdgeInsets pad = widget.barPadding;
     final List<EntryItem> items = _entryItems();
@@ -2742,4 +2864,13 @@ class _PermissionPrompt extends StatelessWidget {
 
 void _toast(BuildContext context, String message) {
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
+
+/// 툴바 '더보기' 메뉴 항목.
+class _GalleryTool {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _GalleryTool(this.icon, this.label, this.onTap);
 }

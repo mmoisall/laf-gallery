@@ -28,6 +28,8 @@ import '../data/settings_store.dart';
 import '../data/text_preview.dart';
 import '../data/thumb_cache.dart';
 import '../widgets.dart' show ScrollChromeController;
+import '../widgets/breakpoints.dart';
+import '../widgets/chrome_insets.dart';
 import '../widgets/entry_chrome.dart';
 import '../widgets/entry_view.dart';
 import '../widgets/shell_insets.dart';
@@ -128,7 +130,8 @@ class GalleryModeScreen extends StatefulWidget {
   State<GalleryModeScreen> createState() => _GalleryModeScreenState();
 }
 
-class _GalleryModeScreenState extends State<GalleryModeScreen> {
+class _GalleryModeScreenState extends State<GalleryModeScreen>
+    with ChromeInsetHost<GalleryModeScreen> {
   LocalFsSource? _source;
 
   /// 루트부터 현재 폴더까지의 방문 기록(0 = 루트).
@@ -452,7 +455,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
       tooltip: tooltip ?? label,
       onPressed: onPressed,
       padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 38, minHeight: 40),
+      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
       icon: Icon(icon, size: 22),
     );
   }
@@ -1934,7 +1937,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final EntryViewMode mode = SettingsStore.instance.entryViewMode;
     final bool listMode =
         mode == EntryViewMode.detail || mode == EntryViewMode.compact;
-    final int perRow = listMode ? 1 : SettingsStore.instance.entryColumns;
+    final int perRow = listMode
+        ? 1
+        : _columnsFor(context, SettingsStore.instance);
     final double rowExtent = _rowExtent(horizontal);
     final double offset = (index ~/ perRow) * rowExtent;
     final double max = c.position.maxScrollExtent;
@@ -1976,13 +1981,20 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
         // 여백까지 여기(스캐폴드 위)에서 읽어 둔다. 그래야 스크롤 영역의 위 여백이
         // 경로 줄(브레드크럼) 아래까지 내려와 내용이 경로 줄에 가리지 않는다.
         final EdgeInsets chromeBars = _barInsets(context);
+        seedChromeInsets(
+          topBarHeight: kToolbarHeight + (_navStack.isNotEmpty ? 36 : 0),
+          bottomBarHeight: 48,
+        );
+        scheduleChromeMeasure();
         return Scaffold(
           // 스크롤할 내용이 있으면 바를 겹쳐 그린다(숨을 때 본문이 밀리지 않게).
           // 스크롤할 것이 없으면(항목 적은 폴더) 겹치지 않게 해 경로 줄이 내용을 가리지 않게 한다.
           extendBodyBehindAppBar: true,
           extendBody: true,
           appBar: _chromeAppBar(context, hasSource, visible),
-          body: NotificationListener<ScrollNotification>(
+          body: KeyedSubtree(
+            key: chromeMetrics.bodyKey,
+            child: NotificationListener<ScrollNotification>(
             onNotification: (ScrollNotification n) {
               widget.chrome.handle(n);
               return false;
@@ -2047,8 +2059,14 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                                                 SettingsStore.instance;
                                             final EntryViewMode mode =
                                                 settings.entryViewMode;
-                                            final int columns =
-                                                settings.entryColumns;
+                                            final int columns = galleryColumnsFor(
+                                              windowClassOf(
+                                                MediaQuery.sizeOf(
+                                                  context,
+                                                ).width,
+                                              ),
+                                              configured: settings.entryColumns,
+                                            );
                                             final Axis axis =
                                                 settings.galleryAxis ==
                                                     GalleryAxis.horizontal
@@ -2189,8 +2207,12 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
                     ),
             ),
           ),
+          ),
           bottomNavigationBar: hasSource && !_selecting
-              ? _chromeToolbar(context, visible.length)
+              ? KeyedSubtree(
+                  key: chromeMetrics.bottomKey,
+                  child: _chromeToolbar(context, visible.length),
+                )
               : null,
         );
       },
@@ -2245,7 +2267,10 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
   }
 
   /// 위/아래 바가 덮는 만큼의 스크롤 여백(바가 숨겨도 값은 그대로).
+  ///
+  /// 첫 프레임은 상수 근사값, 이후에는 실제 바/본문 사각형으로 잰 값을 쓴다.
   EdgeInsets _barInsets(BuildContext context) {
+    if (!chromeInsets.isZero) return chromeInsets.padding;
     final EdgeInsets viewPadding = MediaQuery.viewPaddingOf(context);
     final double top =
         ShellInsets.stripOf(context) +
@@ -2255,6 +2280,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
     final double bottom = viewPadding.bottom + 48;
     return EdgeInsets.only(top: top, bottom: bottom);
   }
+
+  /// 창 폭 구간에 맞춘 실제 열 수(기본 4열이면 medium 5·expanded 6).
+  int _columnsFor(BuildContext context, SettingsStore settings) =>
+      galleryColumnsFor(
+        windowClassOf(MediaQuery.sizeOf(context).width),
+        configured: settings.entryColumns,
+      );
 
   /// 선택모드 상단 바: 선택 수 · 즐겨찾기 · 이름 변경 · 삭제 · 전체 선택.
   PreferredSizeWidget _selectionAppBar(
@@ -2371,6 +2403,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen> {
             ],
           );
     return PreferredSize(
+      key: chromeMetrics.barKey,
       // 탭 바(오버레이) 아래에서 시작하도록 높이를 더한다.
       preferredSize: Size.fromHeight(height + strip),
       child: Padding(

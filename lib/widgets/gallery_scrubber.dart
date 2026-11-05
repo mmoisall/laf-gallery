@@ -45,11 +45,15 @@ Widget scrubberHost({
   final double reservedTop =
       mq.padding.top + kToolbarHeight + kTextTabBarHeight;
   if (axis == Axis.horizontal) {
+    // 가로 스크러버는 화면 아래쪽 200dp를 쓰지만, 바 사이 공간이 그보다
+    // 좁으면(작은 가로 화면) 실제 가용 높이로 줄여 툴바를 덮지 않게 한다.
+    final double available =
+        (mq.size.height - reservedTop - reservedBottom).clamp(120.0, 240.0);
     return Positioned(
       key: key,
       left: 0,
       right: 0,
-      height: 200,
+      height: available < 200 ? available : 200,
       bottom: reservedBottom,
       child: child,
     );
