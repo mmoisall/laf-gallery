@@ -6,6 +6,10 @@
 
 **결과: P0 1건 수정, P1 5건, P2 3건.**
 
+> **2026-11-05 후속 라운드: P1 5건 + P2 3건 구현 완료.**
+> 실기 9해상도 재검증은 19:00 이후 진행하며, 증거는 `docs/ui_matrix/after-p1p2/`에 둔다.
+> 아래 1~5절은 문제 조사 기록이고, 구현 내용은 6절에 정리했다.
+
 - 기준 빌드: `1.121.0+148` + 이번 라운드 P0 수정(`lib/widgets/entry_view.dart`)
 - 기기: MuMu Global 12 instance 11 (Android 12), adb `127.0.0.1:16736`
 - 앱 패키지: `com.laf.laf_gallery`
@@ -224,3 +228,36 @@ WindowClass windowClassOf(double width) =>
   스크러버 크기, 텍스트 스케일. 모두 위 표의 파일/난이도/위험으로 다음 라운드에 진행.
 - **환경 한계**: MuMu가 폭>높이 `wm size`를 회전시켜 논리 크기를 뒤집고, 가상 해상도 상한이
   1080×1920이라 1440×3120은 1080×1920으로 측정했다. SMB/GDrive/MEGA 자격증명 없음.
+
+## 6. P1/P2 구현 (2026-11-05 후속 라운드)
+
+### 6.1 적용 내역
+
+| 항목 | 구현 | 파일 |
+|---|---|---|
+| P1-1 상단 인셋 비대칭 | 레이아웃 뒤 **실제 바/본문 사각형으로 여백을 측정**해 이중 계산 제거. 가로 스크롤은 `scrollPadding`을 스크롤 내용이 아니라 뷰포트(교차축) `Padding`으로 적용하고, `_flowWidth`/`_approxExtent`/`measureEntryViewScroll`이 실제 가용 높이를 쓴다. | `widgets/chrome_insets.dart`(신규), `widgets/entry_view.dart`, `screens/gallery_screen.dart`, `screens/gallery_mode_screen.dart`, `screens/home_screen.dart` |
+| P1-2 컴팩트 툴바 | <600dp 또는 글자 ≥1.15배에서 5개(보기·스크롤·정렬·줌 인·검색)+`더보기`. 모든 버튼 최소 터치 높이 48dp, 라벨 1줄 ellipsis(11px). 갤러리모드 툴바 아이콘도 48×48. | `screens/gallery_screen.dart`, `screens/gallery_mode_screen.dart` |
+| P1-3 적응형 | `<600 / 600–899 / ≥900` 구간. 홈 2→3→4열, 갤러리 기본 4열→5·6열(사용자가 고른 밀도는 유지), 설정 최대 720·확장 2단, ≥900에서 `NavigationRail`(80dp), 홈 최대 폭 1200. | `widgets/breakpoints.dart`(신규), `screens/home_shell.dart`, `screens/home_screen.dart`, `screens/settings_screen.dart`, `screens/gallery_screen.dart`, `screens/gallery_mode_screen.dart` |
+| P1-4 가로 스크롤/탭 스와이프 충돌 | 탐색기 탭이 가로 스크롤 갤러리일 때 셸 `PageView` 스와이프를 끈다(탭 이동은 탭 바/레일). 세로 갤러리에서는 스와이프 유지. | `screens/home_shell.dart` |
+| P1-5 글자 1.15/1.3배 | 앱 전역 `textScaler`를 1.0~1.15로 클램프. 설정의 언어/테마는 좁은 폭·큰 글자·2단에서 드롭다운으로 전환, 행 제목은 줄바꿈/ellipsis 보장. 툴바 라벨 최소 11px·1줄. | `app.dart`, `screens/settings_screen.dart`, `screens/gallery_screen.dart` |
+| P2-1 날짜 칩 | 그룹 머리글을 좌 12dp 안쪽으로 옮기고 배경 pill(최대 320dp, ellipsis) 적용. 가로 스크롤에서는 위쪽 정렬. | `widgets/entry_view.dart` |
+| P2-2 확장 폭 가로 스캔 | 네트워크 목록 최대 840dp 중앙 정렬, 설정은 한 단 720dp(확장 2단). 홈은 1200dp. | `screens/network_servers_screen.dart`, `screens/settings_screen.dart`, `widgets/breakpoints.dart` |
+| P2-3 스크러버 | 가로 호스트 높이를 실제 가용 높이로 클램프(120~200dp). 기존 레일 48dp·핸들 56dp 히트 유지. | `widgets/gallery_scrubber.dart` |
+
+### 6.2 테스트
+
+새 회귀 테스트:
+
+- `test/breakpoints_test.dart` — 구간 경계, 홈 2/3/4열, 갤러리 4→5/6열, 사용자 밀도 보존.
+- `test/chrome_insets_test.dart` — 겹침/비겹침, 상태 표시줄 포함 실제 바 높이 측정.
+- `test/entry_view_cross_padding_test.dart` — 가로 스크롤에서 위/아래 여백을 뺀 높이 안에 그리드·엇갈림 타일이 들어간다.
+- `test/gallery_inset_regression_test.dart` — 9개 논리 크기에서 그룹 머리글이 바 아래 0~16dp 안에서 시작(죽은 여백 없음).
+- `test/gallery_swipe_conflict_test.dart` — 가로 갤러리에서는 탭 스와이프가 먹히지 않고, 세로에서는 동작.
+- `test/adaptive_shell_test.dart` — 글자 1.3→1.15/0.85→1.0 클램프, ≥900 레일, 600~899 상단 탭, 홈 4열·설정 2단.
+
+`flutter analyze` 변경 파일 0. `flutter test` 전체 통과(기존 578 + 신규 17 = 595).
+
+### 6.3 실기 검증
+
+19:00 이후 MuMu instance 11에서 9개 해상도 + 글자 1.15/1.3을 재측정하고
+`docs/ui_matrix/after-p1p2/`에 before/after를 남긴다. 결과는 이 절에 덧붙인다.
