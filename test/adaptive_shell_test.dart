@@ -84,6 +84,25 @@ void main() {
     expect(tester.getTopLeft(rightColumn).dx, greaterThan(450));
   });
 
+  testWidgets('중간 폭 홈은 3열(2+1)로 펼친다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(800, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    final Finder cards = find.byType(Card);
+    final Rect first = tester.getRect(cards.at(0));
+    final Rect second = tester.getRect(cards.at(1));
+    final Rect third = tester.getRect(cards.at(2));
+    final Rect connect = tester.getRect(cards.at(4));
+    expect(second.top, closeTo(first.top, 1));
+    expect(third.top, greaterThan(first.bottom - 1));
+    // 오른쪽 '연결' 단은 왼쪽 단보다 오른쪽, 1열.
+    expect(connect.left, greaterThan(second.right));
+  });
+
   testWidgets('확장 폭(≥900dp)에서는 상단 탭 대신 내비게이션 레일을 쓴다', (
     WidgetTester tester,
   ) async {
