@@ -8,6 +8,7 @@ import '../data/photos_repository.dart';
 import '../data/app_text.dart';
 import '../data/settings_store.dart';
 import '../data/thumb_disk_cache.dart';
+import '../widgets/breakpoints.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -173,18 +174,50 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final SettingsStore s = SettingsStore.instance;
+    // 확장 폭은 두 단으로 나눈다(각 단이 폰 폭 정도). 한 단이면 720dp로 제한.
+    final bool twoColumns =
+        windowClassOf(MediaQuery.sizeOf(context).width).isExpanded;
+    // 글자가 크거나 폭이 좁으면 SegmentedButton 대신 드롭다운을 쓴다
+    // (제목이 한 글자 폭으로 세로 줄바꿈되는 것을 막는다).
+    final bool compactControls =
+        windowClassOf(MediaQuery.sizeOf(context).width).isCompact ||
+        twoColumns ||
+        MediaQuery.textScalerOf(context).scale(1) >= 1.15;
     return ListenableBuilder(
       listenable: s,
       builder: (BuildContext context, _) => Scaffold(
         appBar: AppBar(title: Text(tr('설정'))),
-        body: ListView(
-          children: <Widget>[
+        body: Center(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: twoColumns ? kSettingsMaxWidth * 2 : kSettingsMaxWidth,
+            ),
+            child: LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints _) {
+                const _SettingsColumnBreak columnBreak =
+                    _SettingsColumnBreak();
+                final List<Widget> all = <Widget>[
             _SectionHeader(tr('화면')),
             ListTile(
               leading: const Icon(Icons.translate),
               title: Text(tr('언어')),
               subtitle: Text(_languageLabel(s.appLanguage)),
-              trailing: SegmentedButton<AppLanguage>(
+              trailing: compactControls
+                  ? DropdownButton<AppLanguage>(
+                      value: s.appLanguage,
+                      onChanged: (AppLanguage? v) {
+                        if (v != null) s.setAppLanguage(v);
+                      },
+                      items: AppLanguage.values
+                          .map(
+                            (AppLanguage v) => DropdownMenuItem<AppLanguage>(
+                              value: v,
+                              child: Text(_languageLabel(v)),
+                            ),
+                          )
+                          .toList(),
+                    )
+                  : SegmentedButton<AppLanguage>(
                 showSelectedIcon: false,
                 segments: <ButtonSegment<AppLanguage>>[
                   ButtonSegment<AppLanguage>(
@@ -209,7 +242,22 @@ class SettingsScreen extends StatelessWidget {
               leading: const Icon(Icons.brightness_6_outlined),
               title: Text(tr('테마')),
               subtitle: Text(_themeLabel(s.themeMode)),
-              trailing: SegmentedButton<ThemeMode>(
+              trailing: compactControls
+                  ? DropdownButton<ThemeMode>(
+                      value: s.themeMode,
+                      onChanged: (ThemeMode? v) {
+                        if (v != null) s.setThemeMode(v);
+                      },
+                      items: ThemeMode.values
+                          .map(
+                            (ThemeMode v) => DropdownMenuItem<ThemeMode>(
+                              value: v,
+                              child: Text(_themeLabel(v)),
+                            ),
+                          )
+                          .toList(),
+                    )
+                  : SegmentedButton<ThemeMode>(
                 showSelectedIcon: false,
                 segments: <ButtonSegment<ThemeMode>>[
                   ButtonSegment<ThemeMode>(
@@ -231,7 +279,7 @@ class SettingsScreen extends StatelessWidget {
               ),
             ),
             ..._tabConfig(context, s),
-            const Divider(),
+            columnBreak,
             _SectionHeader(tr('탐색기(갤러리모드)')),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -738,7 +786,45 @@ class SettingsScreen extends StatelessWidget {
                 tr('사진·동영상 갤러리 + 만화/PDF 뷰어\n버전 1.66.1 · SMB3 암호화 지원'),
               ),
             ),
-          ],
+                ];
+                final int split =
+                    all.indexWhere((Widget w) => identical(w, columnBreak));
+                final bool twoColumns =
+                    split > 0 &&
+                    windowClassOf(
+                      MediaQuery.sizeOf(context).width,
+                    ).isExpanded;
+                if (!twoColumns) {
+                  return ListView(
+                    children: <Widget>[
+                      for (final Widget w in all)
+                        if (!identical(w, columnBreak)) w,
+                    ],
+                  );
+                }
+                return SingleChildScrollView(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: all.sublist(0, split),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: all.sublist(split + 1),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
         ),
       ),
     );
@@ -1035,4 +1121,12 @@ class _SectionHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 확장 폭 2열 배치에서 왼쪽/오른쪽 단을 가르는 표식(화면에는 그리지 않는다).
+class _SettingsColumnBreak extends StatelessWidget {
+  const _SettingsColumnBreak();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
 }

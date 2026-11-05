@@ -12,8 +12,11 @@ Finder _header(String label) => find.byWidgetPredicate(
 );
 
 /// 설정 화면은 세로로 길어 기본 800x600 창에는 다 그려지지 않는다.
+///
+/// 900dp 이상은 두 단으로 나뉘므로(별도 테스트), 여기서는 한 단 폭(700)에서
+/// 섹션 순서를 확인한다.
 Future<void> _pump(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(900, 4500);
+  tester.view.physicalSize = const Size(700, 4500);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));

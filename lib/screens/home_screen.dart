@@ -7,6 +7,7 @@ import '../data/settings_store.dart';
 import '../data/local_fs.dart';
 import '../data/usb_storage.dart';
 import '../data/network_store.dart';
+import '../widgets/breakpoints.dart';
 import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
 import 'albums_screen.dart';
@@ -200,6 +201,75 @@ class HomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final double strip = ShellInsets.stripOf(context);
+    final int columns = homeColumnsFor(
+      windowClassOf(MediaQuery.sizeOf(context).width),
+    );
+    final List<_HomeItem> media = <_HomeItem>[
+      _HomeItem(
+        icon: Icons.photo_library_outlined,
+        label: tr('메인갤러리'),
+        subtitle: tr('기기 사진 전체'),
+        // 예전처럼 MediaStore 기반 기기 사진 갤러리를 연다.
+        onTap: () => onOpenInExplorer(const GalleryRequest.devicePhotos()),
+      ),
+      _HomeItem(
+        icon: Icons.perm_media_outlined,
+        label: tr('미디어 탐색기'),
+        subtitle: tr('탐색기에서 미디어만'),
+        // 저장소를 폴더로 훑으면서 사진·동영상만 걸러 보여 준다.
+        onTap: () => onOpenInExplorer(const GalleryRequest.deviceMedia()),
+      ),
+      _HomeItem(
+        icon: Icons.photo_album_outlined,
+        label: tr('앨범'),
+        subtitle: tr('등록한 사진 폴더'),
+        onTap: () => _pushHere(context, const AlbumsScreen()),
+      ),
+      _HomeItem(
+        icon: Icons.folder_zip,
+        label: tr('라이브러리'),
+        subtitle: tr('zip · 7z · cbz 폴더'),
+        onTap: () =>
+            _pushHere(context, const AlbumsScreen(kind: CollectionKind.book)),
+      ),
+    ];
+    final List<_HomeItem> connect = <_HomeItem>[
+      _HomeItem(
+        icon: Icons.folder_outlined,
+        label: tr('로컬'),
+        subtitle: tr('내장 · 외부 저장소'),
+        onTap: () => onOpenInExplorer(const GalleryRequest.folder()),
+      ),
+      _HomeItem(
+        icon: Icons.dns_outlined,
+        label: tr('네트워크'),
+        subtitle: 'SMB · FTP · WebDAV',
+        onTap: () => _pushHere(
+          context,
+          NetworkServersScreen(
+            onOpenServer: (SavedServer s) =>
+                onOpenInExplorer(GalleryRequest.network(s.id)),
+          ),
+        ),
+      ),
+      _HomeItem(
+        icon: Icons.usb,
+        label: 'USB',
+        subtitle: tr('OTG · 외부 저장소'),
+        onTap: () => _openUsb(context, onOpenInExplorer),
+      ),
+      _HomeItem(
+        icon: Icons.cloud_outlined,
+        label: tr('클라우드'),
+        subtitle: tr('드라이브 · Nextcloud 등'),
+        onTap: () => _addCloudFolder(context, onOpenInExplorer),
+      ),
+    ];
+    // 전체 열 수를 두 묶음에 카드 수 비율대로 나눠 붙인다: 2 → 1+1,
+    // 3 → 2+1, 4 → 2+2. 각 묶음의 Expanded flex도 같은 비율이라 카드 폭이
+    // 균등하다. 좁은 화면(2열)은 지금처럼 두 묶음을 나란히 둔다.
+    final int leftColumns = (columns + 1) ~/ 2;
+    final int rightColumns = columns - leftColumns;
     return Scaffold(
       appBar: PreferredSize(
         preferredSize: Size.fromHeight(kToolbarHeight + strip),
@@ -218,94 +288,36 @@ class HomeScreen extends StatelessWidget {
         ),
       ),
       body: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(12, 12 + strip, 12, 12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Expanded(
-              child: _group(
-                context,
-                title: tr('내 미디어'),
-                items: <_HomeItem>[
-                  _HomeItem(
-                    icon: Icons.photo_library_outlined,
-                    label: tr('메인갤러리'),
-                    subtitle: tr('기기 사진 전체'),
-                    // 예전처럼 MediaStore 기반 기기 사진 갤러리를 연다.
-                    onTap: () => onOpenInExplorer(
-                      const GalleryRequest.devicePhotos(),
-                    ),
+        // 앱바가 셸 탭 바 여백을 이미 포함하므로 본문에서 다시 더하지 않는다.
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: kHomeMaxWidth),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Expanded(
+                  flex: leftColumns,
+                  child: _group(
+                    context,
+                    title: tr('내 미디어'),
+                    items: media,
+                    columns: leftColumns,
                   ),
-                  _HomeItem(
-                    icon: Icons.perm_media_outlined,
-                    label: tr('미디어 탐색기'),
-                    subtitle: tr('탐색기에서 미디어만'),
-                    // 저장소를 폴더로 훑으면서 사진·동영상만 걸러 보여 준다.
-                    onTap: () => onOpenInExplorer(
-                      const GalleryRequest.deviceMedia(),
-                    ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  flex: rightColumns,
+                  child: _group(
+                    context,
+                    title: tr('연결'),
+                    items: connect,
+                    columns: rightColumns,
                   ),
-                  _HomeItem(
-                    icon: Icons.photo_album_outlined,
-                    label: tr('앨범'),
-                    subtitle: tr('등록한 사진 폴더'),
-                    onTap: () =>
-                        _pushHere(context, const AlbumsScreen()),
-                  ),
-                  _HomeItem(
-                    icon: Icons.folder_zip,
-                    label: tr('라이브러리'),
-                    subtitle: tr('zip · 7z · cbz 폴더'),
-                    onTap: () => _pushHere(
-                      context,
-                      const AlbumsScreen(kind: CollectionKind.book),
-                    ),
-                  ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _group(
-                context,
-                title: tr('연결'),
-                items: <_HomeItem>[
-                  _HomeItem(
-                    icon: Icons.folder_outlined,
-                    label: tr('로컬'),
-                    subtitle: tr('내장 · 외부 저장소'),
-                    onTap: () => onOpenInExplorer(
-                      const GalleryRequest.folder(),
-                    ),
-                  ),
-                  _HomeItem(
-                    icon: Icons.dns_outlined,
-                    label: tr('네트워크'),
-                    subtitle: 'SMB · FTP · WebDAV',
-                    onTap: () => _pushHere(
-                      context,
-                      NetworkServersScreen(
-                        onOpenServer: (SavedServer s) =>
-                            onOpenInExplorer(GalleryRequest.network(s.id)),
-                      ),
-                    ),
-                  ),
-                  _HomeItem(
-                    icon: Icons.usb,
-                    label: 'USB',
-                    subtitle: tr('OTG · 외부 저장소'),
-                    onTap: () => _openUsb(context, onOpenInExplorer),
-                  ),
-                  _HomeItem(
-                    icon: Icons.cloud_outlined,
-                    label: tr('클라우드'),
-                    subtitle: tr('드라이브 · Nextcloud 등'),
-                    onTap: () => _addCloudFolder(context, onOpenInExplorer),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -315,56 +327,101 @@ class HomeScreen extends StatelessWidget {
     BuildContext context, {
     required String title,
     required List<_HomeItem> items,
+    required int columns,
   }) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
+    final Widget header = Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 8),
+      child: Text(
+        title,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: scheme.onSurfaceVariant,
+        ),
+      ),
+    );
+    if (columns <= 1) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          header,
+          for (final _HomeItem item in items)
+            _card(context, item, margin: const EdgeInsets.only(bottom: 10)),
+        ],
+      );
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Padding(
-          padding: const EdgeInsets.only(left: 4, bottom: 8),
-          child: Text(
-            title,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: scheme.onSurfaceVariant,
+        header,
+        LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            const double gap = 12;
+            final double width =
+                (constraints.maxWidth - gap * (columns - 1)) / columns;
+            return Wrap(
+              spacing: gap,
+              runSpacing: 10,
+              children: <Widget>[
+                for (final _HomeItem item in items)
+                  SizedBox(
+                    width: width.clamp(0.0, double.infinity),
+                    child: _card(context, item, minHeight: 96),
+                  ),
+              ],
+            );
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _card(
+    BuildContext context,
+    _HomeItem item, {
+    EdgeInsets margin = EdgeInsets.zero,
+    double minHeight = 0,
+  }) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Card(
+      margin: margin,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: item.onTap,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: minHeight),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(item.icon, color: scheme.primary),
+                const SizedBox(height: 8),
+                Text(
+                  item.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  item.subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        for (final _HomeItem item in items)
-          Card(
-            margin: const EdgeInsets.only(bottom: 10),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(12),
-              onTap: item.onTap,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Icon(item.icon, color: scheme.primary),
-                    const SizedBox(height: 8),
-                    Text(
-                      item.label,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      item.subtitle,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-      ],
+      ),
     );
   }
 }

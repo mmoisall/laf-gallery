@@ -7,6 +7,7 @@ import '../data/app_text.dart';
 import '../data/gallery_request.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart';
+import '../widgets/breakpoints.dart';
 import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
 import 'explorer_tab_root.dart';
@@ -261,8 +262,67 @@ class _HomeShellState extends State<HomeShell> {
     final int index = _index.clamp(0, tabs.isEmpty ? 0 : tabs.length - 1);
     final TabStack? activeStack = tabs.isEmpty ? null : _stackFor(tabs[index]);
     final bool rootOnly = activeStack == null || activeStack.isAtRoot;
+    final bool rail =
+        tabs.length > 1 &&
+        windowClassOf(MediaQuery.sizeOf(context).width).isExpanded;
+    // 가로 스크롤 갤러리에서는 탭 스와이프를 끈다. 가로 스크롤을 끝(offset 0)
+    // 까지 민 뒤 한 번 더 오른쪽으로 밀면 PageView가 그 제스처를 가져가 탭이
+    // 바뀌던 문제를 막는다(탭 이동은 탭 바/레일로).
+    final bool horizontalGallery =
+        tabs.isNotEmpty &&
+        tabs[index] == AppTab.explorer &&
+        SettingsStore.instance.galleryAxis == GalleryAxis.horizontal;
     final bool swipeEnabled =
-        tabs.isNotEmpty && rootOnly && !_chrome.swipeBlocked;
+        tabs.isNotEmpty &&
+        rootOnly &&
+        !_chrome.swipeBlocked &&
+        !horizontalGallery;
+
+    final Widget tabArea = NotificationListener<ScrollNotification>(
+      onNotification: (ScrollNotification n) {
+        // 탭 스와이프(PageView 자신, depth 0)는 바 상태에 영향을 주지 않는다.
+        if (n.depth == 0) return false;
+        return _chrome.handle(n);
+      },
+      child: Stack(
+        children: <Widget>[
+          // 각 화면은 탭 바 높이를 스스로 여백으로 잡는다(ShellInsets).
+          // 바는 오버레이라 레이아웃 공간을 차지하지 않으므로 화면이
+          // 밀리거나 빈 띠가 남지 않는다.
+          Positioned.fill(
+            child: PageView(
+              controller: _pages,
+              physics: swipeEnabled
+                  ? const PageScrollPhysics()
+                  : const NeverScrollableScrollPhysics(),
+              onPageChanged: _onPageChanged,
+              children: <Widget>[
+                for (final String id in tabs)
+                  _TabPage(
+                    stack: _stackFor(id),
+                    openInExplorer: _openInExplorer,
+                    stripHeight: rail ? 0 : kTopTabBarHeight,
+                  ),
+              ],
+            ),
+          ),
+          // 탭 바는 화면 위에 겹쳐 그리고, 숨을 때는 위로 밀어 올린다.
+          if (rootOnly && !rail)
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              child: _TopTabBar(
+                tabs: tabs,
+                index: index,
+                onSelect: _selectTab,
+                onDoubleTap: _resetTab,
+                chrome: _chrome,
+              ),
+            ),
+        ],
+      ),
+    );
 
     return PopScope(
       canPop: false,
@@ -273,46 +333,55 @@ class _HomeShellState extends State<HomeShell> {
         }
       },
       child: Scaffold(
-        body: NotificationListener<ScrollNotification>(
-          onNotification: (ScrollNotification n) {
-            // 탭 스와이프(PageView 자신, depth 0)는 바 상태에 영향을 주지 않는다.
-            if (n.depth == 0) return false;
-            return _chrome.handle(n);
-          },
-          child: Stack(
-            children: <Widget>[
-              // 각 화면은 탭 바 높이를 스스로 여백으로 잡는다(ShellInsets).
-              // 바는 오버레이라 레이아웃 공간을 차지하지 않으므로 화면이
-              // 밀리거나 빈 띠가 남지 않는다.
-              Positioned.fill(
-                child: PageView(
-                  controller: _pages,
-                  physics: swipeEnabled
-                      ? const PageScrollPhysics()
-                      : const NeverScrollableScrollPhysics(),
-                  onPageChanged: _onPageChanged,
-                  children: <Widget>[
-                    for (final String id in tabs)
-                      _TabPage(
-                        stack: _stackFor(id),
-                        openInExplorer: _openInExplorer,
-                      ),
-                  ],
-                ),
-              ),
-              // 탭 바는 화면 위에 겹쳐 그리고, 숨을 때는 위로 밀어 올린다.
-              if (rootOnly)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  top: 0,
-                  child: _TopTabBar(
+        body: rail
+            ? Row(
+                children: <Widget>[
+                  _TabRail(
                     tabs: tabs,
                     index: index,
                     onSelect: _selectTab,
-                    onDoubleTap: _resetTab,
-                    chrome: _chrome,
                   ),
+                  Expanded(child: tabArea),
+                ],
+              )
+            : tabArea,
+      ),
+    );
+  }
+}
+
+/// 확장 폭(≥900dp)에서 상단 탭 바를 대신하는 내비게이션 레일.
+class _TabRail extends StatelessWidget {
+  final List<String> tabs;
+  final int index;
+  final ValueChanged<int> onSelect;
+
+  const _TabRail({
+    required this.tabs,
+    required this.index,
+    required this.onSelect,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return SafeArea(
+      right: false,
+      child: Material(
+        color: scheme.surface,
+        child: SizedBox(
+          width: kNavigationRailWidth,
+          child: NavigationRail(
+            selectedIndex: index,
+            labelType: NavigationRailLabelType.all,
+            backgroundColor: scheme.surface,
+            onDestinationSelected: onSelect,
+            destinations: <NavigationRailDestination>[
+              for (final String id in tabs)
+                NavigationRailDestination(
+                  icon: Icon(_tabMeta(id).icon),
+                  selectedIcon: Icon(_tabMeta(id).selected),
+                  label: Text(_tabMeta(id).label),
                 ),
             ],
           ),
@@ -322,9 +391,13 @@ class _HomeShellState extends State<HomeShell> {
   }
 }
 
+
 /// 탭 하나의 화면 스택을 그린다. 스택에 쌓인 화면은 모두 살려 둔다.
 class _TabPage extends StatefulWidget {
   final TabStack stack;
+
+  /// 셸이 위에 겹치는 탭 바(또는 레일 모드면 0) 높이.
+  final double stripHeight;
 
   /// 셸의 탐색기 탭으로 위치를 넘기는 도구(미리보기가 받아 쓴다).
   final void Function(GalleryRequest request) openInExplorer;
@@ -332,6 +405,7 @@ class _TabPage extends StatefulWidget {
   const _TabPage({
     required this.stack,
     required this.openInExplorer,
+    required this.stripHeight,
   });
 
   @override
@@ -355,7 +429,7 @@ class _TabPageState extends State<_TabPage>
           child: ShellInsets(
             // 탭 루트 화면만 탭 바 아래에서 시작한다. 밀려 올라간 화면은
             // 전체 화면을 쓴다(바도 숨겨져 있다).
-            stripHeight: widget.stack.isAtRoot ? kTopTabBarHeight : 0,
+            stripHeight: widget.stack.isAtRoot ? widget.stripHeight : 0,
             child: IndexedStack(
               index: widget.stack.index,
               children: widget.stack.entries,

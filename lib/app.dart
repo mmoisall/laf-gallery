@@ -38,6 +38,14 @@ class LafGalleryApp extends StatelessWidget {
           themeMode: SettingsStore.instance.themeMode,
           locale: locale,
           supportedLocales: const <Locale>[Locale('ko'), Locale('en')],
+          // 시스템 글자 크기는 1.0~1.15로 제한한다. 1.3배에서 라벨/행이
+          // 깨지지 않게 하고, 0.85처럼 너무 작아지는 것도 막는다.
+          builder: (BuildContext context, Widget? child) =>
+              MediaQuery.withClampedTextScaling(
+                minScaleFactor: 1.0,
+                maxScaleFactor: 1.15,
+                child: child ?? const SizedBox.shrink(),
+              ),
           localizationsDelegates: const <LocalizationsDelegate<Object>>[
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,

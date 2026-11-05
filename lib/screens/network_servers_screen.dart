@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/app_text.dart';
 import '../data/network_store.dart';
 import '../data/settings_store.dart';
+import '../widgets/breakpoints.dart';
 import 'network_browser_screen.dart';
 import 'server_edit_screen.dart';
 
@@ -85,7 +86,8 @@ class _NetworkServersScreenState extends State<NetworkServersScreen> {
                 ],
               ),
             )
-          : ListView(
+          : centeredContent(
+              ListView(
               children: <Widget>[
                 for (final SavedServer s in servers)
                   _ServerTile(
@@ -109,6 +111,7 @@ class _NetworkServersScreenState extends State<NetworkServersScreen> {
                   onTap: _addServer,
                 ),
               ],
+            ),
             ),
     );
   }
