@@ -4,10 +4,13 @@ import 'package:archive/archive.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/external_open.dart';
 import 'package:laf_gallery/data/favorites_store.dart';
 import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/reading_settings.dart';
 import 'package:laf_gallery/data/settings_store.dart';
+import 'package:laf_gallery/screens/book_gallery_screen.dart';
+import 'package:laf_gallery/screens/book_preview_screen.dart';
 import 'package:laf_gallery/screens/gallery_mode_screen.dart';
 import 'package:laf_gallery/screens/open_file.dart';
 import 'package:laf_gallery/screens/reading_mode_screen.dart';
@@ -52,15 +55,16 @@ void main() {
 
   Future<void> pumpOpen(
     WidgetTester tester,
-    String path,
-  ) async {
+    String path, {
+    PinnedOpenMode mode = PinnedOpenMode.read,
+  }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
           builder: (BuildContext context) => Scaffold(
             body: Center(
               child: TextButton(
-                onPressed: () => openPinnedPath(context, path),
+                onPressed: () => openPinnedPath(context, path, mode: mode),
                 child: const Text('열기'),
               ),
             ),
@@ -89,5 +93,22 @@ void main() {
     await pumpOpen(tester, sub.path);
 
     expect(find.byType(GalleryModeScreen), findsOneWidget);
+  });
+
+  testWidgets('바로가기마다 미리보기 모드를 쓸 수 있다', (WidgetTester tester) async {
+    final String cbz = writeBook();
+    await pumpOpen(tester, cbz, mode: PinnedOpenMode.preview);
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(BookPreviewScreen), findsOneWidget);
+    expect(find.byType(ReadingModeScreen), findsNothing);
+  });
+
+  testWidgets('바로가기마다 책 갤러리 모드를 쓸 수 있다', (WidgetTester tester) async {
+    final String cbz = writeBook();
+    await pumpOpen(tester, cbz, mode: PinnedOpenMode.gallery);
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.byType(BookGalleryScreen), findsOneWidget);
   });
 }

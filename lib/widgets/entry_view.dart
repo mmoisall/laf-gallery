@@ -647,6 +647,7 @@ class EntryView extends StatelessWidget {
     if (thumb != null) {
       body = Stack(
         fit: StackFit.expand,
+        clipBehavior: Clip.hardEdge,
         children: <Widget>[
           thumb,
           if (showLabel)
@@ -734,13 +735,14 @@ class EntryView extends StatelessWidget {
         ),
       );
     }
+    final Widget clippedBody = ClipRect(child: body);
     if (tileRadius <= 0) {
       return GestureDetector(
         key: ValueKey<String>(item.id),
         behavior: HitTestBehavior.opaque,
         onTap: item.onTap,
         onLongPress: item.onLongPress,
-        child: body,
+        child: clippedBody,
       );
     }
     return ClipRRect(
@@ -750,7 +752,7 @@ class EntryView extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: item.onTap,
         onLongPress: item.onLongPress,
-        child: body,
+        child: clippedBody,
       ),
     );
   }

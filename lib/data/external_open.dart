@@ -4,13 +4,50 @@ import 'package:flutter/services.dart';
 
 import 'native_channel.dart';
 
+/// How a pinned home-screen shortcut opens its target.
+enum PinnedOpenMode { read, preview, gallery, external }
+
+/// A shortcut launch request forwarded by the native side.
+class PinnedOpenRequest {
+  const PinnedOpenRequest({
+    required this.path,
+    this.mode = PinnedOpenMode.read,
+  });
+
+  final String path;
+  final PinnedOpenMode mode;
+
+  /// Parse the native `pinnedOpen` payload.
+  ///
+  /// Older builds sent a bare path string; newer builds send
+  /// `{path, mode}` so each shortcut can use its own open mode.
+  static PinnedOpenRequest? tryParse(Object? payload) {
+    if (payload is String) {
+      return payload.isEmpty ? null : PinnedOpenRequest(path: payload);
+    }
+    if (payload is Map) {
+      final Object? rawPath = payload['path'] ?? payload['filePath'];
+      if (rawPath is! String || rawPath.isEmpty) return null;
+      final Object? rawMode = payload['mode'];
+      final PinnedOpenMode mode = switch (rawMode) {
+        'preview' => PinnedOpenMode.preview,
+        'gallery' => PinnedOpenMode.gallery,
+        'external' => PinnedOpenMode.external,
+        _ => PinnedOpenMode.read,
+      };
+      return PinnedOpenRequest(path: rawPath, mode: mode);
+    }
+    return null;
+  }
+}
+
 /// Native bridge (`laf/io`) for opening files with other apps, sharing files
 /// through the app's FileProvider and pinning home-screen shortcuts.
 class ExternalOpen {
   static const MethodChannel channel = MethodChannel('laf/io');
 
-  static final StreamController<String> _pinned =
-      StreamController<String>.broadcast();
+  static final StreamController<PinnedOpenRequest> _pinned =
+      StreamController<PinnedOpenRequest>.broadcast();
 
   static bool _listenerAdded = false;
 
@@ -40,27 +77,33 @@ class ExternalOpen {
 
   /// Pin a home-screen shortcut.
   ///
-  /// [target] `'laf'` opens LAF reading mode for the path; `'external'` opens
-  /// the file with [packageName] directly.
+  /// [mode] is stored in the shortcut intent, so every pinned shortcut can
+  /// choose its own open behavior. [target] is kept for compatibility:
+  /// `'external'` forces [PinnedOpenMode.external].
   static Future<bool> pinShortcut({
     required String filePath,
     required String label,
     required String target,
+    PinnedOpenMode mode = PinnedOpenMode.read,
     String? packageName,
     String? mimeType,
   }) async {
+    final PinnedOpenMode effectiveMode = target == 'external'
+        ? PinnedOpenMode.external
+        : mode;
     final bool? ok = await channel.invokeMethod<bool>('pinShortcut', <String, dynamic>{
       'filePath': filePath,
       'label': label,
-      'target': target,
+      'target': effectiveMode == PinnedOpenMode.external ? 'external' : target,
+      'mode': effectiveMode.name,
       'packageName': ?packageName,
       'mimeType': ?mimeType,
     });
     return ok ?? false;
   }
 
-  /// Path opened from a pinned shortcut (cold start or `onNewIntent`).
-  static Stream<String> get pinnedOpens {
+  /// Shortcut opened from a pinned shortcut (cold start or `onNewIntent`).
+  static Stream<PinnedOpenRequest> get pinnedOpens {
     _ensureListener();
     return _pinned.stream;
   }
@@ -81,7 +124,8 @@ class ExternalOpen {
     NativeChannel.addPinnedListener(_onPinnedOpen);
   }
 
-  static void _onPinnedOpen(String path) {
-    if (!_pinned.isClosed) _pinned.add(path);
+  static void _onPinnedOpen(Object? payload) {
+    final PinnedOpenRequest? request = PinnedOpenRequest.tryParse(payload);
+    if (request != null && !_pinned.isClosed) _pinned.add(request);
   }
 }

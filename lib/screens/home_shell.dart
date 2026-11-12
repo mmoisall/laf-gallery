@@ -11,6 +11,7 @@ import '../widgets/breakpoints.dart';
 import '../widgets/shell_insets.dart';
 import '../widgets/tab_stack.dart';
 import 'explorer_tab_root.dart';
+import 'custom_screen.dart';
 import 'favorites_screen.dart';
 import 'history_screen.dart';
 import 'home_screen.dart';
@@ -20,7 +21,7 @@ const double kTopTabBarHeight = 50;
 
 /// 앱의 뼈대.
 ///
-/// 상단에 탭 바(4개 탭, 스와이프로 이동), 각 탭은 자기만의 화면 스택을
+/// 상단에 탭 바(설정에 따라 표시되는 탭, 스와이프로 이동), 각 탭은 자기만의 화면 스택을
 /// 들고 있어 뒤로가기/앞으로가기가 탭 안에서 움직인다. 안드로이드
 /// 뒤로가기는 활성 탭의 스택을 먼저 되돌리고, 탭 루트에서는 직전에 보던
 /// 탭으로 돌아간다.
@@ -74,7 +75,8 @@ class _HomeShellState extends State<HomeShell> {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
     final LogicalKeyboardKey key = event.logicalKey;
     final bool alt = HardwareKeyboard.instance.isAltPressed;
-    final bool isForward = key == LogicalKeyboardKey.browserForward ||
+    final bool isForward =
+        key == LogicalKeyboardKey.browserForward ||
         (alt && key == LogicalKeyboardKey.arrowRight);
     if (isForward) {
       _handleForward();
@@ -82,9 +84,11 @@ class _HomeShellState extends State<HomeShell> {
     }
     if (key == LogicalKeyboardKey.browserBack ||
         (alt && key == LogicalKeyboardKey.arrowLeft)) {
-      unawaited(_handleBack().then((bool exitApp) {
-        if (exitApp) unawaited(SystemNavigator.pop());
-      }));
+      unawaited(
+        _handleBack().then((bool exitApp) {
+          if (exitApp) unawaited(SystemNavigator.pop());
+        }),
+      );
       return true;
     }
     return false;
@@ -175,6 +179,7 @@ class _HomeShellState extends State<HomeShell> {
     if (i < 0 || i >= tabs.length) return;
     _chrome.show();
     setState(() => _index = i);
+    SettingsStore.instance.setLastTabId(tabs[i]);
     if (_pages.hasClients) {
       _pages.animateToPage(
         i,
@@ -188,6 +193,7 @@ class _HomeShellState extends State<HomeShell> {
     if (i == _index) return;
     _chrome.show();
     setState(() => _index = i);
+    SettingsStore.instance.setLastTabId(_tabs[i]);
   }
 
   void _openInExplorer(GalleryRequest request) {
@@ -251,6 +257,10 @@ class _HomeShellState extends State<HomeShell> {
         );
       case AppTab.history:
         return const HistoryScreen();
+      case AppTab.favorites:
+        return const FavoritesScreen();
+      case AppTab.custom:
+        return const CustomScreen();
       default:
         return const FavoritesScreen();
     }
@@ -336,11 +346,7 @@ class _HomeShellState extends State<HomeShell> {
         body: rail
             ? Row(
                 children: <Widget>[
-                  _TabRail(
-                    tabs: tabs,
-                    index: index,
-                    onSelect: _selectTab,
-                  ),
+                  _TabRail(tabs: tabs, index: index, onSelect: _selectTab),
                   Expanded(child: tabArea),
                 ],
               )
@@ -390,7 +396,6 @@ class _TabRail extends StatelessWidget {
     );
   }
 }
-
 
 /// 탭 하나의 화면 스택을 그린다. 스택에 쌓인 화면은 모두 살려 둔다.
 class _TabPage extends StatefulWidget {
@@ -549,6 +554,9 @@ class _TabButtonState extends State<_TabButton> {
             const SizedBox(height: 2),
             Text(
               meta.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
@@ -571,11 +579,9 @@ class _TabMeta {
 }
 
 _TabMeta _tabMeta(String id) => switch (id) {
-      AppTab.home =>
-        _TabMeta(Icons.home_outlined, Icons.home, tr('홈')),
-      AppTab.explorer => _TabMeta(
-          Icons.folder_outlined, Icons.folder, tr('탐색기')),
-      AppTab.history => _TabMeta(
-          Icons.history_outlined, Icons.history, tr('히스토리')),
-      _ => _TabMeta(Icons.star_border, Icons.star, tr('즐겨찾기')),
-    };
+  AppTab.home => _TabMeta(Icons.home_outlined, Icons.home, tr('홈')),
+  AppTab.explorer => _TabMeta(Icons.folder_outlined, Icons.folder, tr('탐색기')),
+  AppTab.history => _TabMeta(Icons.history_outlined, Icons.history, tr('히스토리')),
+  AppTab.favorites => _TabMeta(Icons.star_border, Icons.star, tr('즐겨찾기')),
+  _ => _TabMeta(Icons.tune_outlined, Icons.tune, tr('커스텀')),
+};

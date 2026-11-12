@@ -17,6 +17,7 @@ import '../data/settings_store.dart';
 import '../data/thumb_cache.dart';
 import '../widgets.dart';
 import '../widgets/shell_insets.dart';
+import '../widgets/shortcut_settings_dialog.dart';
 import '../widgets/tab_stack.dart';
 import 'gallery_mode_screen.dart';
 import 'reading_mode_screen.dart';
@@ -283,17 +284,13 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
       _say(tr('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다'));
       return;
     }
-    bool ok = false;
-    try {
-      ok = await ExternalOpen.pinShortcut(
-        filePath: widget.path,
-        label: widget.name,
-        target: 'laf',
-      );
-    } catch (_) {
-      ok = false;
-    }
-    if (!mounted) return;
+    final bool? ok = await pinShortcutWithSettings(
+      context,
+      path: widget.path,
+      name: widget.name,
+      isFolder: true,
+    );
+    if (!mounted || ok == null) return;
     _say(ok ? tr('홈 화면에 바로가기를 추가했습니다') : tr('바로가기를 추가하지 못했습니다'));
   }
 

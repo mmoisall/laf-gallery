@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../data/app_text.dart';
 import '../data/archive_cache.dart';
 import '../data/book_document.dart';
+import '../data/book_page_groups.dart';
 import '../data/favorites_store.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart' show ScrollChromeController;
@@ -25,6 +26,7 @@ const int _kThumbCacheCap = 24;
 
 /// 페이지 항목 id 접두어(EntryView 타일 키로도 쓰인다).
 const String _kPageIdPrefix = 'book_page_';
+const String _kFolderIdPrefix = 'book_folder_';
 
 /// 책파일의 페이지들을 갤러리모드와 같은 화면으로 보여준다.
 ///
@@ -41,8 +43,8 @@ class BookGalleryScreen extends StatefulWidget {
   /// 상위 화면이 넘겨주는 스크롤 크롬 컨트롤러(없으면 자체 생성).
   final ScrollChromeController? chrome;
 
-  /// 열자마자 보이게 할 페이지(0부터). 0보다 크면 그 페이지 타일로 스크롤한다.
-  final int startPage;
+  /// Optional page to reveal when opened. Supplying it also enters its group.
+  final int? startPage;
 
   const BookGalleryScreen({
     super.key,
@@ -50,7 +52,7 @@ class BookGalleryScreen extends StatefulWidget {
     required this.name,
     this.breadcrumb,
     this.chrome,
-    this.startPage = 0,
+    this.startPage,
   });
 
   @override
@@ -60,6 +62,29 @@ class BookGalleryScreen extends StatefulWidget {
 class BookGalleryScreenState extends State<BookGalleryScreen> {
   BookDocument? _doc;
   int _pageCount = 0;
+  List<BookPageGroup> _pageGroups = <BookPageGroup>[];
+  final List<BookPageGroup> _groupStack = <BookPageGroup>[];
+  final Map<String, BookPageGroup> _groupsById = <String, BookPageGroup>{};
+  BookPageGroup? _singleRootGroup;
+  List<int> _allPageIndices = <int>[];
+  int? _scrollTargetPage;
+
+  bool get _showRootGroups => _pageGroups.length > 1;
+
+  BookPageGroup? get _currentGroup =>
+      _groupStack.isNotEmpty ? _groupStack.last : _singleRootGroup;
+
+  List<int> get _visiblePageIndices {
+    if (_showRootGroups && _groupStack.isEmpty) return const <int>[];
+    return _currentGroup?.pageIndices ?? _allPageIndices;
+  }
+
+  List<BookPageGroup> get _visibleGroups {
+    if (_groupStack.isNotEmpty) return _groupStack.last.children;
+    if (_showRootGroups) return _pageGroups;
+    return _singleRootGroup?.children ?? const <BookPageGroup>[];
+  }
+
   bool _loading = true;
   Object? _error;
 
@@ -67,8 +92,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
   int _generation = 0;
 
   /// 삽입 순서 = 최근 사용 순(LRU). 마지막이 가장 최근.
-  final LinkedHashMap<int, Uint8List> _cache =
-      LinkedHashMap<int, Uint8List>();
+  final LinkedHashMap<int, Uint8List> _cache = LinkedHashMap<int, Uint8List>();
 
   /// 큐에 있거나 로딩 중인 페이지 번호.
   final Set<int> _pending = <int>{};
@@ -103,6 +127,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     super.initState();
     _ownsChrome = widget.chrome == null;
     _chrome = widget.chrome ?? ScrollChromeController();
+    _scrollTargetPage = widget.startPage;
     _openDocument();
   }
 
@@ -126,6 +151,11 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
       _error = null;
       _pageCount = 0;
       _doc = null;
+      _pageGroups = <BookPageGroup>[];
+      _groupStack.clear();
+      _groupsById.clear();
+      _singleRootGroup = null;
+      _allPageIndices = <int>[];
       _cache.clear();
       _pending.clear();
       _failed.clear();
@@ -154,15 +184,68 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
       unawaited(doc.dispose());
       return;
     }
+
+    final List<BookPageGroup> groups = buildBookPageGroups(
+      pageCount: doc.pageCount,
+      pageName: doc.pageName,
+    );
+    final Map<String, BookPageGroup> groupsById = <String, BookPageGroup>{};
+    void registerGroup(BookPageGroup group) {
+      groupsById[group.id] = group;
+      for (final BookPageGroup child in group.children) {
+        registerGroup(child);
+      }
+    }
+
+    for (final BookPageGroup group in groups) {
+      registerGroup(group);
+    }
+    final BookPageGroup? singleRootGroup =
+        groups.length == 1 && !groups.single.isLoosePages
+        ? groups.single
+        : null;
+    final List<BookPageGroup> initialPath = <BookPageGroup>[];
+    final int? startPage = widget.startPage;
+    if (startPage != null) {
+      if (groups.length > 1) {
+        initialPath.addAll(_pathToPage(groups, startPage) ?? <BookPageGroup>[]);
+      } else if (singleRootGroup != null) {
+        initialPath.addAll(
+          _pathToPage(singleRootGroup.children, startPage) ?? <BookPageGroup>[],
+        );
+      }
+    }
+
     setState(() {
       _doc = doc;
       _pageCount = doc.pageCount;
+      _pageGroups = groups;
+      _groupsById
+        ..clear()
+        ..addAll(groupsById);
+      _singleRootGroup = singleRootGroup;
+      _groupStack
+        ..clear()
+        ..addAll(initialPath);
+      _allPageIndices = List<int>.generate(doc.pageCount, (int i) => i);
       _loading = false;
     });
+    _scrollTargetPage = startPage;
     _startTries = 0;
-    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-      if (mounted) _scrollToStartPage();
-    });
+    if (startPage != null) {
+      WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+        if (mounted) _scrollToStartPage();
+      });
+    }
+  }
+
+  List<BookPageGroup>? _pathToPage(List<BookPageGroup> groups, int page) {
+    for (final BookPageGroup group in groups) {
+      if (group.pageIndices.contains(page)) return <BookPageGroup>[group];
+      final List<BookPageGroup>? childPath = _pathToPage(group.children, page);
+      if (childPath != null) return <BookPageGroup>[group, ...childPath];
+    }
+    return null;
   }
 
   /// [BookGalleryScreen.startPage] 타일이 보이도록 스크롤한다.
@@ -170,13 +253,14 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
   /// 격자가 지연 생성이라 대상 타일이 없으면 대략의 위치로 먼저 점프한 뒤
   /// 다음 프레임에 정확히 맞춘다(즉시 열 때 화면 맨 위에 머무는 것 방지).
   void _scrollToStartPage() {
-    final int page = widget.startPage;
-    if (page <= 0 || _pageCount <= 0) return;
+    final int? target = _scrollTargetPage;
+    if (target == null || target <= 0 || target >= _pageCount) return;
+    if (!_visiblePageIndices.contains(target)) return;
     if (_startTries > 8) return;
-    final BuildContext? ctx = _tileKeys[page]?.currentContext;
+    final BuildContext? ctx = _tileKeys[target]?.currentContext;
     if (ctx == null) {
       _startTries++;
-      _jumpNearPage(page);
+      _jumpNearPage(target);
       WidgetsBinding.instance.addPostFrameCallback((Duration _) {
         if (mounted) _scrollToStartPage();
       });
@@ -184,13 +268,17 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     }
     final double inset = _barInsets(context).top;
     final double height = MediaQuery.sizeOf(context).height;
-    final double alignment = height > 0 ? (inset / height).clamp(0.0, 0.4) : 0.2;
+    final double alignment = height > 0
+        ? (inset / height).clamp(0.0, 0.4)
+        : 0.2;
     Scrollable.ensureVisible(ctx, alignment: alignment);
   }
 
   /// 대상 페이지 타일이 만들어지도록 대략의 스크롤 위치로 점프한다.
   void _jumpNearPage(int page) {
     if (!_scroll.hasClients) return;
+    final int position = _visiblePageIndices.indexOf(page);
+    if (position < 0) return;
     final bool horizontal =
         SettingsStore.instance.galleryAxis == GalleryAxis.horizontal;
     final EntryViewMode mode = SettingsStore.instance.entryViewMode;
@@ -198,10 +286,44 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
         mode == EntryViewMode.detail || mode == EntryViewMode.compact;
     final int perRow = listMode ? 1 : SettingsStore.instance.entryColumns;
     final double rowExtent = _rowExtent(horizontal);
-    final double offset = (page ~/ perRow) * rowExtent;
+    final double offset = (position ~/ perRow) * rowExtent;
     final double max = _scroll.position.maxScrollExtent;
     if (offset <= 0 || max <= 0) return;
     _scroll.jumpTo(offset.clamp(0.0, max));
+  }
+
+  void _appendGroupPages(BookPageGroup group, List<int> pages) {
+    pages.addAll(group.pageIndices);
+    for (final BookPageGroup child in group.children) {
+      _appendGroupPages(child, pages);
+    }
+  }
+
+  List<int> _pagesInCurrentScope() {
+    final BookPageGroup? group = _currentGroup;
+    if (group == null) return _allPageIndices;
+    final List<int> pages = <int>[];
+    _appendGroupPages(group, pages);
+    pages.sort();
+    return pages;
+  }
+
+  void _enterGroup(BookPageGroup group) {
+    setState(() {
+      _groupStack.add(group);
+      _selecting = false;
+      _selected.clear();
+    });
+    _resetGroupScroll();
+  }
+
+  void _resetGroupScroll() {
+    _scrollTargetPage = null;
+    _startTries = 0;
+    _chrome.show();
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
+    });
   }
 
   /// 만들어져 있는 타일 하나로 한 줄 크기(px)를 어림한다.
@@ -298,20 +420,21 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     openBookReading(context, path: widget.path, name: widget.name);
   }
 
-  /// 페이지 번호를 입력받아 그 페이지부터 리딩모드를 연다.
+  /// 현재 묶음에서 페이지 번호를 받아 그 페이지부터 리딩모드를 연다.
   Future<void> _askPageNumber() async {
-    if (_pageCount <= 0) return;
-    final int? page = await showDialog<int>(
+    final List<int> pages = _pagesInCurrentScope();
+    if (pages.isEmpty) return;
+    final int? localPage = await showDialog<int>(
       context: context,
-      builder: (BuildContext ctx) => _PageInputDialog(pageCount: _pageCount),
+      builder: (BuildContext ctx) => _PageInputDialog(pageCount: pages.length),
     );
-    if (page == null || !mounted) return;
+    if (localPage == null || !mounted) return;
     openBookReading(
       context,
       path: widget.path,
       name: widget.name,
       ask: false,
-      startPage: page,
+      startPage: pages[localPage],
     );
   }
 
@@ -347,13 +470,14 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
 
   /// 전체 선택/해제.
   void _selectAll() {
+    final List<int> visiblePages = _visiblePageIndices;
     setState(() {
-      if (_selected.length >= _pageCount) {
+      if (_selected.length >= visiblePages.length) {
         _selected.clear();
       } else {
         _selected
           ..clear()
-          ..addAll(List<int>.generate(_pageCount, (int i) => i));
+          ..addAll(visiblePages);
       }
     });
   }
@@ -368,7 +492,8 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
     for (final int index in (_selected.toList()..sort())) {
       final bool on = store.toggleBookmark(
         path: widget.path,
-        name: '${widget.name} ${tr('{n}페이지').replaceAll('{n}', '${index + 1}')}',
+        name:
+            '${widget.name} ${tr('{n}페이지').replaceAll('{n}', '${index + 1}')}',
         index: index,
         location: location,
       );
@@ -404,17 +529,27 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
       case 'preview':
         unawaited(_openPreview());
       case 'restart':
+        final List<int> pages = _pagesInCurrentScope();
         openBookReading(
           context,
           path: widget.path,
           name: widget.name,
           ask: false,
-          startPage: 0,
+          startPage: pages.isEmpty ? 0 : pages.first,
         );
     }
   }
 
   void _back() {
+    if (_groupStack.isNotEmpty) {
+      setState(() {
+        _groupStack.removeLast();
+        _selecting = false;
+        _selected.clear();
+      });
+      _resetGroupScroll();
+      return;
+    }
     final TabStack? stack = TabStackScope.maybeOf(context);
     if (stack != null) {
       stack.pop();
@@ -428,7 +563,8 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
   String get _subtitle {
     if (_error != null) return tr('열 수 없음');
     if (_loading) return tr('여는 중…');
-    return tr('{n}페이지').replaceAll('{n}', '$_pageCount');
+    return tr('{n}페이지')
+        .replaceAll('{n}', '${_currentGroup?.pageCount ?? _pageCount}');
   }
 
   @override
@@ -439,12 +575,11 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
         // 위/아래 바를 화면 위에 겹쳐 그린다 — 바가 숨을 때 본문이 밀리지 않게.
         extendBodyBehindAppBar: true,
         extendBody: true,
-        appBar: _selecting
-            ? _selectionAppBar(context)
-            : _chromeAppBar(context),
+        appBar: _selecting ? _selectionAppBar(context) : _chromeAppBar(context),
         body: _body(),
-        bottomNavigationBar:
-            _selecting ? _selectionBar(context) : _toolbar(context),
+        bottomNavigationBar: _selecting
+            ? _selectionBar(context)
+            : _toolbar(context),
       ),
     );
   }
@@ -452,7 +587,9 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
   /// 선택모드 앱바: 'N개 선택' + 전체/완료.
   PreferredSizeWidget _selectionAppBar(BuildContext context) {
     final double strip = ShellInsets.stripOf(context);
-    final bool allSelected = _pageCount > 0 && _selected.length >= _pageCount;
+    final int visiblePageCount = _visiblePageIndices.length;
+    final bool allSelected =
+        visiblePageCount > 0 && _selected.length >= visiblePageCount;
     final Widget bar = AppBar(
       leading: IconButton(
         icon: const Icon(Icons.close),
@@ -465,10 +602,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
           onPressed: _selectAll,
           child: Text(allSelected ? tr('전체 해제') : tr('전체')),
         ),
-        TextButton(
-          onPressed: _exitSelection,
-          child: Text(tr('완료')),
-        ),
+        TextButton(onPressed: _exitSelection, child: Text(tr('완료'))),
         const SizedBox(width: 4),
       ],
     );
@@ -527,7 +661,8 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
 
   /// 위/아래 바가 덮는 만큼의 스크롤 여백(바가 숨겨도 값은 그대로).
   EdgeInsets _barInsets(BuildContext context) {
-    final double top = ShellInsets.stripOf(context) +
+    final double top =
+        ShellInsets.stripOf(context) +
         MediaQuery.paddingOf(context).top +
         kToolbarHeight +
         (widget.breadcrumb != null ? 36 : 0);
@@ -552,7 +687,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Text(
-            widget.name,
+            _groupStack.isNotEmpty ? _groupStack.last.name : widget.name,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.titleMedium,
@@ -569,14 +704,8 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
         PopupMenuButton<String>(
           onSelected: _onMenuAction,
           itemBuilder: (BuildContext context) => <PopupMenuEntry<String>>[
-            PopupMenuItem<String>(
-              value: 'preview',
-              child: Text(tr('정보 미리보기')),
-            ),
-            PopupMenuItem<String>(
-              value: 'restart',
-              child: Text(tr('처음부터 읽기')),
-            ),
+            PopupMenuItem<String>(value: 'preview', child: Text(tr('정보 미리보기'))),
+            PopupMenuItem<String>(value: 'restart', child: Text(tr('처음부터 읽기'))),
           ],
         ),
       ],
@@ -657,8 +786,11 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
         },
         child: EntryView(
           controller: _scroll,
-          tileKey: (EntryItem item) =>
-              _tileKeys.putIfAbsent(_indexOf(item.id), () => GlobalKey()),
+          tileKey: (EntryItem item) {
+            if (!item.id.startsWith(_kPageIdPrefix)) return null;
+            final int index = _indexOf(item.id);
+            return _tileKeys.putIfAbsent(index, () => GlobalKey());
+          },
           // 바가 덮는 만큼 스크롤 내용에 여백을 준다(스크롤과 함께 사라짐).
           scrollPadding: _barInsets(context),
           mode: SettingsStore.instance.entryViewMode,
@@ -671,25 +803,51 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
           onZoomIn: SettingsStore.instance.zoomInEntries,
           onZoomOut: SettingsStore.instance.zoomOutEntries,
           invertLabelOnBright: SettingsStore.instance.invertLabelOnBright,
-          thumbBuilder: (EntryItem item, double extent) =>
-              _thumb(_indexOf(item.id), extent),
+          thumbBuilder: (EntryItem item, double extent) {
+            if (item.id.startsWith(_kFolderIdPrefix)) {
+              final BookPageGroup? group =
+                  _groupsById[item.id.substring(_kFolderIdPrefix.length)];
+              return group == null
+                  ? const SizedBox.shrink()
+                  : _folderThumb(group, extent);
+            }
+            return _thumb(_indexOf(item.id), extent);
+          },
           items: _entryItems(),
         ),
       ),
     );
   }
 
-  /// 페이지마다 'n페이지' 라벨을 붙인 항목을 만든다.
+  /// 현재 폴더의 페이지와 바로 아래 하위 폴더를 원본 순서로 보여준다.
   List<EntryItem> _entryItems() {
+    final List<_BookGalleryItem> visible =
+        <_BookGalleryItem>[
+          for (final int page in _visiblePageIndices)
+            _BookGalleryItem.page(page),
+          for (final BookPageGroup group in _visibleGroups)
+            _BookGalleryItem.folder(group),
+        ]..sort(
+          (_BookGalleryItem a, _BookGalleryItem b) =>
+              a.firstPageIndex.compareTo(b.firstPageIndex),
+        );
     return <EntryItem>[
-      for (int i = 0; i < _pageCount; i++)
-        EntryItem(
-          id: '$_kPageIdPrefix$i',
-          title: tr('{n}페이지').replaceAll('{n}', '${i + 1}'),
-          selected: _selected.contains(i),
-          onTap: () => _selecting ? _toggleSelected(i) : _openPage(i),
-          onLongPress: () => _enterSelection(i),
-        ),
+      for (final _BookGalleryItem item in visible)
+        if (item.pageIndex case final int page)
+          EntryItem(
+            id: '$_kPageIdPrefix$page',
+            title: tr('{n}페이지').replaceAll('{n}', '${page + 1}'),
+            selected: _selected.contains(page),
+            onTap: () => _selecting ? _toggleSelected(page) : _openPage(page),
+            onLongPress: () => _enterSelection(page),
+          )
+        else if (item.group case final BookPageGroup group)
+          EntryItem(
+            id: '$_kFolderIdPrefix${group.id}',
+            title: group.name,
+            subtitle: tr('{n}페이지').replaceAll('{n}', '${group.pageCount}'),
+            onTap: () => _enterGroup(group),
+          ),
     ];
   }
 
@@ -715,6 +873,50 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
             child: const Padding(
               padding: EdgeInsets.all(2),
               child: Icon(Icons.bookmark, size: 16, color: Colors.amber),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _folderThumb(BookPageGroup group, double extent) {
+    return Stack(
+      fit: StackFit.expand,
+      children: <Widget>[
+        _thumbImage(group.firstPageIndex, extent),
+        Positioned(
+          top: 4,
+          left: 4,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.55),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: const Padding(
+              padding: EdgeInsets.all(2),
+              child: Icon(Icons.folder, size: 18, color: Color(0xFFFFB300)),
+            ),
+          ),
+        ),
+        Positioned(
+          right: 4,
+          bottom: 4,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: Colors.black.withValues(alpha: 0.7),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+              child: Text(
+                '${group.pageCount}',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
           ),
         ),
@@ -818,7 +1020,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
               Padding(
                 padding: const EdgeInsets.only(right: 12),
                 child: Text(
-                  '$_pageCount${tr('개')}',
+                  '${_currentGroup?.pageCount ?? _pageCount}${tr('개')}',
                   style: TextStyle(
                     fontSize: 12,
                     color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -842,10 +1044,7 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
           children: <Widget>[
             Icon(Icons.error_outline, size: 48, color: theme.colorScheme.error),
             const SizedBox(height: 12),
-            Text(
-              tr('책을 열 수 없습니다'),
-              style: const TextStyle(fontSize: 16),
-            ),
+            Text(tr('책을 열 수 없습니다'), style: const TextStyle(fontSize: 16)),
             const SizedBox(height: 4),
             Text(
               widget.name,
@@ -856,15 +1055,28 @@ class BookGalleryScreenState extends State<BookGalleryScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            FilledButton(
-              onPressed: _retry,
-              child: Text(tr('다시 시도')),
-            ),
+            FilledButton(onPressed: _retry, child: Text(tr('다시 시도'))),
           ],
         ),
       ),
     );
   }
+}
+
+class _BookGalleryItem {
+  final int firstPageIndex;
+  final int? pageIndex;
+  final BookPageGroup? group;
+
+  const _BookGalleryItem.page(int index)
+    : firstPageIndex = index,
+      pageIndex = index,
+      group = null;
+
+  _BookGalleryItem.folder(BookPageGroup value)
+    : firstPageIndex = value.firstPageIndex,
+      pageIndex = null,
+      group = value;
 }
 
 /// 페이지 번호 입력 다이얼로그(컨트롤러 수명을 스스로 관리한다).
@@ -905,8 +1117,7 @@ class _PageInputDialogState extends State<_PageInputDialog> {
         autofocus: true,
         keyboardType: TextInputType.number,
         decoration: InputDecoration(
-          hintText: tr('페이지 (1~{n})')
-              .replaceAll('{n}', '${widget.pageCount}'),
+          hintText: tr('페이지 (1~{n})').replaceAll('{n}', '${widget.pageCount}'),
         ),
         onSubmitted: (String v) => Navigator.of(context).pop(_parse(v)),
       ),

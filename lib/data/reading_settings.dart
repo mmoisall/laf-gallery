@@ -311,6 +311,9 @@ class ReadingSettingsStore {
   /// [key] 콘텐츠 전용 값(없으면 전역).
   ReadingSettings forContent(String key) => _byContent[key] ?? _global;
 
+  /// [key]에 사용자가 저장한 콘텐츠 전용 값이 있는지.
+  bool hasContent(String key) => _byContent.containsKey(key);
+
   Future<void> saveGlobal(ReadingSettings s) async {
     _global = s;
     final SharedPreferences? p = await _prefsOrNull();

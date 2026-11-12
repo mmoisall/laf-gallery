@@ -15,6 +15,9 @@ abstract class BookDocument {
 
   int get pageCount;
 
+  /// Source entry path for an archive page; null when pages have no names.
+  String? pageName(int index);
+
   /// [index] 페이지의 표시용 바이트. pdf는 렌더된 PNG 이미지 바이트.
   Future<Uint8List> pageBytes(int index);
 
@@ -68,6 +71,8 @@ class _ComicBookDocument extends BookDocument {
 
   @override
   int get pageCount => _source.pageCount;
+  @override
+  String? pageName(int index) => _source.pageName(index);
 
   @override
   Future<Uint8List> pageBytes(int index) => _source.pageBytes(index);
@@ -114,6 +119,8 @@ class PdfBookDocument extends BookDocument {
 
   @override
   int get pageCount => _document.pages.length;
+  @override
+  String? pageName(int index) => null;
 
   @override
   Future<Uint8List> pageBytes(int index) async {
@@ -130,9 +137,12 @@ class PdfBookDocument extends BookDocument {
     }
     ui.Image? decoded;
     try {
-      decoded = await rendered.createImage(pixelSizeThreshold: _renderTargetWidthPx);
-      final ByteData? data =
-          await decoded.toByteData(format: ui.ImageByteFormat.png);
+      decoded = await rendered.createImage(
+        pixelSizeThreshold: _renderTargetWidthPx,
+      );
+      final ByteData? data = await decoded.toByteData(
+        format: ui.ImageByteFormat.png,
+      );
       if (data == null) {
         throw StateError('페이지 이미지를 만들지 못했습니다: ${index + 1}');
       }

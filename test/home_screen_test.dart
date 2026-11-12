@@ -43,4 +43,19 @@ void main() {
     expect(asked, hasLength(1));
     expect(asked.single.scope, GalleryScope.deviceMedia);
   });
+
+  testWidgets('360dp에서도 2열 타일과 캐시 카드가 넘치지 않는다',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(360, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await pumpHome(tester);
+    await tester.pump();
+
+    expect(find.text('메인갤러리'), findsOneWidget);
+    expect(find.text('캐시'), findsOneWidget);
+    expect(find.byKey(const Key('home_cache_usage')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

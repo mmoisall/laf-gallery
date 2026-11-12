@@ -23,8 +23,7 @@ void setAppTextEnglish(bool value) {
 ///
 /// 한국어 원문을 그대로 열쇠로 쓴다 — 번역이 없으면 한국어가 그대로 나오므로,
 /// 화면별로 번역을 채워 넣어도 중간 상태에서 깨지지 않는다.
-String tr(String korean) =>
-    _english ? (_en[korean] ?? korean) : korean;
+String tr(String korean) => _english ? (_en[korean] ?? korean) : korean;
 
 /// 등록된 영어 번역(한국어 원문 → 영어).
 const Map<String, String> _en = <String, String>{
@@ -74,6 +73,13 @@ const Map<String, String> _en = <String, String>{
   '했습니다': 'Done',
 
   // 설정 화면
+  '커스텀 구성': 'Customization',
+  '커스텀 구성 열기': 'Open customization',
+  '테마·탭·갤러리·라벨·리더': 'Theme, tabs, gallery, labels, reader',
+  '켜짐': 'On',
+  '꺼짐': 'Off',
+  '테마·탭·갤러리·라벨·리더·미리보기 설정': 'Theme, tabs, gallery, labels, reader and previews',
+  '일반': 'General',
   '화면': 'Display',
   '테마': 'Theme',
   '언어': 'Language',
@@ -96,14 +102,15 @@ const Map<String, String> _en = <String, String>{
   '엇갈림 양방': 'Staggered both',
   '스크롤 방향': 'Scroll direction',
   '사진 갤러리와 목록에 함께 적용': 'Applies to the photo gallery and lists',
-  '갤러리 행/열 개수': 'Gallery columns',
+  '갤러리 열 개수': 'Gallery columns',
   '갤러리 배치': 'Gallery layout',
   '격자': 'Grid',
   '스태거드': 'Staggered',
   '사진 정렬': 'Photo sort',
   '밝은 배경이면 색 반전': 'Invert labels on bright thumbnails',
-  '타일이 밝으면 라벨 글자를 어둡게 바꿉니다':
-      'Darkens label text on bright tiles',
+  '타일이 밝으면 라벨 글자를 어둡게 바꿉니다': 'Darkens label text on bright tiles',
+  '확대는 24열→12열, 12열→7열로 바뀝니다': 'Zoom steps 24→12 columns and 12→7 columns',
+  '확대': 'Zoom in',
   '사진 라벨': 'Photo labels',
   '표시 안 함': 'Hide',
   '시간': 'Time',
@@ -113,6 +120,9 @@ const Map<String, String> _en = <String, String>{
   '여백 자르기 기본 켜기': 'Crop margins by default',
   '미리보기': 'Previews',
   '미리보기 장수': 'Preview count',
+  '외부에서 열 때 미리보기': 'Preview when opened from other apps',
+  '끄면 다른 앱에서 연 PDF·만화를 리딩모드로 엽니다':
+      'Off: open PDFs and comics from other apps in reading mode',
   '미리보기를 자유롭게 흐르기': 'Let previews flow freely',
   '켜면 손가락 따라 부드럽게 흐르고, 끄면 항목에 맞춰 붙습니다':
       'On: follows your finger smoothly. Off: snaps to items',
@@ -121,6 +131,7 @@ const Map<String, String> _en = <String, String>{
   '리딩모드로 연 단일 이미지·영상·텍스트도 기록에 남깁니다':
       'Also keep single images, videos and texts opened in reading mode',
   '캐시': 'Cache',
+  '아카이브 · 썸네일': 'Archive · thumbnails',
   '압축파일 캐시 보관': 'Keep archive cache',
   '갤러리모드·리딩모드로 연 책파일 페이지를 저장해 둡니다':
       'Stores pages of books opened in gallery or reading mode',
@@ -143,7 +154,6 @@ const Map<String, String> _en = <String, String>{
   'USB 저장소는 탐색기 갤러리모드에서 폴더로 접근합니다.':
       'USB storage is reachable as a folder in the explorer gallery mode.',
   '클라우드': 'Cloud',
-  '시스템 설정 따름': 'Follow system settings',
   '제한 없음': 'No limit',
   '열': ' cols',
   ' 이상': ' or more',
@@ -160,7 +170,8 @@ const Map<String, String> _en = <String, String>{
   '폴더 라벨 숨김 열': 'Hide folder labels at columns',
   '책파일 라벨 숨김 열': 'Hide book labels at columns',
   '지원되는 파일 라벨 숨김 열': 'Hide labels for supported files at columns',
-  '사진·동영상 등 앱에서 바로 열리는 파일입니다.': 'Files the app opens directly, such as photos and videos.',
+  '사진·동영상 등 앱에서 바로 열리는 파일입니다.':
+      'Files the app opens directly, such as photos and videos.',
   '지원되지 않는 파일 라벨 숨김 열': 'Hide labels for unsupported files at columns',
   '연결프로그램으로 넘기는 파일입니다.': 'Files handed off to another app.',
   '라벨 사라짐 시간': 'Label hide delay',
@@ -170,14 +181,17 @@ const Map<String, String> _en = <String, String>{
   '모든 열': 'All columns',
   '0 = 모든 밀도에서 표시하고, 설정한 열 수 이상부터 표시합니다. 메인갤러리(기기 사진)에만 적용됩니다.': '0 = always show. Otherwise shows from the set column count. Applies only to the main gallery (device photos).',
   '스크러버 표시 시간': 'Scrubber show time',
-  '0초는 스크롤이 움직이는 동안만 표시하고 멈추면 바로 숨김': '0 = show only while scrolling, hide as soon as it stops',
+  '0초는 스크롤이 움직이는 동안만 표시하고 멈추면 바로 숨김':
+      '0 = show only while scrolling, hide as soon as it stops',
   '가장자리 감도 구간': 'Edge sensitivity zone',
   '양 끝 각각 ': 'Each side ',
   '세로 스크롤: 왼쪽 최저·오른쪽 최대, 가로 스크롤: 위쪽 최저·아래쪽 최대': 'Vertical scroll: left slowest, right fastest. Horizontal scroll: top slowest, bottom fastest.',
   '최저 감도': 'Minimum sensitivity',
-  '0.01%~100% 로그 조정, 가운데 구간은 선형 변화': 'Log scale from 0.01% to 100%, linear near the middle',
+  '0.01%~100% 로그 조정, 가운데 구간은 선형 변화':
+      'Log scale from 0.01% to 100%, linear near the middle',
   '장': ' pages',
-  '책을 누르면 표지 아래에 함께 보여 줄 다음 페이지 수입니다.': 'Number of next pages shown under the cover when you tap a book.',
+  '책을 누르면 표지 아래에 함께 보여 줄 다음 페이지 수입니다.':
+      'Number of next pages shown under the cover when you tap a book.',
   '사용 안 함': 'Off',
   '일': ' days',
   '표시할 항목이 없습니다': 'No items to display',
@@ -186,8 +200,10 @@ const Map<String, String> _en = <String, String>{
   '비밀번호 필요': 'Password required',
   '압축 비밀번호': 'Archive password',
   '커스텀 여백': 'Custom margin',
-  '위아래 여백을 얼마나 없앨지 (100% = 담기 그대로)': 'How much vertical margin to remove (100% = as fitted)',
-  '좌우 여백을 얼마나 없앨지 (100% = 담기 그대로)': 'How much horizontal margin to remove (100% = as fitted)',
+  '위아래 여백을 얼마나 없앨지 (100% = 담기 그대로)':
+      'How much vertical margin to remove (100% = as fitted)',
+  '좌우 여백을 얼마나 없앨지 (100% = 담기 그대로)':
+      'How much horizontal margin to remove (100% = as fitted)',
   '페이지 간격': 'Page spacing',
   '전역 설정으로 저장했습니다': 'Saved as global settings',
   '이 콘텐츠에 저장했습니다': 'Saved for this content',
@@ -196,8 +212,10 @@ const Map<String, String> _en = <String, String>{
   '삭제할 프리셋이 없습니다': 'No presets to delete',
   '프리셋 삭제': 'Delete preset',
   '연결 프로그램을 실행하지 못했습니다': 'Couldn\'t launch the app',
-  '이 기기에서는 홈 화면 바로가기를 지원하지 않습니다.': 'Home screen shortcuts aren\'t supported on this device.',
+  '이 기기에서는 홈 화면 바로가기를 지원하지 않습니다.':
+      'Home screen shortcuts aren\'t supported on this device.',
   '바로가기 추가': 'Add shortcut',
+  '바로가기 설정': 'Shortcut settings',
   'LAF 리딩모드로 열기': 'Open in LAF Reading Mode',
   '다른앱으로 열기': 'Open with another app',
   '바로가기를 추가했습니다': 'Shortcut added',
@@ -207,6 +225,14 @@ const Map<String, String> _en = <String, String>{
   '텍스트를 읽지 못했습니다': 'Couldn\'t read the text',
   '표시할 동영상이 없습니다': 'No videos to display',
   '동영상을 재생할 수 없습니다': 'Couldn\'t play the video',
+  '뒤로 10초': 'Back 10s',
+  '앞으로 10초': 'Forward 10s',
+  '배속': 'Speed',
+  '반복': 'Loop',
+  '음소거': 'Mute',
+  '소리 켜기': 'Unmute',
+  '화면 맞춤': 'Fit',
+  '화면 채우기': 'Fill',
   '다시 시도': 'Retry',
   '이미지': 'Image',
   '동영상': 'Video',
@@ -259,7 +285,8 @@ const Map<String, String> _en = <String, String>{
   '이 파일을 열 수 있는 앱이 없습니다': 'No app can open this file',
   '즐겨찾기 추가': 'Added to favorites',
   '즐겨찾기 해제': 'Removed from favorites',
-  '이 기기에서는 홈 화면 바로가기를 지원하지 않습니다': 'Home screen shortcuts are not supported on this device',
+  '이 기기에서는 홈 화면 바로가기를 지원하지 않습니다':
+      'Home screen shortcuts are not supported on this device',
   '이름을 바꿨습니다': 'Renamed',
   '이름을 바꾸지 못했습니다': 'Could not rename',
   '폴더를 만들었습니다': 'Folder created',
@@ -293,7 +320,8 @@ const Map<String, String> _en = <String, String>{
   '타일 모양: 정사각형으로': 'Tile shape: make square',
   '타일 모양: 원본 비율로': 'Tile shape: use original ratio',
   '로컬 저장소 연결': 'Connect local storage',
-  'Android 11+ 보안 정책상 폴더 권한(SAF)을 부여하거나 전체 파일 접근을 허용해야 합니다.': 'On Android 11+, grant folder access (SAF) or allow all-files access',
+  'Android 11+ 보안 정책상 폴더 권한(SAF)을 부여하거나 전체 파일 접근을 허용해야 합니다.':
+      'On Android 11+, grant folder access (SAF) or allow all-files access',
   '전체 파일 접근 허용': 'Allow all files access',
   '폴더 선택': 'Choose folder',
   '구글 드라이브 등': 'Google Drive and more',
@@ -332,9 +360,11 @@ const Map<String, String> _en = <String, String>{
   '보기 방식': 'View mode',
   '추가한 순서': 'Date added',
   '즐겨찾기한 폴더·책 파일이 없습니다': 'No favorite folders or book files yet',
-  '탐색기나 미리보기에서 ★를 누르면 여기에 추가됩니다.': 'Tap ★ in the explorer or a preview to add them here.',
+  '탐색기나 미리보기에서 ★를 누르면 여기에 추가됩니다.':
+      'Tap ★ in the explorer or a preview to add them here.',
   '북마크한 페이지가 없습니다': 'No bookmarked pages yet',
-  '책 갤러리에서 \'북마크\'를 누르면 페이지가 여기에 추가됩니다.': 'Tap \'Bookmark\' in a book gallery to add pages here.',
+  '책 갤러리에서 \'북마크\'를 누르면 페이지가 여기에 추가됩니다.':
+      'Tap \'Bookmark\' in a book gallery to add pages here.',
   '이 종류의 즐겨찾기가 없습니다': 'No favorites of this type',
   '검색 결과가 없습니다': 'No search results',
   '즐겨찾기 전체 비우기': 'Clear all favorites',
@@ -393,7 +423,8 @@ const Map<String, String> _en = <String, String>{
   '책 파일을 찾는 중…': 'Finding book files…',
   '아카이브 폴더를 찾는 중…': 'Finding archive folders…',
   '목록을 불러오지 못했습니다': 'Couldn\'t load the list',
-  '기기 사진 폴더를 보려면 권한을 허용해 주세요.': 'Allow permission to view device photo folders.',
+  '기기 사진 폴더를 보려면 권한을 허용해 주세요.':
+      'Allow permission to view device photo folders.',
   '권한 허용': 'Allow Permission',
   '숨긴 파일이 없습니다': 'No hidden files',
   '표시할 파일이 없습니다': 'No files to show',
@@ -426,39 +457,28 @@ const Map<String, String> _en = <String, String>{
   'Google Drive에 연결되었습니다': 'Connected to Google Drive',
   'Google Drive 연결을 해제했습니다': 'Google Drive disconnected',
   '연결 실패: ': 'Connection failed: ',
-  '클라우드 콘솔에서 OAuth 클라이언트 종류 "데스크톱 앱"을 만들어 ID/시크릿을 넣으세요. "Google Drive API"를 사용 설정해야 합니다.':
-      'Create a "Desktop app" OAuth client in the Cloud Console and paste its ID/secret here. The "Google Drive API" must be enabled.',
-  'Google Drive 연결이 필요합니다. 편집에서 [Google 계정으로 연결]을 누르세요.':
-      'Google Drive connection required. Press Connect with Google account in Edit.',
+  '클라우드 콘솔에서 OAuth 클라이언트 종류 "데스크톱 앱"을 만들어 ID/시크릿을 넣으세요. "Google Drive API"를 사용 설정해야 합니다.': 'Create a "Desktop app" OAuth client in the Cloud Console and paste its ID/secret here. The "Google Drive API" must be enabled.',
+  'Google Drive 연결이 필요합니다. 편집에서 [Google 계정으로 연결]을 누르세요.': 'Google Drive connection required. Press Connect with Google account in Edit.',
   // Google Drive(네이티브 로그인: google_sign_in)
   'Google 계정으로 연결': 'Connect with Google account',
   '웹 애플리케이션 OAuth 클라이언트 ID (serverClientId)':
       'Web application OAuth client ID (serverClientId)',
-  '웹 애플리케이션 클라이언트 ID를 입력하세요':
-      'Enter the web application client ID',
+  '웹 애플리케이션 클라이언트 ID를 입력하세요': 'Enter the web application client ID',
   '웹 클라이언트 ID가 바뀌었습니다. [Google 계정으로 연결]을 다시 눌러 주세요':
       'Web client ID changed. Press Connect with Google account again',
   '고급: 브라우저(루프백) 방식': 'Advanced: browser (loopback) method',
   '데스크톱 앱 OAuth 클라이언트가 있으면 이 방식도 쓸 수 있습니다':
       'Usable if you have a Desktop app OAuth client',
-  '클라우드 콘솔 준비: ① "API 및 서비스 > 라이브러리"에서 "Google Drive API" 사용 설정 ② "OAuth 동의 화면" 작성 + 테스트 사용자에 연결할 내 계정 추가 ③ "사용자 인증 정보 > OAuth 클라이언트 ID" 2종 만들기 — Android(패키지 com.laf.laf_gallery + 서명 SHA-1)와 웹 애플리케이션(그 ID를 위 serverClientId에 붙여넣기).':
-      'Cloud Console setup: ① APIs & Services > Library: enable "Google Drive API". ② Create the "OAuth consent screen" and add your account as a test user. ③ Credentials > OAuth client ID: create two clients — Android (package com.laf.laf_gallery + signing SHA-1) and Web application (paste its ID into serverClientId above).',
-  '연결하려는 계정이 "테스트 사용자"에 없으면 Google이 로그인을 막습니다(앱 심사 전 상태).':
-      'If your account is not a "test user", Google blocks the sign-in (app not verified yet).',
-  "로그인이 취소되었습니다":
-      "Sign-in canceled",
-  "Google이 로그인을 차단했습니다 — 클라우드 콘솔 > OAuth 동의 화면 > \"테스트 사용자\"에 이 계정을 추가했는지 확인하세요(앱 심사 전 상태).":
-      "Google blocked the sign-in — check that this account is added under OAuth consent screen > Test users in the Cloud Console (app not verified yet).",
-  "앱 서명이 콘솔의 Android OAuth 클라이언트와 다릅니다 — 패키지 이름과 SHA-1을 확인하세요(위 \"콘솔에 넣을 값\" 참고).":
-      "The app signature does not match the Android OAuth client in the console — check the package name and SHA-1 (see \"values for the console\" above).",
+  '클라우드 콘솔 준비: ① "API 및 서비스 > 라이브러리"에서 "Google Drive API" 사용 설정 ② "OAuth 동의 화면" 작성 + 테스트 사용자에 연결할 내 계정 추가 ③ "사용자 인증 정보 > OAuth 클라이언트 ID" 2종 만들기 — Android(패키지 com.laf.laf_gallery + 서명 SHA-1)와 웹 애플리케이션(그 ID를 위 serverClientId에 붙여넣기).': 'Cloud Console setup: ① APIs & Services > Library: enable "Google Drive API". ② Create the "OAuth consent screen" and add your account as a test user. ③ Credentials > OAuth client ID: create two clients — Android (package com.laf.laf_gallery + signing SHA-1) and Web application (paste its ID into serverClientId above).',
+  '연결하려는 계정이 "테스트 사용자"에 없으면 Google이 로그인을 막습니다(앱 심사 전 상태).': 'If your account is not a "test user", Google blocks the sign-in (app not verified yet).',
+  "로그인이 취소되었습니다": "Sign-in canceled",
+  "Google이 로그인을 차단했습니다 — 클라우드 콘솔 > OAuth 동의 화면 > \"테스트 사용자\"에 이 계정을 추가했는지 확인하세요(앱 심사 전 상태).": "Google blocked the sign-in — check that this account is added under OAuth consent screen > Test users in the Cloud Console (app not verified yet).",
+  "앱 서명이 콘솔의 Android OAuth 클라이언트와 다릅니다 — 패키지 이름과 SHA-1을 확인하세요(위 \"콘솔에 넣을 값\" 참고).": "The app signature does not match the Android OAuth client in the console — check the package name and SHA-1 (see \"values for the console\" above).",
   "Android OAuth 클라이언트에 넣을 값(길게 눌러 복사)":
       "Values to paste into the Android OAuth client (long-press to copy)",
-  "패키지 이름":
-      "Package name",
-  "디버그 빌드용 SHA-1: {v}":
-      "SHA-1 for debug builds: {v}",
-  "Play 스토어로 설치했다면 Play Console > 앱 서명 관리의 SHA-1도 함께 등록해야 합니다.":
-      "If installed from the Play Store, also register the SHA-1 from Play Console > App signing.",
+  "패키지 이름": "Package name",
+  "디버그 빌드용 SHA-1: {v}": "SHA-1 for debug builds: {v}",
+  "Play 스토어로 설치했다면 Play Console > 앱 서명 관리의 SHA-1도 함께 등록해야 합니다.": "If installed from the Play Store, also register the SHA-1 from Play Console > App signing.",
   '목록으로 보기': 'Browse list',
   '편집': 'Edit',
   '서버 편집': 'Edit server',
@@ -470,7 +490,8 @@ const Map<String, String> _en = <String, String>{
   '사용자': 'User',
   '비밀번호': 'Password',
   '시작 경로': 'Start path',
-  'FTP: /  · SMB: 공유이름(비우면 공유 목록)': 'FTP: /  · SMB: share name (blank = share list)',
+  'FTP: /  · SMB: 공유이름(비우면 공유 목록)':
+      'FTP: /  · SMB: share name (blank = share list)',
   'SMB3 암호화 (seal)': 'SMB3 encryption (seal)',
   '서버가 암호화를 요구하면 켜세요': 'Turn on if the server requires encryption',
   'SMB 최대 버전': 'SMB max version',
@@ -489,7 +510,8 @@ const Map<String, String> _en = <String, String>{
   '선택 폴더 {n}개': '{n} selected folders',
   '{name} 외 {n}개': '{name} and {n} more',
   '항목 수 확인 중…': 'Counting items…',
-  '사진이 많으면 오래 걸립니다.\n폴더를 선택하면 그 폴더만 불러옵니다.': 'Loading many photos takes a while.\nChoose folders to load only those.',
+  '사진이 많으면 오래 걸립니다.\n폴더를 선택하면 그 폴더만 불러옵니다.':
+      'Loading many photos takes a while.\nChoose folders to load only those.',
   '불러올 폴더 선택': 'Choose folders to load',
   '폴더 {n}개만 불러옴 · {title}': 'Loading {n} folders only · {title}',
   '변경': 'Change',
@@ -502,15 +524,13 @@ const Map<String, String> _en = <String, String>{
   '크게': 'Larger',
   '라벨': 'Labels',
   '감도 곡선': 'Sensitivity curve',
-  '가장자리에서 바깥으로 감도가 열리는 방식':
-      'How sensitivity opens up away from the edge',
+  '가장자리에서 바깥으로 감도가 열리는 방식': 'How sensitivity opens up away from the edge',
   '지수(권장)': 'Exponential (recommended)',
   '제곱': 'Square',
   '세제곱': 'Cube',
   '폴더별 설정': 'Per-folder settings',
   '폴더별 설정 기억 개수': 'Remembered folders',
-  '폴더마다 기억하는 정렬·보기 방식 개수입니다. 넘으면 오래된 것부터 지웁니다.':
-      'How many folders keep their own sort and view settings. Oldest are dropped first.',
+  '폴더마다 기억하는 정렬·보기 방식 개수입니다. 넘으면 오래된 것부터 지웁니다.': 'How many folders keep their own sort and view settings. Oldest are dropped first.',
   '폴더별 설정 지우기': 'Clear per-folder settings',
   '저장된 폴더: {n}개': 'Saved folders: {n}',
   '지우기': 'Clear',
@@ -521,8 +541,7 @@ const Map<String, String> _en = <String, String>{
   '전역 기본값으로도': 'Also set as global default',
   '전역 기본 정렬로 지정했습니다': 'Set as the global default sort',
   '가장자리 구간 무시': 'Ignore edge band',
-  '양 끝 고정 구간을 쓰지 않고 화면 전체 폭에 감도 곡선을 폅니다':
-      'Spread the curve across the whole screen instead of clamping at the edges.',
+  '양 끝 고정 구간을 쓰지 않고 화면 전체 폭에 감도 곡선을 폅니다': 'Spread the curve across the whole screen instead of clamping at the edges.',
   '뒤로가기로 홈 탭으로': 'Back returns to Home',
   '홈이 아닌 탭에서 더 뒤로 갈 곳이 없으면 홈 탭으로 돌아갑니다':
       'On other tabs, when there is nowhere left to go back, return to Home.',
@@ -547,8 +566,10 @@ const Map<String, String> _en = <String, String>{
   '개 결과': ' results',
   '결과가 없습니다': 'No results',
   '검색 결과': 'Search results',
-  '이 플랫폼에서는 기기 갤러리를 지원하지 않습니다': 'Device gallery isn\'t supported on this platform',
-  'Android/iOS 실기기에서 사진 접근이 동작합니다.': 'Photo access works on real Android/iOS devices.',
+  '이 플랫폼에서는 기기 갤러리를 지원하지 않습니다':
+      'Device gallery isn\'t supported on this platform',
+  'Android/iOS 실기기에서 사진 접근이 동작합니다.':
+      'Photo access works on real Android/iOS devices.',
   '사진을 불러오지 못했습니다': 'Couldn\'t load photos',
   '{n}년': '{n}',
   '{n}월': '{n}',
@@ -567,7 +588,8 @@ const Map<String, String> _en = <String, String>{
   '전체 불러오기': 'Load all',
   '선택한 폴더만 불러오기': 'Load selected folders only',
   '사진 접근 권한이 필요합니다': 'Photo access permission is required',
-  '기기 사진과 동영상을 표시하려면 권한을 허용해 주세요.': 'Allow access to show photos and videos from this device.',
+  '기기 사진과 동영상을 표시하려면 권한을 허용해 주세요.':
+      'Allow access to show photos and videos from this device.',
   '사진 더 선택': 'Select more photos',
   '공유 목록을 가져오지 못했습니다.\n시작 경로에 공유이름을 직접 입력해 보세요.\n\n': 'Could not load the share list.\nTry entering a share name directly in the start path.\n\n',
   '기기 사진 전체': 'All device photos',
@@ -582,7 +604,8 @@ const Map<String, String> _en = <String, String>{
   '보기: ': 'View: ',
   '총 ': 'Total ',
   '번째': 'th',
-  '개를 모두 지울까요?\n폴더·파일 자체는 지워지지 않습니다.': ' favorites?\nThe folders and files themselves won\'t be deleted.',
+  '개를 모두 지울까요?\n폴더·파일 자체는 지워지지 않습니다.':
+      ' favorites?\nThe folders and files themselves won\'t be deleted.',
   '{n}페이지': 'Page {n}',
   '{n}개를 북마크했습니다': 'Bookmarked {n} page(s)',
   '{n}개 북마크를 해제했습니다': 'Removed {n} bookmark(s)',
@@ -606,7 +629,8 @@ const Map<String, String> _en = <String, String>{
   '그룹 이름': 'Group name',
   '그룹 추가': 'Add group',
   '아직 그룹이 없습니다': 'No groups yet',
-  '툴바의 그룹 추가(＋)로 북마크를 묶어 둘 수 있습니다.': 'Use “Add group” in the toolbar to bundle bookmarks.',
+  '툴바의 그룹 추가(＋)로 북마크를 묶어 둘 수 있습니다.':
+      'Use “Add group” in the toolbar to bundle bookmarks.',
   // MEGA
   '공유 링크': 'Shared link',
   '공유 링크 (선택)': 'Shared link (optional)',
@@ -616,12 +640,9 @@ const Map<String, String> _en = <String, String>{
   '연결 확인': 'Test connection',
   'MEGA 연결 확인됨': 'MEGA connection verified',
   'MEGA 링크 확인됨 ({n}개 항목)': 'MEGA link verified ({n} items)',
-  'MEGA 이메일과 비밀번호를 입력하세요':
-      'Enter your MEGA email and password',
+  'MEGA 이메일과 비밀번호를 입력하세요': 'Enter your MEGA email and password',
   'MEGA 2단계 인증': 'MEGA two-step verification',
   '인증 앱의 6자리 코드': '6-digit code from your authenticator app',
-  '링크를 넣으면 로그인 없이 그 폴더/파일을 엽니다. 비우면 아래 계정으로 로그인합니다.':
-      'With a link, the folder/file opens without signing in. Leave it empty to sign in with the account below.',
-  'MEGA는 읽기 전용입니다(폴더 탐색·다운로드·썸네일). 2단계 인증을 쓰면 [연결 확인] 때 코드를 묻습니다. 비밀번호는 서버 항목에 평문으로 저장됩니다.':
-      'MEGA is read-only here (browse, download, thumbnails). With two-step verification, Test connection asks for the code. The password is stored in plain text with the server entry.',
+  '링크를 넣으면 로그인 없이 그 폴더/파일을 엽니다. 비우면 아래 계정으로 로그인합니다.': 'With a link, the folder/file opens without signing in. Leave it empty to sign in with the account below.',
+  'MEGA는 읽기 전용입니다(폴더 탐색·다운로드·썸네일). 2단계 인증을 쓰면 [연결 확인] 때 코드를 묻습니다. 비밀번호는 서버 항목에 평문으로 저장됩니다.': 'MEGA is read-only here (browse, download, thumbnails). With two-step verification, Test connection asks for the code. The password is stored in plain text with the server entry.',
 };

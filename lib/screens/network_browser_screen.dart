@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../data/app_text.dart';
 import '../data/archive_utils.dart';
+import '../data/file_kinds.dart';
 import '../data/network_store.dart';
 import '../data/remote_client.dart';
 import 'open_file.dart';
@@ -40,16 +41,16 @@ class _NetworkBrowserScreenState extends State<NetworkBrowserScreen> {
   }
 
   RemoteClient _build(bool seal) => buildRemoteClient(
-        protocol: widget.server.protocol,
-        host: widget.server.host,
-        port: widget.server.port,
-        user: widget.server.user,
-        pass: widget.server.pass,
-        root: _selectedShare ?? widget.server.root,
-        seal: seal,
-        smbVersion: widget.server.smbVersion,
-        link: widget.server.link,
-      );
+    protocol: widget.server.protocol,
+    host: widget.server.host,
+    port: widget.server.port,
+    user: widget.server.user,
+    pass: widget.server.pass,
+    root: _selectedShare ?? widget.server.root,
+    seal: seal,
+    smbVersion: widget.server.smbVersion,
+    link: widget.server.link,
+  );
 
   @override
   void dispose() {
@@ -87,8 +88,7 @@ class _NetworkBrowserScreenState extends State<NetworkBrowserScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error =
-            '${tr('공유 목록을 가져오지 못했습니다.\n시작 경로에 공유이름을 직접 입력해 보세요.\n\n')}$e';
+        _error = '${tr('공유 목록을 가져오지 못했습니다.\n시작 경로에 공유이름을 직접 입력해 보세요.\n\n')}$e';
       });
     }
   }
@@ -160,19 +160,22 @@ class _NetworkBrowserScreenState extends State<NetworkBrowserScreen> {
       _path = prev;
       _loading = true;
     });
-    _client.list(prev).then((List<RemoteEntry> list) {
-      if (!mounted) return;
-      setState(() {
-        _entries = list;
-        _loading = false;
-      });
-    }).catchError((Object err) {
-      if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = '$err';
-      });
-    });
+    _client
+        .list(prev)
+        .then((List<RemoteEntry> list) {
+          if (!mounted) return;
+          setState(() {
+            _entries = list;
+            _loading = false;
+          });
+        })
+        .catchError((Object err) {
+          if (!mounted) return;
+          setState(() {
+            _loading = false;
+            _error = '$err';
+          });
+        });
   }
 
   void _backToList() {
@@ -206,22 +209,27 @@ class _NetworkBrowserScreenState extends State<NetworkBrowserScreen> {
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(widget.server.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700)),
             Text(
-                _listingShares
-                    ? '${widget.server.protocol.toUpperCase()} · ${tr('공유 목록')}'
-                    : '${widget.server.protocol.toUpperCase()} · ${_path.isEmpty ? (_selectedShare ?? widget.server.root) : _path}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: 11,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+              widget.server.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+            ),
+            Text(
+              _listingShares
+                  ? '${widget.server.protocol.toUpperCase()} · ${tr('공유 목록')}'
+                  : '${widget.server.protocol.toUpperCase()} · ${_path.isEmpty ? (_selectedShare ?? widget.server.root) : _path}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
-        leading: (_history.isNotEmpty ||
+        leading:
+            (_history.isNotEmpty ||
                 (_configEmptyShare && _selectedShare != null))
             ? IconButton(
                 icon: const Icon(Icons.arrow_back),
@@ -235,49 +243,43 @@ class _NetworkBrowserScreenState extends State<NetworkBrowserScreen> {
               )
             : null,
         actions: <Widget>[
-          IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: _connect,
-          ),
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _connect),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _ErrorView(message: _error!, onRetry: _connect)
-              : _entries.isEmpty
-                  ? Center(child: Text(tr('항목이 없습니다')))
-                  : ListView.separated(
-                      itemCount: _entries.length,
-                      separatorBuilder: (_, _) =>
-                          const Divider(height: 1, indent: 16),
-                      itemBuilder: (BuildContext context, int i) {
-                        final RemoteEntry e = _entries[i];
-                        return ListTile(
-                          leading: Icon(
-                            e.isDir
-                                ? Icons.folder_rounded
-                                : _fileIcon(e.name),
-                            color: e.isDir ? const Color(0xFFFFB300) : null,
-                          ),
-                          title: Text(e.name,
-                              maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: e.isDir
-                              ? null
-                              : Text(_fmtSize(e.size)),
-                          trailing: e.isDir
-                              ? const Icon(Icons.chevron_right)
-                              : const Icon(Icons.download_outlined),
-                          onTap: _busy
-                              ? null
-                              : () => e.isDir
-                                  ? _openDir(e)
-                                  : _openFile(e),
-                        );
-                      },
-                    ),
-      bottomNavigationBar:
-          _busy ? const LinearProgressIndicator(minHeight: 3) : null,
+          ? _ErrorView(message: _error!, onRetry: _connect)
+          : _entries.isEmpty
+          ? Center(child: Text(tr('항목이 없습니다')))
+          : ListView.separated(
+              itemCount: _entries.length,
+              separatorBuilder: (_, _) => const Divider(height: 1, indent: 16),
+              itemBuilder: (BuildContext context, int i) {
+                final RemoteEntry e = _entries[i];
+                return ListTile(
+                  leading: Icon(
+                    e.isDir ? Icons.folder_rounded : _fileIcon(e.name),
+                    color: e.isDir ? const Color(0xFFFFB300) : null,
+                  ),
+                  title: Text(
+                    e.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  subtitle: e.isDir ? null : Text(_fmtSize(e.size)),
+                  trailing: e.isDir
+                      ? const Icon(Icons.chevron_right)
+                      : const Icon(Icons.download_outlined),
+                  onTap: _busy
+                      ? null
+                      : () => e.isDir ? _openDir(e) : _openFile(e),
+                );
+              },
+            ),
+      bottomNavigationBar: _busy
+          ? const LinearProgressIndicator(minHeight: 3)
+          : null,
     );
   }
 
@@ -287,11 +289,10 @@ class _NetworkBrowserScreenState extends State<NetworkBrowserScreen> {
     if (<String>['.zip', '.cbz', '.rar', '.cbr'].contains(e)) {
       return Icons.folder_zip;
     }
-    if (<String>['.jpg', '.jpeg', '.png', '.gif', '.webp']
-        .contains(e)) {
+    if (<String>['.jpg', '.jpeg', '.png', '.gif', '.webp'].contains(e)) {
       return Icons.image_outlined;
     }
-    if (<String>['.mp4', '.mkv', '.mov', '.avi'].contains(e)) {
+    if (isVideoName(name)) {
       return Icons.videocam_outlined;
     }
     return Icons.insert_drive_file_outlined;
@@ -321,9 +322,11 @@ class _ErrorView extends StatelessWidget {
           children: <Widget>[
             const Icon(Icons.cloud_off, size: 48),
             const SizedBox(height: 12),
-            Text(message,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 13)),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13),
+            ),
             const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: onRetry,
@@ -338,6 +341,5 @@ class _ErrorView extends StatelessWidget {
 }
 
 void _toast(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(message)));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 }

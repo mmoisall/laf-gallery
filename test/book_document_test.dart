@@ -35,12 +35,13 @@ void main() {
       ..addFile(ArchiveFile.bytes('page1.png', page1))
       ..addFile(ArchiveFile.bytes('page2.png', page2))
       ..addFile(ArchiveFile.bytes('readme.txt', Uint8List.fromList(<int>[1])));
-    final File file =
-        File('${dir.path}${Platform.pathSeparator}book.cbz');
+    final File file = File('${dir.path}${Platform.pathSeparator}book.cbz');
     await file.writeAsBytes(ZipEncoder().encode(archive), flush: true);
 
     final BookDocument doc = await openBookDocument(file.path);
     expect(doc.pageCount, 2);
+    expect(doc.pageName(0), 'page1.png');
+    expect(doc.pageName(1), 'page2.png');
     expect(doc.title, 'book.cbz');
     expect((await doc.pageBytes(0)).length, 16);
     expect((await doc.pageBytes(1)).length, 32);
@@ -55,10 +56,7 @@ void main() {
   test('잘못된 경로/형식 -> 예외', () async {
     final String missing =
         '${Directory.systemTemp.path}${Platform.pathSeparator}laf_missing.cbz';
-    await expectLater(
-      openBookDocument(missing),
-      throwsA(anything),
-    );
+    await expectLater(openBookDocument(missing), throwsA(anything));
     await expectLater(
       openBookDocument('archive.tar'),
       throwsA(isA<FormatException>()),

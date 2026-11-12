@@ -36,17 +36,38 @@ const Set<String> kBookExtensions = <String>{
 /// 동영상 확장자.
 const Set<String> kVideoExtensions = <String>{
   '.mp4',
+  '.m4v',
   '.mkv',
   '.webm',
   '.avi',
   '.mov',
-  '.m4v',
+  '.qt',
   '.3gp',
+  '.3g2',
   '.ts',
+  '.m2ts',
+  '.mts',
+  '.m2t',
   '.flv',
+  '.f4v',
   '.wmv',
+  '.asf',
   '.mpg',
   '.mpeg',
+  '.mpe',
+  '.m1v',
+  '.m2v',
+  '.mpv',
+  '.vob',
+  '.ogv',
+  '.ogg',
+  '.rm',
+  '.rmvb',
+  '.divx',
+  '.mxf',
+  '.dv',
+  '.amv',
+  '.wtv',
 };
 
 /// 이름에서 확장자를 뽑는다(소문자, 점 포함). 없으면 빈 문자열.
@@ -131,6 +152,49 @@ String mimeTypeForName(String name) {
       return 'video/quicktime';
     case '.3gp':
       return 'video/3gpp';
+    case '.3g2':
+      return 'video/3gpp2';
+    case '.ts':
+    case '.m2ts':
+    case '.mts':
+    case '.m2t':
+      return 'video/mp2t';
+    case '.flv':
+      return 'video/x-flv';
+    case '.f4v':
+      return 'video/x-f4v';
+    case '.wmv':
+      return 'video/x-ms-wmv';
+    case '.asf':
+      return 'video/x-ms-asf';
+    case '.mpg':
+    case '.mpeg':
+    case '.mpe':
+    case '.m1v':
+    case '.m2v':
+    case '.mpv':
+      return 'video/mpeg';
+    case '.vob':
+      return 'video/dvd';
+    case '.ogv':
+    case '.ogg':
+      return 'video/ogg';
+    case '.rm':
+      return 'application/vnd.rn-realmedia';
+    case '.rmvb':
+      return 'application/vnd.rn-realmedia-vbr';
+    case '.divx':
+      return 'video/divx';
+    case '.mxf':
+      return 'application/mxf';
+    case '.qt':
+      return 'video/quicktime';
+    case '.dv':
+      return 'video/x-dv';
+    case '.amv':
+      return 'video/x-amv';
+    case '.wtv':
+      return 'video/x-ms-wtv';
     case '.txt':
       return 'text/plain';
     case '.json':
@@ -156,10 +220,10 @@ String mimeTypeForName(String name) {
 ///
 /// 폴더는 정사각형, 책은 표지처럼 세로로 길고, 영상은 가로로 넓다.
 double tileAspectFor(FileKind kind) => switch (kind) {
-      FileKind.folder => 1.0,
-      FileKind.book => 1.45,
-      FileKind.text => 1.12,
-      FileKind.video => 0.72,
-      FileKind.image => 1.0,
-      FileKind.other => 1.0,
-    };
+  FileKind.folder => 1.0,
+  FileKind.book => 1.45,
+  FileKind.text => 1.12,
+  FileKind.video => 0.72,
+  FileKind.image => 1.0,
+  FileKind.other => 1.0,
+};

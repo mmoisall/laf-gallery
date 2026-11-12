@@ -416,6 +416,9 @@ void main() {
     await _settleIO(tester);
 
     await _tap(tester, '바로가기');
+    await tester.tap(find.byKey(const Key('shortcut_mode_read')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     final MethodCall pin =
         calls.firstWhere((MethodCall c) => c.method == 'pinShortcut');
@@ -423,6 +426,7 @@ void main() {
     expect(args['filePath'], book.path);
     expect(args['label'], 'book.cbz');
     expect(args['target'], 'laf');
+    expect(args['mode'], 'read');
     expect(find.text('홈 화면에 바로가기를 추가했습니다'), findsOneWidget);
     await _drainSnackBars(tester);
     expect(tester.takeException(), isNull);

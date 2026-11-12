@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'app_text.dart';
 import 'local_sort.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// How photos are ordered and grouped in the gallery timeline.
@@ -57,7 +58,16 @@ class AppTab {
   static const String history = 'history';
   static const String favorites = 'favorites';
 
-  static const List<String> all = <String>[home, explorer, history, favorites];
+  /// 보이는 방식(테마·탭·갤러리·라벨·리더·미리보기)을 모은 커스텀 구성 탭.
+  static const String custom = 'custom';
+
+  static const List<String> all = <String>[
+    home,
+    explorer,
+    history,
+    favorites,
+    custom,
+  ];
 }
 
 /// App-wide user preferences (theme, gallery layout, reader defaults).
@@ -77,6 +87,19 @@ class SettingsStore extends ChangeNotifier {
     24,
   ];
 
+  /// 동영상 더블탭 이동 초 후보.
+  static const List<int> videoSeekOptions = <int>[5, 10, 30];
+
+  /// 동영상 배속 후보(플레이어 메뉴와 같은 값).
+  static const List<double> videoSpeedOptions = <double>[
+    0.5,
+    0.75,
+    1.0,
+    1.25,
+    1.5,
+    2.0,
+  ];
+
   static SettingsStore? _instance;
 
   static SettingsStore get instance {
@@ -87,6 +110,9 @@ class SettingsStore extends ChangeNotifier {
     return i;
   }
 
+  /// 아직 초기화되지 않았을 수 있는 화면/테스트용. 없으면 null.
+  static SettingsStore? get instanceOrNull => _instance;
+
   ThemeMode _themeMode = ThemeMode.system;
 
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
@@ -96,8 +122,24 @@ class SettingsStore extends ChangeNotifier {
   bool _readerTwoPage = false;
   bool _readerCrop = false;
 
+  // 동영상 플레이어 기본값. 플레이어를 열 때 한 번 읽고, 세션 중 바꾼 값은
+  // 그 화면 안에서만 유지한다(새로 열면 다시 이 값에서 시작).
+  int _videoSeekSeconds = 10;
+  double _videoDefaultSpeed = 1.0;
+  int _videoAutoHideSeconds = 3;
+  bool _videoHold2x = true;
+  bool _videoResume = true;
+  bool _videoAutoplayNext = false;
+  bool _videoLoop = false;
+  bool _videoMuted = false;
+  bool _videoFill = false;
+
   /// 책 미리보기 화면에서 보여줄 다음 페이지 수(1~8).
   int _bookPreviewCount = 3;
+
+  /// 외부 앱에서 연 책을 미리보기로 열지 여부.
+  /// 기본 false = 리딩모드, true = 기존 미리보기 화면(옵트인).
+  bool _externalBookPreview = false;
 
   /// 리딩모드로 연 단일 파일(그 외 파일)도 히스토리에 기록할지.
   bool _recordOtherFiles = false;
@@ -246,13 +288,29 @@ class SettingsStore extends ChangeNotifier {
     _persist();
     notifyListeners();
   }
+
   int get galleryColumns => _galleryColumns;
   GalleryAxis get galleryAxis => _galleryAxis;
   bool get readerTwoPage => _readerTwoPage;
   bool get readerCrop => _readerCrop;
 
+  int get videoSeekSeconds => _videoSeekSeconds;
+  double get videoDefaultSpeed => _videoDefaultSpeed;
+
+  /// 컨트롤 자동 숨김 시간(초). 0이면 숨기지 않는다.
+  int get videoAutoHideSeconds => _videoAutoHideSeconds;
+  bool get videoHold2x => _videoHold2x;
+  bool get videoResume => _videoResume;
+  bool get videoAutoplayNext => _videoAutoplayNext;
+  bool get videoLoop => _videoLoop;
+  bool get videoMuted => _videoMuted;
+  bool get videoFill => _videoFill;
+
   /// 책 미리보기에서 함께 보여줄 다음 페이지 수(1~8).
   int get bookPreviewCount => _bookPreviewCount;
+
+  /// 외부 앱에서 연 책을 미리보기로 열지 여부(기본 false = 리딩모드).
+  bool get externalBookPreview => _externalBookPreview;
   bool get recordOtherFiles => _recordOtherFiles;
   PhotoSort get photoSort => _photoSort;
 
@@ -431,8 +489,11 @@ class SettingsStore extends ChangeNotifier {
     final SharedPreferences p = await SharedPreferences.getInstance();
     final SettingsStore s = SettingsStore._();
     s._themeMode = ThemeMode.values[(p.getInt('themeMode') ?? 0).clamp(0, 2)];
-    s._appLanguage = AppLanguage.values[(p.getInt('appLanguage') ?? 0)
-        .clamp(0, AppLanguage.values.length - 1)];
+    s._appLanguage =
+        AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
+          0,
+          AppLanguage.values.length - 1,
+        )];
     s._galleryColumns = snapColumns(p.getInt('galleryColumns') ?? 4);
     s._galleryAxis =
         GalleryAxis.values[(p.getInt('galleryAxis') ?? 0).clamp(
@@ -441,7 +502,22 @@ class SettingsStore extends ChangeNotifier {
         )];
     s._readerTwoPage = p.getBool('readerTwoPage') ?? false;
     s._readerCrop = p.getBool('readerCrop') ?? false;
+    s._videoSeekSeconds = snapVideoSeek(p.getInt('videoSeekSeconds') ?? 10);
+    s._videoDefaultSpeed = clampVideoSpeed(
+      p.getDouble('videoDefaultSpeed') ?? 1.0,
+    );
+    s._videoAutoHideSeconds = (p.getInt('videoAutoHideSeconds') ?? 3).clamp(
+      0,
+      10,
+    );
+    s._videoHold2x = p.getBool('videoHold2x') ?? true;
+    s._videoResume = p.getBool('videoResume') ?? true;
+    s._videoAutoplayNext = p.getBool('videoAutoplayNext') ?? false;
+    s._videoLoop = p.getBool('videoLoop') ?? false;
+    s._videoMuted = p.getBool('videoMuted') ?? false;
+    s._videoFill = p.getBool('videoFill') ?? false;
     s._bookPreviewCount = (p.getInt('bookPreviewCount') ?? 3).clamp(1, 8);
+    s._externalBookPreview = p.getBool('externalBookPreview') ?? false;
     s._recordOtherFiles = p.getBool('recordOtherFiles') ?? false;
     s._photoSort =
         PhotoSort.values[(p.getInt('photoSort') ?? 0).clamp(
@@ -468,8 +544,7 @@ class SettingsStore extends ChangeNotifier {
       10,
     );
     s._previewStripFlow = p.getBool('previewStripFlow') ?? true;
-    s._scrubberCurveIndex =
-        (p.getInt('scrubberCurveIndex') ?? 0).clamp(0, 2);
+    s._scrubberCurveIndex = (p.getInt('scrubberCurveIndex') ?? 0).clamp(0, 2);
     s._scrubberIgnoreEdgeZone = p.getBool('scrubberIgnoreEdgeZone') ?? false;
     s._scrubberEdgeZonePercent = (p.getInt('scrubberEdgeZonePercent') ?? 15)
         .clamp(0, 45);
@@ -501,10 +576,7 @@ class SettingsStore extends ChangeNotifier {
           LocalSortBy.values.length - 1,
         )];
     s._gallerySortAsc = p.getBool('gallerySortAsc') ?? true;
-    s._folderPrefsLimit = (p.getInt('folderPrefsLimit') ?? 300).clamp(
-      50,
-      2000,
-    );
+    s._folderPrefsLimit = (p.getInt('folderPrefsLimit') ?? 300).clamp(50, 2000);
     final EntryViewMode storedMode =
         EntryViewMode.values[(p.getInt('lastTileMode') ??
                 EntryViewMode.grid.index)
@@ -531,8 +603,7 @@ class SettingsStore extends ChangeNotifier {
     s._galleryContentLabels = p.getBool('galleryContentLabels') ?? true;
     s._galleryAspectTiles = p.getBool('galleryAspectTiles');
     s._invertLabelOnBright = p.getBool('invertLabelOnBright') ?? false;
-    s._networkConcurrency =
-        (p.getInt('networkConcurrency') ?? 8).clamp(2, 12);
+    s._networkConcurrency = (p.getInt('networkConcurrency') ?? 8).clamp(2, 12);
     s._thumbCacheMb = (p.getInt('thumbCacheMb') ?? 200).clamp(50, 2000);
     s._gdriveServerClientId = p.getString('gdriveServerClientId') ?? '';
     s._gdriveNative = p.getBool('gdriveNative') ?? false;
@@ -1074,10 +1145,101 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 더블탭 이동 초(5/10/30). 목록 밖의 값은 가장 가까운 후보로 맞춘다.
+  void setVideoSeekSeconds(int v) {
+    final int next = snapVideoSeek(v);
+    if (_videoSeekSeconds == next) return;
+    _videoSeekSeconds = next;
+    _persist();
+    notifyListeners();
+  }
+
+  void setVideoDefaultSpeed(double v) {
+    final double next = clampVideoSpeed(v);
+    if (_videoDefaultSpeed == next) return;
+    _videoDefaultSpeed = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 자동 숨김 시간(0 = 끔, 최대 10초).
+  void setVideoAutoHideSeconds(int v) {
+    final int next = v.clamp(0, 10);
+    if (_videoAutoHideSeconds == next) return;
+    _videoAutoHideSeconds = next;
+    _persist();
+    notifyListeners();
+  }
+
+  void setVideoHold2x(bool v) {
+    if (_videoHold2x == v) return;
+    _videoHold2x = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setVideoResume(bool v) {
+    if (_videoResume == v) return;
+    _videoResume = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setVideoAutoplayNext(bool v) {
+    if (_videoAutoplayNext == v) return;
+    _videoAutoplayNext = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setVideoLoop(bool v) {
+    if (_videoLoop == v) return;
+    _videoLoop = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setVideoMuted(bool v) {
+    if (_videoMuted == v) return;
+    _videoMuted = v;
+    _persist();
+    notifyListeners();
+  }
+
+  void setVideoFill(bool v) {
+    if (_videoFill == v) return;
+    _videoFill = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 5/10/30 중 [v]에 가장 가까운 값.
+  static int snapVideoSeek(int v) {
+    int best = videoSeekOptions.first;
+    for (final int option in videoSeekOptions) {
+      if ((option - v).abs() < (best - v).abs()) best = option;
+    }
+    return best;
+  }
+
+  /// 0.5~2.0으로 자른다(비정상 값은 1.0).
+  static double clampVideoSpeed(double v) {
+    if (!v.isFinite || v <= 0) return 1.0;
+    return v.clamp(0.5, 2.0).toDouble();
+  }
+
   void setBookPreviewCount(int v) {
     final int c = v.clamp(1, 8);
     if (_bookPreviewCount == c) return;
     _bookPreviewCount = c;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 외부 앱에서 연 책의 미리보기 옵트인.
+  void setExternalBookPreview(bool v) {
+    if (_externalBookPreview == v) return;
+    _externalBookPreview = v;
     _persist();
     notifyListeners();
   }
@@ -1140,7 +1302,17 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('galleryAxis', _galleryAxis.index);
       p.setBool('readerTwoPage', _readerTwoPage);
       p.setBool('readerCrop', _readerCrop);
+      p.setInt('videoSeekSeconds', _videoSeekSeconds);
+      p.setDouble('videoDefaultSpeed', _videoDefaultSpeed);
+      p.setInt('videoAutoHideSeconds', _videoAutoHideSeconds);
+      p.setBool('videoHold2x', _videoHold2x);
+      p.setBool('videoResume', _videoResume);
+      p.setBool('videoAutoplayNext', _videoAutoplayNext);
+      p.setBool('videoLoop', _videoLoop);
+      p.setBool('videoMuted', _videoMuted);
+      p.setBool('videoFill', _videoFill);
       p.setInt('bookPreviewCount', _bookPreviewCount);
+      p.setBool('externalBookPreview', _externalBookPreview);
       p.setBool('recordOtherFiles', _recordOtherFiles);
       p.setInt('photoSort', _photoSort.index);
       p.setStringList('galleryAlbumIds', _galleryAlbumIds.toList());

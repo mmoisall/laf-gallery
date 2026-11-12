@@ -37,7 +37,7 @@ class MainActivity : FlutterActivity() {
 
     private data class PinnedReq(
         val path: String,
-        val action: String,
+        val mode: String,
         val mime: String?,
         val pkg: String?,
     )
@@ -122,7 +122,8 @@ class MainActivity : FlutterActivity() {
                     }
                     val mime = call.argument<String>("mimeType")
                     val pkg = call.argument<String>("packageName")
-                    result.success(pinShortcut(filePath, label, target, mime, pkg))
+                    val mode = call.argument<String>("mode") ?: "read"
+                    result.success(pinShortcut(filePath, label, target, mime, pkg, mode))
                 }
                 "canPinShortcut" -> {
                     result.success(canPinShortcut())
@@ -307,9 +308,12 @@ class MainActivity : FlutterActivity() {
         val path = intent.getStringExtra(EXTRA_PATH) ?: return
         if (path.isEmpty()) return
         val action = intent.getStringExtra(EXTRA_ACTION) ?: "read"
+        // Older shortcuts only carried action; new shortcuts carry mode too.
+        val mode = intent.getStringExtra(EXTRA_MODE)
+            ?: if (action == "openWith") "external" else "read"
         val req = PinnedReq(
             path = path,
-            action = if (action == "openWith") "openWith" else "read",
+            mode = mode,
             mime = intent.getStringExtra(EXTRA_MIME),
             pkg = intent.getStringExtra(EXTRA_PACKAGE),
         )
@@ -321,15 +325,21 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun deliverPinned(req: PinnedReq) {
-        // Forward to Dart first; `openWith` additionally launches the external app.
-        channel?.invokeMethod("pinnedOpen", req.path)
-        if (req.action == "openWith") {
+        // External shortcuts are handled entirely by Android; forwarding them
+        // to Dart as well would open the file twice.
+        if (req.mode == "external") {
             try {
                 launchView(req.path, req.mime, req.pkg)
             } catch (_: Exception) {
                 // Ignore: the shortcut can outlive the file.
             }
+            return
         }
+        val payload = hashMapOf<String, Any?>(
+            "path" to req.path,
+            "mode" to req.mode,
+        )
+        channel?.invokeMethod("pinnedOpen", payload)
     }
 
     // ---- Shortcut pinning ---------------------------------------------------
@@ -346,6 +356,7 @@ class MainActivity : FlutterActivity() {
         target: String,
         mimeType: String?,
         packageName: String?,
+        requestedMode: String,
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         val manager = getSystemService(ShortcutManager::class.java) ?: return false
@@ -354,15 +365,21 @@ class MainActivity : FlutterActivity() {
         // The pinned intent must NOT carry the content:// uri: URI grants are not
         // persisted for later shortcut launches. Instead we hand MainActivity the
         // absolute path + requested action and resolve everything on launch.
-        val isExternal = target == "external"
+        val mode = when {
+            target == "external" -> "external"
+            requestedMode in setOf("read", "preview", "gallery") -> requestedMode
+            else -> "read"
+        }
+        val isExternal = mode == "external"
         val intent = Intent(Intent.ACTION_VIEW, null, this, MainActivity::class.java).apply {
             putExtra(EXTRA_ACTION, if (isExternal) "openWith" else "read")
+            putExtra(EXTRA_MODE, mode)
             putExtra(EXTRA_PATH, filePath)
             if (!mimeType.isNullOrEmpty()) putExtra(EXTRA_MIME, mimeType)
             if (!packageName.isNullOrEmpty()) putExtra(EXTRA_PACKAGE, packageName)
         }
 
-        val id = "laf_" + (if (isExternal) "ext" else "read") + "_" + filePath.hashCode().toUInt().toString(16)
+        val id = "laf_" + mode + "_" + filePath.hashCode().toUInt().toString(16)
         val shortcut = ShortcutInfo.Builder(this, id)
             .setShortLabel(label)
             .setLongLabel(label)
@@ -447,6 +464,7 @@ class MainActivity : FlutterActivity() {
         private const val MAX_ENTRY_BYTES = 64L * 1024 * 1024
 
         const val EXTRA_ACTION = "lafAction"
+        const val EXTRA_MODE = "lafMode"
         const val EXTRA_PATH = "lafPath"
         const val EXTRA_MIME = "lafMime"
         const val EXTRA_PACKAGE = "lafPackage"

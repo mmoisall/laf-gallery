@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -7,10 +8,13 @@ import '../data/archive_utils.dart';
 import '../data/external_open.dart';
 import '../data/file_kinds.dart';
 import '../data/history_store.dart';
+import '../data/path_utils.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart';
 import '../widgets/tab_stack.dart';
+import 'book_gallery_screen.dart';
 import 'book_preview_screen.dart';
+import 'folder_preview_screen.dart';
 import 'gallery_mode_screen.dart';
 import 'reading_mode_screen.dart';
 
@@ -18,8 +22,14 @@ import 'reading_mode_screen.dart';
 ///
 /// - 사진 · 동영상 · 책파일(zip · cbz · rar · cbr · 7z · cb7 · pdf) · 텍스트
 ///   → 리딩모드(항목 하나짜리)
+/// - 책파일을 [fromExternal]로 열면 기본은 리딩모드다. 설정에서 미리보기를
+///   켠 경우에만 기존 책 미리보기 화면을 쓴다.
 /// - 그 밖의 파일 → 연결프로그램
-Future<void> openLocalFile(BuildContext context, String path) async {
+Future<void> openLocalFile(
+  BuildContext context,
+  String path, {
+  bool fromExternal = false,
+}) async {
   final String name = baseName(path);
   final FileKind kind = fileKindOf(name);
   final HistoryKind hk = historyKindOf(kind);
@@ -42,7 +52,13 @@ Future<void> openLocalFile(BuildContext context, String path) async {
     case FileKind.video:
       _openReadingMode(context, ReadingItem.video(name, path), name);
     case FileKind.book:
-      await showBookPreview(context, path: path, name: name);
+      // 다른 앱에서 연 책은 기본 리딩모드. 미리보기는 설정에서 옵트인한
+      // 경우에만 쓴다.
+      if (fromExternal && !SettingsStore.instance.externalBookPreview) {
+        await openBookReading(context, path: path, name: name);
+      } else {
+        await showBookPreview(context, path: path, name: name);
+      }
     case FileKind.text:
       _openReadingMode(context, ReadingItem.text(name, path), name);
     case FileKind.folder:
@@ -160,12 +176,28 @@ void _toast(BuildContext context, String message) {
 
 /// 홈 화면 바로가기로 들어온 경로를 연다.
 ///
-/// - 폴더 → 탐색기 갤러리모드
-/// - 책 파일 → 리딩모드(기록이 있으면 이어보기/처음부터를 묻는다)
-/// - 그 밖 → [openLocalFile]과 같은 규칙
-Future<void> openPinnedPath(BuildContext context, String path) async {
+/// [mode]는 그 바로가기에서 고른 방식이다. 기본값은 기존 동작(책/미디어는
+/// 리딩모드, 폴더는 갤러리모드)이다.
+Future<void> openPinnedPath(
+  BuildContext context,
+  String path, {
+  PinnedOpenMode mode = PinnedOpenMode.read,
+}) async {
   if (path.isEmpty) return;
-  if (Directory(path).existsSync()) {
+  final String name = baseName(path);
+  final bool isFolder = Directory(path).existsSync();
+  final FileKind kind = isFolder ? FileKind.folder : fileKindOf(name);
+
+  if (mode == PinnedOpenMode.external) {
+    await openWithExternal(context, path, name);
+    return;
+  }
+
+  if (isFolder) {
+    if (mode == PinnedOpenMode.preview) {
+      await showFolderPreview(context, path: path, name: name);
+      return;
+    }
     pushIntoTab(
       context,
       GalleryModeScreen(
@@ -175,8 +207,48 @@ Future<void> openPinnedPath(BuildContext context, String path) async {
     );
     return;
   }
-  final String name = baseName(path);
-  if (fileKindOf(name) == FileKind.book) {
+
+  if (mode == PinnedOpenMode.preview) {
+    if (kind == FileKind.book) {
+      await showBookPreview(context, path: path, name: name);
+      return;
+    }
+    final String parent = parentOf(path);
+    await showFolderPreview(
+      context,
+      path: parent,
+      name: baseName(parent),
+      focusPath: path,
+    );
+    return;
+  }
+
+  if (mode == PinnedOpenMode.gallery) {
+    if (kind == FileKind.book) {
+      unawaited(
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (BuildContext _) =>
+                BookGalleryScreen(path: path, name: name),
+          ),
+        ),
+      );
+      return;
+    }
+    final String parent = parentOf(path);
+    pushIntoTab(
+      context,
+      GalleryModeScreen(
+        chrome: ScrollChromeController(),
+        startPath: parent,
+        highlightPath: path,
+        mediaOnly: true,
+      ),
+    );
+    return;
+  }
+
+  if (kind == FileKind.book) {
     await openBookReading(context, path: path, name: name);
     return;
   }

@@ -89,7 +89,26 @@ void main() {
       'filePath': '/tmp/a.cbz',
       'label': '내 만화',
       'target': 'external',
+      'mode': 'external',
       'packageName': 'com.example.viewer',
+      'mimeType': 'application/x-cbz',
+    });
+  });
+
+  test('pinShortcut stores an individual open mode', () async {
+    final bool ok = await ExternalOpen.pinShortcut(
+      filePath: '/tmp/a.cbz',
+      label: '미리보기 만화',
+      target: 'laf',
+      mode: PinnedOpenMode.preview,
+      mimeType: 'application/x-cbz',
+    );
+    expect(ok, isTrue);
+    expect(lastCall('pinShortcut').arguments, <String, dynamic>{
+      'filePath': '/tmp/a.cbz',
+      'label': '미리보기 만화',
+      'target': 'laf',
+      'mode': 'preview',
       'mimeType': 'application/x-cbz',
     });
   });
@@ -99,10 +118,10 @@ void main() {
     expect(lastCall('canPinShortcut').arguments, isNull);
   });
 
-  test('pinnedOpens emits on incoming pinnedOpen and attaches receiver',
+  test('pinnedOpens emits mode-aware requests and attaches receiver',
       () async {
-    final List<String> got = <String>[];
-    final StreamSubscription<String> sub =
+    final List<PinnedOpenRequest> got = <PinnedOpenRequest>[];
+    final StreamSubscription<PinnedOpenRequest> sub =
         ExternalOpen.pinnedOpens.listen(got.add);
 
     // Receiver registration is async fire-and-forget.
@@ -115,9 +134,23 @@ void main() {
           .encodeMethodCall(const MethodCall('pinnedOpen', '/tmp/cold.cbz')),
       (ByteData? _) {},
     );
+    await messenger.handlePlatformMessage(
+      'laf/io',
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('pinnedOpen', <String, Object?>{
+          'path': '/tmp/preview.cbz',
+          'mode': 'preview',
+        }),
+      ),
+      (ByteData? _) {},
+    );
     await Future<void>.delayed(Duration.zero);
 
-    expect(got, <String>['/tmp/cold.cbz']);
+    expect(got.map((PinnedOpenRequest r) => r.path).toList(), <String>[
+      '/tmp/cold.cbz',
+      '/tmp/preview.cbz',
+    ]);
+    expect(got.last.mode, PinnedOpenMode.preview);
     await sub.cancel();
   });
 }

@@ -10,11 +10,11 @@ import '../data/app_text.dart';
 import '../data/archive_cache.dart';
 import '../data/book_document.dart';
 import '../data/external_open.dart';
-import '../data/file_kinds.dart';
 import '../data/favorites_store.dart';
 import '../data/history_store.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart';
+import '../widgets/shortcut_settings_dialog.dart';
 import 'book_gallery_screen.dart';
 import 'open_file.dart';
 
@@ -345,18 +345,13 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
       _say(tr('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다'));
       return;
     }
-    bool ok = false;
-    try {
-      ok = await ExternalOpen.pinShortcut(
-        filePath: widget.path,
-        label: widget.name,
-        target: 'laf',
-        mimeType: mimeTypeForName(widget.name),
-      );
-    } catch (_) {
-      ok = false;
-    }
-    if (!mounted) return;
+    final bool? ok = await pinShortcutWithSettings(
+      context,
+      path: widget.path,
+      name: widget.name,
+      isFolder: false,
+    );
+    if (!mounted || ok == null) return;
     _say(ok ? tr('홈 화면에 바로가기를 추가했습니다') : tr('바로가기를 추가하지 못했습니다'));
   }
 

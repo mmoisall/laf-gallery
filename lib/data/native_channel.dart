@@ -11,8 +11,8 @@ class NativeChannel {
 
   static final List<void Function(String direction)> _volumeListeners =
       <void Function(String direction)>[];
-  static final List<void Function(String path)> _pinnedListeners =
-      <void Function(String path)>[];
+  static final List<void Function(Object? payload)> _pinnedListeners =
+      <void Function(Object? payload)>[];
 
   static bool _installed = false;
 
@@ -26,13 +26,14 @@ class NativeChannel {
     _volumeListeners.remove(cb);
   }
 
-  /// 네이티브가 보낸 pinnedOpen 경로를 받는 콜백 등록(ExternalOpen이 사용).
-  static void addPinnedListener(void Function(String path) cb) {
+  /// 네이티브가 보낸 pinnedOpen 요청(경로 문자열 또는 {path, mode})을 받는
+  /// 콜백 등록(ExternalOpen이 사용).
+  static void addPinnedListener(void Function(Object? payload) cb) {
     if (!_pinnedListeners.contains(cb)) _pinnedListeners.add(cb);
     ensureInstalled();
   }
 
-  static void removePinnedListener(void Function(String path) cb) {
+  static void removePinnedListener(void Function(Object? payload) cb) {
     _pinnedListeners.remove(cb);
   }
 
@@ -57,9 +58,9 @@ class NativeChannel {
         break;
       case 'pinnedOpen':
         final Object? args = call.arguments;
-        if (args is! String || args.isEmpty) break;
-        for (final void Function(String) cb
-            in List<void Function(String)>.of(_pinnedListeners)) {
+        if (args is! String && args is! Map) break;
+        for (final void Function(Object?) cb
+            in List<void Function(Object?)>.of(_pinnedListeners)) {
           cb(args);
         }
         break;

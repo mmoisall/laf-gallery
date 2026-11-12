@@ -145,9 +145,7 @@ void main() {
     expect(find.text('TXT'), findsWidgets);
   });
 
-  testWidgets('미디어 전용 탐색기에서는 미디어 없는 폴더를 감춘다', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('미디어 전용 탐색기에서는 미디어 없는 폴더를 감춘다', (WidgetTester tester) async {
     // 사진이 든 폴더와, 글자만 든 폴더를 하나씩 만든다.
     final Directory pics = Directory('${root.path}${_sep}pics')
       ..createSync(recursive: true);
@@ -159,11 +157,7 @@ void main() {
     await _act(tester, () async {});
 
     expect(find.text('a.png'), findsOneWidget, reason: '미디어는 그대로 보인다');
-    expect(
-      find.text('sub'),
-      findsNothing,
-      reason: '글자만 있는 폴더는 미디어 탐색기에서 감춘다',
-    );
+    expect(find.text('sub'), findsNothing, reason: '글자만 있는 폴더는 미디어 탐색기에서 감춘다');
     // 사진이 든 폴더(pics)는 남는다(안으로 들어갈 수 있어야 한다).
     expect(find.text('book.zip'), findsNothing);
   });
@@ -233,15 +227,14 @@ void main() {
     expect(opened!.kind.name, 'other');
   });
 
-  testWidgets('책 파일을 누르면 미리보기 화면이 열린다', (WidgetTester tester) async {
+  testWidgets('책 파일을 누르면 갤러리모드가 열린다', (WidgetTester tester) async {
     await _boot(tester, _screen(startPath: root.path));
 
     await _act(tester, () => tester.tap(find.text('book.zip')));
-    // 페이드 전환이 끝날 때까지 조금 더 돌린다.
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.byType(BookPreviewScreen), findsOneWidget);
-    expect(find.byType(BookGalleryScreen), findsNothing);
+    expect(find.byType(BookGalleryScreen), findsOneWidget);
+    expect(find.byType(BookPreviewScreen), findsNothing);
   });
 
   testWidgets('꾹 누르면 선택모드에 들어가고 탭이 고르기로 바뀐다', (WidgetTester tester) async {
@@ -315,6 +308,8 @@ void main() {
     await _boot(tester, _screen(startPath: root.path));
     await _longPressTile(tester, 'a.png');
     await _act(tester, () => tester.tap(find.byTooltip('홈 화면에 바로가기')));
+    await _act(tester, () => tester.tap(find.byKey(const Key('shortcut_mode_read'))));
+    await tester.pump(const Duration(milliseconds: 300));
 
     final MethodCall pin = calls.firstWhere(
       (MethodCall c) => c.method == 'pinShortcut',
@@ -322,6 +317,7 @@ void main() {
     final Map<Object?, Object?> args = pin.arguments as Map<Object?, Object?>;
     expect(args['filePath'], '${root.path}${_sep}a.png');
     expect(args['target'], 'laf');
+    expect(args['mode'], 'read');
   });
 
   testWidgets('선택한 항목을 즐겨찾기에 넣고 다시 빼낸다', (WidgetTester tester) async {
@@ -369,8 +365,7 @@ void main() {
     expect(find.text('sub'), findsNothing);
   });
 
-  testWidgets('폴더를 연속으로 눌러도 브레드크럼에 한 번만 쌓인다',
-      (WidgetTester tester) async {
+  testWidgets('폴더를 연속으로 눌러도 브레드크럼에 한 번만 쌓인다', (WidgetTester tester) async {
     await _boot(tester, _screen(startPath: root.path));
 
     // 로딩이 끝나기 전에 같은 타일을 여러 번 누른다(느린 로딩에서 생기는 연타).
@@ -826,8 +821,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(tester.getTopLeft(crumb).dy, closeTo(y0, 1));
   });
-  testWidgets('항목 적은 폴더 콘텐츠는 브레드크럼 아래에서 시작한다',
-      (WidgetTester tester) async {
+  testWidgets('항목 적은 폴더 콘텐츠는 브레드크럼 아래에서 시작한다', (WidgetTester tester) async {
     await _boot(tester, _screen(startPath: root.path));
     await _act(tester, () => tester.tap(find.text('sub')));
 
@@ -926,9 +920,7 @@ void main() {
     // 정렬 팝업에서 '크기'를 고른다.
     await tester.tap(find.byTooltip('정렬'));
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.widgetWithText(CheckedPopupMenuItem<String>, '크기'),
-    );
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<String>, '크기'));
     await tester.pumpAndSettle();
 
     // 폴더 기록이 생기고 안내 바가 뜬다.

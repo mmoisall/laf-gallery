@@ -1,0 +1,68 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <long name="flutter.folderPrefsLimit" value="300" />
+    <long name="flutter.appLanguage" value="0" />
+    <string name="flutter.megaSessionId"></string>
+    <long name="flutter.labelMinColumnsBook" value="0" />
+    <long name="flutter.scrubberEdgeZonePercent" value="15" />
+    <string name="flutter.lastTabId">home</string>
+    <boolean name="flutter.recordOtherFiles" value="false" />
+    <long name="flutter.photoLabel" value="0" />
+    <long name="flutter.photoLabelMinColumns" value="0" />
+    <long name="flutter.denseTapAction" value="0" />
+    <string name="flutter.gdriveAccount"></string>
+    <string name="flutter.safUri"></string>
+    <long name="flutter.entryStaggerKind" value="0" />
+    <boolean name="flutter.galleryContentLabels" value="true" />
+    <long name="flutter.thumbCacheMb" value="200" />
+    <boolean name="flutter.invertLabelOnBright" value="false" />
+    <string name="flutter.explorerLastPathIds">VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![]</string>
+    <long name="flutter.networkConcurrency" value="8" />
+    <string name="flutter.safName"></string>
+    <long name="flutter.entryViewMode" value="0" />
+    <string name="flutter.gdriveServerClientId"></string>
+    <string name="flutter.gdriveRefreshToken"></string>
+    <long name="flutter.bookPreviewCount" value="3" />
+    <long name="flutter.labelMinColumnsFolder" value="0" />
+    <long name="flutter.labelMinColumnsSupported" value="0" />
+    <string name="flutter.explorerLastRootId"></string>
+    <string name="flutter.startTabId">custom</string>
+    <long name="flutter.galleryColumns" value="4" />
+    <long name="flutter.themeMode" value="0" />
+    <long name="flutter.entryColumns" value="4" />
+    <string name="flutter.megaSessionEmail"></string>
+    <string name="flutter.explorerLastPathNames">VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![]</string>
+    <string name="flutter.fsMode"></string>
+    <string name="flutter.scrubberMinSensitivityPercent">VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu0.01</string>
+    <long name="flutter.labelMinColumnsUnsupported" value="0" />
+    <boolean name="flutter.labelFontPerTab" value="false" />
+    <string name="flutter.gdriveClientSecret"></string>
+    <string name="flutter.gdriveClientId"></string>
+    <boolean name="flutter.scrubberIgnoreEdgeZone" value="false" />
+    <boolean name="flutter.readerTwoPage" value="false" />
+    <long name="flutter.photoLabelLast" value="1" />
+    <long name="flutter.lastTileMode" value="0" />
+    <boolean name="flutter.gdriveNative" value="false" />
+    <string name="flutter.labelFontScale">VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu1.0</string>
+    <boolean name="flutter.gallerySplitFolders" value="true" />
+    <boolean name="flutter.startWithLastTab" value="false" />
+    <string name="flutter.labelFontScaleFavorites">VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu1.0</string>
+    <string name="flutter.thumbCacheIndex">VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![]</string>
+    <long name="flutter.scrubberCurveIndex" value="0" />
+    <boolean name="flutter.gallerySortAsc" value="true" />
+    <string name="flutter.labelFontScaleGallery">VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu1.0</string>
+    <long name="flutter.gallerySortBy" value="0" />
+    <boolean name="flutter.backToHome" value="true" />
+    <long name="flutter.scrubberHandleSeconds" value="2" />
+    <long name="flutter.photoSort" value="0" />
+    <string name="flutter.galleryAlbumIds">VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![]</string>
+    <boolean name="flutter.previewStripFlow" value="true" />
+    <string name="flutter.megaMasterKey"></string>
+    <long name="flutter.galleryAxis" value="0" />
+    <string name="flutter.tabOrder">VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![&quot;home&quot;,&quot;explorer&quot;,&quot;history&quot;,&quot;favorites&quot;]</string>
+    <long name="flutter.explorerRootMode" value="0" />
+    <string name="flutter.hiddenTabs">VGhpcyBpcyB0aGUgcHJlZml4IGZvciBhIGxpc3Qu![]</string>
+    <string name="flutter.explorerLastScroll">VGhpcyBpcyB0aGUgcHJlZml4IGZvciBEb3VibGUu0.0</string>
+    <long name="flutter.photoLabelSeconds" value="2" />
+    <boolean name="flutter.readerCrop" value="false" />
+</map>

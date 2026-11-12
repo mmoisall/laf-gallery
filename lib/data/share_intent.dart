@@ -11,7 +11,7 @@ import 'external_open.dart';
 /// files opened from a pinned home-screen shortcut.
 class ShareIntentHandler {
   static StreamSubscription<List<SharedMediaFile>>? _sub;
-  static StreamSubscription<String>? _pinSub;
+  static StreamSubscription<PinnedOpenRequest>? _pinSub;
   static bool _opening = false;
 
   static Future<void> setup() async {
@@ -38,13 +38,13 @@ class ShareIntentHandler {
     _pinSub = null;
   }
 
-  static Future<void> _openPinned(String path) async {
-    if (_opening || path.isEmpty) return;
+  static Future<void> _openPinned(PinnedOpenRequest request) async {
+    if (_opening || request.path.isEmpty) return;
     _opening = true;
     try {
       final BuildContext? ctx = lafNavigatorKey.currentContext;
       if (ctx == null || !ctx.mounted) return;
-      await openPinnedPath(ctx, path);
+      await openPinnedPath(ctx, request.path, mode: request.mode);
     } finally {
       _opening = false;
     }
@@ -58,7 +58,7 @@ class ShareIntentHandler {
         if (f.path.isEmpty) continue;
         final BuildContext? ctx = lafNavigatorKey.currentContext;
         if (ctx == null || !ctx.mounted) continue;
-        await openLocalFile(ctx, f.path);
+        await openLocalFile(ctx, f.path, fromExternal: true);
       }
     } finally {
       _opening = false;

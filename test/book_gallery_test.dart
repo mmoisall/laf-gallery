@@ -107,6 +107,125 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets(
+    'archive directories open as folders and back returns to the group list',
+    (WidgetTester tester) async {
+      final File book = File(p('chapters.cbz'))
+        ..writeAsBytesSync(
+          _buildZip(<String, List<int>>{
+            'Chapter 1/001.jpg': _png,
+            'Chapter 1/002.jpg': _png,
+            'Chapter 2/001.jpg': _png,
+          }),
+        );
+
+      await _pump(
+        tester,
+        Builder(
+          builder: (BuildContext context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                onPressed: () => Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext _) => BookGalleryScreen(
+                      path: book.path,
+                      name: 'chapters.cbz',
+                    ),
+                  ),
+                ),
+                child: const Text('open book'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open book'));
+      await tester.pump();
+      await _settleIO(tester);
+
+      expect(find.text('Chapter 1'), findsOneWidget);
+      expect(find.text('Chapter 2'), findsOneWidget);
+      expect(find.byIcon(Icons.folder), findsNWidgets(2));
+      expect(find.byKey(const ValueKey<String>('book_page_0')), findsNothing);
+
+      await tester.tap(find.text('Chapter 1'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('book_page_0')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('book_page_1')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('book_page_2')), findsNothing);
+
+      await tester.tap(find.byTooltip('뒤로'));
+      await tester.pumpAndSettle();
+      expect(find.text('Chapter 1'), findsOneWidget);
+      expect(find.text('Chapter 2'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('book_page_0')), findsNothing);
+
+      await tester.tap(find.byTooltip('뒤로'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BookGalleryScreen), findsNothing);
+      expect(find.text('open book'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('startPage enters its matching archive folder', (
+    WidgetTester tester,
+  ) async {
+    final File book = File(p('chapters.cbz'))
+      ..writeAsBytesSync(
+        _buildZip(<String, List<int>>{
+          'Chapter 1/001.jpg': _png,
+          'Chapter 2/001.jpg': _png,
+        }),
+      );
+
+    await _pump(
+      tester,
+      BookGalleryScreen(path: book.path, name: 'chapters.cbz', startPage: 1),
+    );
+    await _settleIO(tester);
+
+    expect(find.text('Chapter 2'), findsOneWidget);
+    expect(find.text('Chapter 1'), findsNothing);
+    expect(find.byKey(const ValueKey<String>('book_page_1')), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('book_page_0')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('page search numbers and opens pages within the active folder', (
+    WidgetTester tester,
+  ) async {
+    final File book = File(p('chapters.cbz'))
+      ..writeAsBytesSync(
+        _buildZip(<String, List<int>>{
+          'Chapter 1/001.jpg': _png,
+          'Chapter 1/002.jpg': _png,
+          'Chapter 2/001.jpg': _png,
+        }),
+      );
+
+    await _pump(
+      tester,
+      BookGalleryScreen(path: book.path, name: 'chapters.cbz'),
+    );
+    await _settleIO(tester);
+    await tester.tap(find.text('Chapter 1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('검색'));
+    await tester.pumpAndSettle();
+    expect(find.text('페이지 (1~2)'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '2');
+    await tester.tap(find.text('열기'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    final ReadingModeScreen reading = tester.widget<ReadingModeScreen>(
+      find.byType(ReadingModeScreen),
+    );
+    expect(reading.startPage, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('하단 툴바에 검색·보기 방식·줌·읽기 버튼이 있다', (WidgetTester tester) async {
     final File book = writeZip('book.cbz', 3);
 
@@ -150,8 +269,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    final ReadingModeScreen reading =
-        tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
+    final ReadingModeScreen reading = tester.widget<ReadingModeScreen>(
+      find.byType(ReadingModeScreen),
+    );
     expect(reading.startPage, 1); // 2페이지 -> 0부터 세는 1
     expect(tester.takeException(), isNull);
   });
@@ -170,8 +290,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    final ReadingModeScreen reading =
-        tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
+    final ReadingModeScreen reading = tester.widget<ReadingModeScreen>(
+      find.byType(ReadingModeScreen),
+    );
     expect(reading.startPage ?? 0, 0);
     expect(tester.takeException(), isNull);
   });
@@ -187,8 +308,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
 
-    final ReadingModeScreen reading =
-        tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
+    final ReadingModeScreen reading = tester.widget<ReadingModeScreen>(
+      find.byType(ReadingModeScreen),
+    );
     expect(reading.startPage, 1);
     expect(reading.items, hasLength(1));
     expect(reading.items.first.kind, ReadingItemKind.book);
@@ -217,8 +339,9 @@ void main() {
     await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
     await _settleIO(tester);
 
-    final BookGalleryScreenState state =
-        tester.state<BookGalleryScreenState>(find.byType(BookGalleryScreen));
+    final BookGalleryScreenState state = tester.state<BookGalleryScreenState>(
+      find.byType(BookGalleryScreen),
+    );
     final BookDocument doc = state.document!;
     expect(state.document, isNotNull);
 
@@ -247,8 +370,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('페이지 꾹누르기 -> 선택모드에 전체/완료와 북마크가 있다',
-      (WidgetTester tester) async {
+  testWidgets('페이지 꾹누르기 -> 선택모드에 전체/완료와 북마크가 있다', (WidgetTester tester) async {
     final File book = writeZip('book.cbz', 3);
 
     await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
@@ -277,8 +399,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('선택 후 북마크 -> 페이지들이 즐겨찾기에 등록된다',
-      (WidgetTester tester) async {
+  testWidgets('선택 후 북마크 -> 페이지들이 즐겨찾기에 등록된다', (WidgetTester tester) async {
     final File book = writeZip('book.cbz', 3);
 
     await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));
@@ -295,7 +416,9 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(
-      FavoritesStore.instance.bookmarksOf(book.path).map((FavoriteEntry e) => e.index),
+      FavoritesStore.instance
+          .bookmarksOf(book.path)
+          .map((FavoriteEntry e) => e.index),
       <int>[0, 1, 2],
     );
     expect(find.text('3개를 북마크했습니다'), findsOneWidget);
@@ -305,8 +428,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('⋮ 정보 미리보기 -> showBookPreview 화면이 뜬다',
-      (WidgetTester tester) async {
+  testWidgets('⋮ 정보 미리보기 -> showBookPreview 화면이 뜬다', (
+    WidgetTester tester,
+  ) async {
     final File book = writeZip('book.cbz', 2);
 
     await _pump(tester, BookGalleryScreen(path: book.path, name: 'book.cbz'));

@@ -112,6 +112,38 @@ void main() {
 
   // ------------------------------------------------------ 순수 계산 로직
 
+  testWidgets('Custom 리더 기본값은 저장값 없는 새 콘텐츠에만 적용된다',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'readerTwoPage': true,
+      'readerCrop': true,
+    });
+    await ReadingSettingsStore.init();
+    await SettingsStore.init();
+    await writeImages(tester);
+
+    final ReadingModeScreenState state =
+        await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+      ReadingItem.image('b', img2),
+    ]);
+    expect(state.settings.pages, ReadingPages.two);
+    expect(state.settings.fit, ReadingFit.fitWidth);
+
+    await ReadingSettingsStore.instance.saveForContent(
+      img1,
+      const ReadingSettings(pages: ReadingPages.one, fit: ReadingFit.contain),
+    );
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    final ReadingModeScreenState saved =
+        await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.image('a', img1),
+    ]);
+    expect(saved.settings.pages, ReadingPages.one);
+    expect(saved.settings.fit, ReadingFit.contain);
+  });
+
   testWidgets('북마크처럼 지연 경로로 연 폴더도 같은 히스토리 id로 남는다',
       (WidgetTester tester) async {
     await writeImages(tester);
@@ -391,6 +423,26 @@ void main() {
     await tester.pump();
 
     expect(state.videoIndex, 1);
+  });
+
+  testWidgets('저장된 동영상 기본값이 플레이어 세션에 적용된다', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'videoDefaultSpeed': 1.5,
+      'videoLoop': true,
+      'videoMuted': true,
+      'videoFill': true,
+    });
+    await ReadingSettingsStore.init();
+    await SettingsStore.init();
+    final String path = '${dir.path}${Platform.pathSeparator}v.mp4';
+    final ReadingModeScreenState state = await pumpScreen(tester, <ReadingItem>[
+      ReadingItem.video('v', path),
+    ]);
+
+    expect(state.videoSpeed, 1.5);
+    expect(state.videoLoop, isTrue);
+    expect(state.videoMuted, isTrue);
+    expect(state.videoFill, isTrue);
   });
 
   testWidgets('상단 정보 구역: 파일 풀네임(2줄, 잘림 없음) + 반투명', (WidgetTester tester) async {

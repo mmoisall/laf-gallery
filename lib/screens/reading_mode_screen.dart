@@ -3,7 +3,7 @@ import 'dart:collection';
 import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
-import 'dart:ui' show ImageFilter;
+import 'dart:ui' show FontFeature, ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
@@ -12,6 +12,8 @@ import 'package:flutter/rendering.dart'
         ScrollCacheExtent,
         ScrollDirection,
         SliverLayoutDimensions;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
+import 'package:share_plus/share_plus.dart';
 import 'package:video_player/video_player.dart';
 
 import '../data/app_text.dart';
@@ -28,6 +30,8 @@ import '../data/rar_comic_source.dart';
 import '../data/reading_settings.dart';
 import '../data/settings_store.dart';
 import '../data/text_preview.dart';
+import '../data/video_position_store.dart';
+import '../widgets/shortcut_settings_dialog.dart';
 import '../widgets/tab_stack.dart';
 
 /// 리딩모드가 다루는 항목 종류.
@@ -130,6 +134,20 @@ int effectivePageCount(
     case ReadingPages.auto:
       return viewportWidth > viewportHeight ? 2 : 1;
   }
+}
+
+/// 재생이 끝난 뒤 자동으로 넘어갈 다음 동영상 인덱스(없으면 null).
+///
+/// [loop]가 켜져 있으면 한 영상 반복이 우선이므로 자동 다음 재생을 하지 않는다.
+int? nextVideoIndex({
+  required int index,
+  required int count,
+  required bool autoplayNext,
+  required bool loop,
+}) {
+  if (!autoplayNext || loop) return null;
+  final int next = index + 1;
+  return next >= 0 && next < count ? next : null;
 }
 
 /// 한 항목씩 보는 리딩모드 화면.
@@ -245,6 +263,43 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   int _videoToken = 0;
   late final PageController _videoController;
 
+  /// 동영상 컨트롤 상태(다음 동영상에도 유지).
+  double _videoSpeed = 1.0;
+  bool _videoLoop = false;
+  bool _videoMuted = false;
+  bool _videoFill = false;
+  bool _videoControlsVisible = true;
+  Timer? _videoHideTimer;
+  double? _videoDoubleTapX;
+  double _videoHoldSpeed = 1.0;
+
+  /// 지금 컨트롤러가 재생 중인 파일 경로(위치 저장 키).
+  String? _videoPath;
+
+  /// 5초 간격 위치 저장 타이머.
+  Timer? _videoSaveTimer;
+
+  /// 잠자기 타이머(끄면 null).
+  Timer? _videoSleepTimer;
+
+  /// 잠자기 타이머 분(0 = 끔). 메뉴 표시에 쓴다.
+  int _videoSleepMinutes = 0;
+
+  /// 이 영상의 완료 처리를 이미 했는가(리스너가 반복 호출해도 한 번만).
+  bool _videoCompleted = false;
+
+  /// 직전 프레임의 재생 여부(일시정지 순간을 잡아 위치를 저장한다).
+  bool _videoWasPlaying = false;
+
+  /// 자동 다음 재생으로 넘어갈 페이지(넘김 애니메이션이 부르는
+  /// `onPageChanged`에서 재생까지 이어지게 한다).
+  int? _videoAutoplayAt;
+
+  /// 저장된 기본값을 이번 세션에 한 번만 읽었는가.
+  ///
+  /// 이후 영상 전환에는 세션에서 바꾼 값을 그대로 쓴다.
+  bool _videoDefaultsApplied = false;
+
   // 히스토리 기록(위치 변경 시 디바운스, dispose 시 즉시 반영)
   Timer? _historyTimer;
 
@@ -283,6 +338,12 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   /// 현재 재생 중인 동영상 항목 인덱스(테스트/연결용).
   int get videoIndex => _videoIndex;
 
+  /// 이번 세션에 적용 중인 동영상 값(테스트/연결용).
+  double get videoSpeed => _videoSpeed;
+  bool get videoLoop => _videoLoop;
+  bool get videoMuted => _videoMuted;
+  bool get videoFill => _videoFill;
+
   /// 현재 이미지 항목 인덱스(테스트/연결용).
   int get imageIndex => _imageIndex;
 
@@ -302,7 +363,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     _contentKey = widget.items.isEmpty
         ? widget.title
         : (_current.key.isNotEmpty ? _current.key : _current.name);
-    _settings = ReadingSettingsStore.instance.forContent(_contentKey);
+    _settings = _withReaderDefaults(
+      _contentKey,
+      ReadingSettingsStore.instance.forContent(_contentKey),
+    );
     _imageItems = widget.items
         .where((ReadingItem it) => it.kind == ReadingItemKind.image)
         .toList(growable: false);
@@ -356,6 +420,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     _bookScroll.dispose();
     _textScroll.dispose();
     _videoController.dispose();
+    _videoHideTimer?.cancel();
+    _videoSaveTimer?.cancel();
+    _videoSleepTimer?.cancel();
+    _saveVideoPosition();
     _video?.dispose();
     _book?.dispose();
     _zoomTc.removeListener(_syncZoomed);
@@ -578,7 +646,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
           if (item.settingKey == null) {
             // 경로가 풀린 뒤 콘텐츠별 설정 키를 확정한다.
             _contentKey = path;
-            _settings = ReadingSettingsStore.instance.forContent(path);
+            _settings = _withReaderDefaults(
+              path,
+              ReadingSettingsStore.instance.forContent(path),
+            );
           }
           _beginKindLoad();
           _scheduleNearbyPrefetch();
@@ -967,11 +1038,34 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     await _startVideo(_videoIndex);
   }
 
-  /// [index] 동영상을 재생 대기 상태로 만든다(자동 재생 없음).
+  /// [index] 동영상을 재생 대기 상태로 만든다.
   ///
-  /// 화면 전환 시 이전 컨트롤러는 정지/해제된다.
-  Future<void> _startVideo(int index) async {
+  /// [autoplay]는 자동 다음 재생으로 넘어왔을 때만 true다. 화면 전환 시 이전
+  /// 컨트롤러는 위치를 저장한 뒤 해제된다.
+  Future<void> _startVideo(int index, {bool autoplay = false}) async {
     final int token = ++_videoToken;
+    _videoAutoplayAt = null;
+    // 저장된 동영상 기본값은 이 세션에서 한 번만 읽는다. 이후 전환에는
+    // 재생 중 사용자가 바꾼 값이 유지된다.
+    if (!_videoDefaultsApplied) {
+      _videoDefaultsApplied = true;
+      final SettingsStore g = SettingsStore.instance;
+      _videoSpeed = g.videoDefaultSpeed;
+      _videoHoldSpeed = _videoSpeed;
+      _videoLoop = g.videoLoop;
+      _videoMuted = g.videoMuted;
+      _videoFill = g.videoFill;
+    }
+    // 이전 영상 위치를 남기고 5초 저장/잠자기 타이머를 정리한다.
+    _saveVideoPosition();
+    _videoSaveTimer?.cancel();
+    _videoSaveTimer = null;
+    _videoSleepTimer?.cancel();
+    _videoSleepTimer = null;
+    _videoSleepMinutes = 0;
+    _videoCompleted = false;
+    _videoWasPlaying = false;
+    _videoPath = null;
     setState(() {
       _videoReady = false;
       _videoError = false;
@@ -998,12 +1092,42 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
         await controller.dispose();
         return;
       }
+      await controller.setLooping(_videoLoop);
+      await controller.setVolume(_videoMuted ? 0 : 1);
+      await controller.setPlaybackSpeed(_videoSpeed);
+      // 이어보기: 설정이 켜져 있고 5초~95% 구간일 때만 복원한다.
+      if (SettingsStore.instance.videoResume) {
+        final Duration? saved = await VideoPositionStore.instance.load(path);
+        final Duration? resume = VideoPositionStore.resumePosition(
+          saved,
+          controller.value.duration,
+        );
+        if (resume != null) await controller.seekTo(resume);
+      }
+      if (!mounted || token != _videoToken) {
+        await controller.dispose();
+        return;
+      }
+      controller.addListener(() => _onVideoValue(controller));
+      _videoPath = path;
       setState(() {
         _video = controller;
         _videoReady = true;
         _videoError = false;
       });
       await old?.dispose();
+      _videoWasPlaying = controller.value.isPlaying;
+      _videoSaveTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        if (mounted &&
+            identical(_video, controller) &&
+            controller.value.isPlaying) {
+          _saveVideoPosition();
+        }
+      });
+      if (autoplay) {
+        await controller.play();
+        _scheduleVideoHide();
+      }
       _recordHistoryNow();
     } catch (_) {
       await controller.dispose();
@@ -1012,9 +1136,90 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     }
   }
 
+  /// 현재 영상 위치를 저장한다(멈춤/화면 전환/5초 간격).
+  ///
+  /// 끝까지 본 위치(95% 이상)는 저장하지 않는다. 다음에 열면 처음부터다.
+  void _saveVideoPosition() {
+    final VideoPlayerController? controller = _video;
+    final String? path = _videoPath;
+    if (controller == null || path == null) return;
+    if (!controller.value.isInitialized) return;
+    final VideoPlayerValue value = controller.value;
+    final Duration duration = value.duration;
+    if (duration.inMilliseconds > 0 &&
+        value.position.inMilliseconds >=
+            duration.inMilliseconds * VideoPositionStore.endFraction) {
+      return;
+    }
+    unawaited(VideoPositionStore.instance.save(path, value.position));
+  }
+
+  /// 재생 값 변화: 완료 감지(자동 다음)와 일시정지 시 위치 저장.
+  void _onVideoValue(VideoPlayerController controller) {
+    if (!mounted || !identical(controller, _video)) return;
+    final VideoPlayerValue value = controller.value;
+    if (value.isCompleted) {
+      if (!_videoCompleted) {
+        _videoCompleted = true;
+        _onVideoCompleted();
+      }
+    } else {
+      _videoCompleted = false;
+    }
+    if (_videoWasPlaying && !value.isPlaying && !value.isCompleted) {
+      _saveVideoPosition();
+    }
+    _videoWasPlaying = value.isPlaying;
+  }
+
+  /// 끝까지 본 영상은 위치를 지우고, 설정에 따라 다음 영상으로 넘어간다.
+  ///
+  /// 한 영상 반복이 켜져 있으면 자동 다음 재생을 하지 않는다.
+  void _onVideoCompleted() {
+    final String? path = _videoPath;
+    if (path != null) unawaited(VideoPositionStore.instance.clear(path));
+    final int? next = nextVideoIndex(
+      index: _videoIndex,
+      count: _videoItems.length,
+      autoplayNext: SettingsStore.instance.videoAutoplayNext,
+      loop: _videoLoop,
+    );
+    if (next == null) return;
+    _playVideoAt(next);
+  }
+
+  /// [index] 영상으로 넘어가고, 넘김 애니메이션의 페이지 변경에서 재생한다.
+  void _playVideoAt(int index) {
+    if (index < 0 || index >= _videoItems.length) return;
+    _videoAutoplayAt = index;
+    if (_videoController.hasClients) {
+      unawaited(
+        _videoController.animateToPage(
+          index,
+          duration: const Duration(milliseconds: 240),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    } else {
+      _videoAutoplayAt = null;
+      setState(() => _videoIndex = index);
+      unawaited(_startVideo(index, autoplay: true));
+    }
+  }
+
   void _retry() {
     final BookDocument? old = _book;
     final VideoPlayerController? oldVideo = _video;
+    _saveVideoPosition();
+    _videoSaveTimer?.cancel();
+    _videoSaveTimer = null;
+    _videoSleepTimer?.cancel();
+    _videoSleepTimer = null;
+    _videoSleepMinutes = 0;
+    _videoPath = null;
+    _videoCompleted = false;
+    _videoWasPlaying = false;
+    _videoAutoplayAt = null;
     setState(() {
       _resolvedPath = null;
       _resolveError = null;
@@ -1046,6 +1251,22 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   }
 
   // -------------------------------------------------------------- settings
+
+  /// Custom 탭의 리더 기본값을 아직 사용자 설정이 없는 콘텐츠에 적용한다.
+  /// 한 번이라도 리더에서 저장한 콘텐츠는 그 값을 그대로 존중한다.
+  ReadingSettings _withReaderDefaults(String key, ReadingSettings s) {
+    if (ReadingSettingsStore.instance.hasContent(key)) return s;
+    final SettingsStore? g = SettingsStore.instanceOrNull;
+    if (g == null) return s;
+    ReadingSettings out = s;
+    if (g.readerTwoPage && out.pages == ReadingPages.one) {
+      out = out.copyWith(pages: ReadingPages.two);
+    }
+    if (g.readerCrop && out.fit == ReadingFit.contain) {
+      out = out.copyWith(fit: ReadingFit.fitWidth);
+    }
+    return out;
+  }
 
   /// 설정을 바꿔도 보던 위치(페이지/스크롤 비율)에 그대로 남는다.
   void _apply(ReadingSettings s) {
@@ -1368,11 +1589,60 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       case '.bmp':
         return 'image/bmp';
       case '.mp4':
+      case '.m4v':
         return 'video/mp4';
       case '.mkv':
         return 'video/x-matroska';
       case '.webm':
         return 'video/webm';
+      case '.avi':
+        return 'video/x-msvideo';
+      case '.mov':
+      case '.qt':
+        return 'video/quicktime';
+      case '.3gp':
+        return 'video/3gpp';
+      case '.3g2':
+        return 'video/3gpp2';
+      case '.ts':
+      case '.m2ts':
+      case '.mts':
+      case '.m2t':
+        return 'video/mp2t';
+      case '.flv':
+        return 'video/x-flv';
+      case '.f4v':
+        return 'video/x-f4v';
+      case '.wmv':
+        return 'video/x-ms-wmv';
+      case '.asf':
+        return 'video/x-ms-asf';
+      case '.mpg':
+      case '.mpeg':
+      case '.mpe':
+      case '.m1v':
+      case '.m2v':
+      case '.mpv':
+        return 'video/mpeg';
+      case '.vob':
+        return 'video/dvd';
+      case '.ogv':
+      case '.ogg':
+        return 'video/ogg';
+      case '.rm':
+        return 'application/vnd.rn-realmedia';
+      case '.rmvb':
+        return 'application/vnd.rn-realmedia-vbr';
+      case '.divx':
+        return 'video/divx';
+      case '.mxf':
+        return 'application/mxf';
+      case '.dv':
+        return 'video/x-dv';
+      case '.amv':
+        return 'video/x-amv';
+      case '.wtv':
+        return 'video/x-ms-wtv';
       case '.pdf':
         return 'application/pdf';
       case '.zip':
@@ -1440,36 +1710,14 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       );
       return;
     }
-    final String? target = await showDialog<String>(
-      context: context,
-      builder: (BuildContext ctx) => SimpleDialog(
-        title: Text(tr('바로가기 추가')),
-        children: <Widget>[
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(ctx).pop('laf'),
-            child: Text(tr('LAF 리딩모드로 열기')),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.of(ctx).pop('external'),
-            child: Text(tr('다른앱으로 열기')),
-          ),
-        ],
-      ),
-    );
-    if (target == null) return;
     final String path = _path.isNotEmpty ? _path : _current.path;
-    bool ok;
-    try {
-      ok = await ExternalOpen.pinShortcut(
-        filePath: path,
-        label: _current.name,
-        target: target,
-        mimeType: _mimeFor(path),
-      );
-    } catch (_) {
-      ok = false;
-    }
-    if (!mounted) return;
+    final bool? ok = await pinShortcutWithSettings(
+      context,
+      path: path,
+      name: _current.name,
+      isFolder: false,
+    );
+    if (!mounted || ok == null) return;
     _snack(ok ? tr('바로가기를 추가했습니다') : tr('바로가기를 추가하지 못했습니다'));
   }
 
@@ -2220,8 +2468,8 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
   static const int _maxPrefetchLookback = 4000;
 
   /// 항목별 비율 캐시 키(안정적인 id → 경로 → 이름).
-  String _aspectKeyOf(ReadingItem item) => item.id ??
-      (item.path.isNotEmpty ? item.path : item.name);
+  String _aspectKeyOf(ReadingItem item) =>
+      item.id ?? (item.path.isNotEmpty ? item.path : item.name);
 
   double _aspectForImage(ReadingItem item) =>
       _imageAspects[item] ??
@@ -2802,8 +3050,10 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       itemCount: _videoItems.length,
       onPageChanged: (int i) {
         if (i == _videoIndex) return;
+        final bool autoplay = _videoAutoplayAt == i;
+        _videoAutoplayAt = null;
         _videoIndex = i;
-        _startVideo(i);
+        _startVideo(i, autoplay: autoplay);
         _scheduleHistory();
       },
       itemBuilder: (BuildContext c, int i) => i == _videoIndex
@@ -2818,6 +3068,282 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
     );
   }
 
+  String _fmtVideoTime(Duration d) {
+    final int total = d.inSeconds;
+    final int h = total ~/ 3600;
+    final int m = (total % 3600) ~/ 60;
+    final int sec = total % 60;
+    String two(int v) => v.toString().padLeft(2, '0');
+    return h > 0 ? '$h:${two(m)}:${two(sec)}' : '${two(m)}:${two(sec)}';
+  }
+
+  void _seekVideo(VideoPlayerController controller, int seconds) {
+    final Duration total = controller.value.duration;
+    final int target = (controller.value.position.inSeconds + seconds)
+        .clamp(0, total.inSeconds)
+        .toInt();
+    unawaited(controller.seekTo(Duration(seconds: target)));
+  }
+
+  Widget _videoButton({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+    Color color = Colors.white,
+  }) {
+    return IconButton(
+      iconSize: 30,
+      visualDensity: VisualDensity.compact,
+      color: color,
+      tooltip: tooltip,
+      icon: Icon(icon),
+      onPressed: onPressed,
+    );
+  }
+
+  void _toggleVideoControls() {
+    setState(() => _videoControlsVisible = !_videoControlsVisible);
+    if (_videoControlsVisible) _scheduleVideoHide();
+  }
+
+  void _scheduleVideoHide() {
+    _videoHideTimer?.cancel();
+    _videoHideTimer = null;
+    final int seconds = SettingsStore.instance.videoAutoHideSeconds;
+    if (seconds <= 0) return; // 자동 숨김 끔
+    final VideoPlayerController? controller = _video;
+    if (controller == null || !controller.value.isPlaying) return;
+    _videoHideTimer = Timer(Duration(seconds: seconds), () {
+      if (mounted && _video?.value.isPlaying == true) {
+        setState(() => _videoControlsVisible = false);
+      }
+    });
+  }
+
+  void _onVideoDoubleTap() {
+    final VideoPlayerController? controller = _video;
+    if (controller == null) return;
+    final double width = MediaQuery.sizeOf(context).width;
+    final double x = _videoDoubleTapX ?? width / 2;
+    final int seek = SettingsStore.instance.videoSeekSeconds;
+    _seekVideo(controller, x < width / 2 ? -seek : seek);
+    setState(() => _videoControlsVisible = true);
+    _scheduleVideoHide();
+  }
+
+  void _startHoldSpeed() {
+    if (!SettingsStore.instance.videoHold2x) return;
+    final VideoPlayerController? controller = _video;
+    if (controller == null) return;
+    _videoHoldSpeed = _videoSpeed;
+    setState(() => _videoSpeed = 2.0);
+    unawaited(controller.setPlaybackSpeed(2.0));
+  }
+
+  void _endHoldSpeed() {
+    if (_videoSpeed == _videoHoldSpeed) return;
+    final VideoPlayerController? controller = _video;
+    if (controller == null) return;
+    setState(() => _videoSpeed = _videoHoldSpeed);
+    unawaited(controller.setPlaybackSpeed(_videoHoldSpeed));
+  }
+
+  /// 지금 영상의 파일 경로(유틸리티/위치 저장 공용).
+  String get _videoCurrentPath {
+    final String? held = _videoPath;
+    if (held != null && held.isNotEmpty) return held;
+    final String resolved = _path;
+    if (resolved.isNotEmpty) return resolved;
+    return _videoItems.isEmpty ? '' : _videoItems[_videoIndex].path;
+  }
+
+  /// 잠자기 타이머를 건다(0 = 끔). 만료되면 재생을 멈춘다.
+  void _setVideoSleepTimer(int minutes) {
+    _videoSleepTimer?.cancel();
+    _videoSleepTimer = null;
+    final int clamped = minutes.clamp(0, 60);
+    setState(() => _videoSleepMinutes = clamped);
+    if (clamped <= 0) return;
+    _videoSleepTimer = Timer(Duration(minutes: clamped), () {
+      if (!mounted) return;
+      _videoSleepTimer = null;
+      final VideoPlayerController? controller = _video;
+      if (controller != null) {
+        if (controller.value.isPlaying) unawaited(controller.pause());
+        _saveVideoPosition();
+      }
+      setState(() {
+        _videoSleepMinutes = 0;
+        _videoControlsVisible = true;
+      });
+      _snack(tr('잠자기 타이머가 끝나 재생을 멈췄습니다'));
+    });
+  }
+
+  Future<void> _openVideoExternally() async {
+    final String path = _videoCurrentPath;
+    bool ok;
+    try {
+      ok = await ExternalOpen.openWith(path, mimeType: _mimeFor(path));
+    } catch (_) {
+      ok = false;
+    }
+    if (!mounted) return;
+    if (!ok) _snack(tr('연결 프로그램을 실행하지 못했습니다'));
+  }
+
+  Future<void> _copyVideoPath() async {
+    final String path = _videoCurrentPath;
+    if (path.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: path));
+    if (!mounted) return;
+    _snack(tr('경로를 복사했습니다'));
+  }
+
+  Future<void> _shareVideo() async {
+    final String path = _videoCurrentPath;
+    if (path.isEmpty) return;
+    try {
+      await SharePlus.instance.share(
+        ShareParams(files: <XFile>[XFile(path)]),
+      );
+    } catch (_) {
+      if (mounted) _snack(tr('공유하지 못했습니다'));
+    }
+  }
+
+  Future<void> _showVideoInfo() async {
+    final String path = _videoCurrentPath;
+    final VideoPlayerController? controller = _video;
+    int bytes = 0;
+    try {
+      if (path.isNotEmpty) bytes = await File(path).length();
+    } catch (_) {
+      // 크기를 못 읽어도 나머지 정보는 보여 준다.
+    }
+    if (!mounted) return;
+    final Size size = controller?.value.size ?? Size.zero;
+    final Duration duration = controller?.value.duration ?? Duration.zero;
+    final String resolution = size.width > 0 && size.height > 0
+        ? '${size.width.round()}×${size.height.round()}'
+        : tr('알 수 없음');
+    await showDialog<void>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: Text(tr('동영상 정보')),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              _infoLine(ctx, tr('이름'), _videoItems[_videoIndex].name),
+              _infoLine(ctx, tr('경로'), path, selectable: true),
+              _infoLine(ctx, tr('크기'), _fmtVideoSize(bytes)),
+              _infoLine(ctx, tr('해상도'), resolution),
+              _infoLine(
+                ctx,
+                tr('길이'),
+                duration.inMilliseconds > 0
+                    ? _fmtVideoTime(duration)
+                    : tr('알 수 없음'),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: Text(tr('확인')),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoLine(
+    BuildContext context,
+    String label,
+    String value, {
+    bool selectable = false,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(label, style: Theme.of(context).textTheme.labelSmall),
+          selectable ? SelectableText(value) : Text(value),
+        ],
+      ),
+    );
+  }
+
+  static String _fmtVideoSize(int bytes) {
+    if (bytes <= 0) return tr('알 수 없음');
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    if (bytes < 1024 * 1024 * 1024) {
+      return '${(bytes / 1024 / 1024).toStringAsFixed(1)} MB';
+    }
+    return '${(bytes / 1024 / 1024 / 1024).toStringAsFixed(2)} GB';
+  }
+
+  /// 잠자기 타이머 메뉴(끔/15/30/60분).
+  Widget _videoSleepMenu() {
+    final bool active = _videoSleepMinutes > 0;
+    return PopupMenuButton<int>(
+      key: const Key('rd_video_sleep'),
+      tooltip: tr('잠자기 타이머'),
+      padding: EdgeInsets.zero,
+      iconSize: 24,
+      color: const Color(0xEE101010),
+      icon: Icon(
+        Icons.bedtime_outlined,
+        color: active ? const Color(0xFFE86F12) : Colors.white,
+      ),
+      onSelected: _setVideoSleepTimer,
+      itemBuilder: (BuildContext ctx) => <PopupMenuEntry<int>>[
+        PopupMenuItem<int>(value: 0, child: Text(tr('끔'))),
+        PopupMenuItem<int>(value: 15, child: Text('15${tr('분')}')),
+        PopupMenuItem<int>(value: 30, child: Text('30${tr('분')}')),
+        PopupMenuItem<int>(value: 60, child: Text('60${tr('분')}')),
+      ],
+    );
+  }
+
+  /// 다른 앱 열기/경로 복사/정보/공유.
+  Widget _videoMoreMenu() {
+    return PopupMenuButton<String>(
+      key: const Key('rd_video_more'),
+      tooltip: tr('더보기'),
+      padding: EdgeInsets.zero,
+      iconSize: 26,
+      color: const Color(0xEE101010),
+      icon: const Icon(Icons.more_vert, color: Colors.white),
+      onSelected: (String value) {
+        switch (value) {
+          case 'open':
+            unawaited(_openVideoExternally());
+          case 'copy':
+            unawaited(_copyVideoPath());
+          case 'info':
+            unawaited(_showVideoInfo());
+          case 'share':
+            unawaited(_shareVideo());
+        }
+      },
+      itemBuilder: (BuildContext ctx) => <PopupMenuEntry<String>>[
+        PopupMenuItem<String>(
+          value: 'open',
+          child: Text(tr('다른 앱으로 열기')),
+        ),
+        PopupMenuItem<String>(value: 'copy', child: Text(tr('경로 복사'))),
+        PopupMenuItem<String>(value: 'info', child: Text(tr('정보'))),
+        PopupMenuItem<String>(value: 'share', child: Text(tr('공유'))),
+      ],
+    );
+  }
+
   Widget _buildVideoView() {
     if (!_videoReady || _video == null) {
       if (_videoError) {
@@ -2828,54 +3354,246 @@ class ReadingModeScreenState extends State<ReadingModeScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     final VideoPlayerController controller = _video!;
+    final Size viewport = MediaQuery.sizeOf(context);
+    final double maxVideoHeight = (viewport.height * 0.58).clamp(160.0, 620.0);
+    final Widget video = _videoFill
+        ? FittedBox(
+            fit: BoxFit.cover,
+            clipBehavior: Clip.hardEdge,
+            child: SizedBox(
+              width: controller.value.size.width,
+              height: controller.value.size.height,
+              child: VideoPlayer(controller),
+            ),
+          )
+        : VideoPlayer(controller);
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: <Widget>[
-          AspectRatio(
-            aspectRatio: controller.value.aspectRatio,
-            child: VideoPlayer(controller),
-          ),
-          const SizedBox(height: 8),
-          ValueListenableBuilder<VideoPlayerValue>(
-            valueListenable: controller,
-            builder: (BuildContext c, VideoPlayerValue value, Widget? _) {
-              final Duration total = value.duration;
-              final Duration pos = value.position;
-              return Column(
-                children: <Widget>[
-                  Slider(
-                    value: total.inMilliseconds == 0
-                        ? 0
-                        : pos.inMilliseconds
-                              .clamp(0, total.inMilliseconds)
-                              .toDouble(),
-                    max: total.inMilliseconds == 0
-                        ? 1
-                        : total.inMilliseconds.toDouble(),
-                    onChanged: (double v) =>
-                        controller.seekTo(Duration(milliseconds: v.round())),
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: <Widget>[
-                      IconButton(
-                        iconSize: 36,
-                        color: Colors.white,
-                        icon: Icon(
-                          value.isPlaying ? Icons.pause : Icons.play_arrow,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: _toggleVideoControls,
+              onDoubleTapDown: (TapDownDetails details) =>
+                  _videoDoubleTapX = details.localPosition.dx,
+              onDoubleTap: _onVideoDoubleTap,
+              onLongPressStart: SettingsStore.instance.videoHold2x
+                  ? (_) => _startHoldSpeed()
+                  : null,
+              onLongPressEnd: SettingsStore.instance.videoHold2x
+                  ? (_) => _endHoldSpeed()
+                  : null,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: maxVideoHeight),
+                child: AspectRatio(
+                  aspectRatio: controller.value.aspectRatio > 0
+                      ? controller.value.aspectRatio
+                      : 16 / 9,
+                  child: ClipRect(child: video),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            ValueListenableBuilder<VideoPlayerValue>(
+              valueListenable: controller,
+              builder: (BuildContext c, VideoPlayerValue value, Widget? _) {
+                final Duration total = value.duration;
+                final Duration pos = value.position;
+                final double maxMs = total.inMilliseconds == 0
+                    ? 1
+                    : total.inMilliseconds.toDouble();
+                final double posMs = pos.inMilliseconds
+                    .clamp(0, total.inMilliseconds)
+                    .toDouble();
+                final bool showControls =
+                    _videoControlsVisible || !value.isPlaying;
+                return AnimatedOpacity(
+                  opacity: showControls ? 1 : 0,
+                  duration: const Duration(milliseconds: 160),
+                  child: IgnorePointer(
+                    ignoring: !showControls,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        SliderTheme(
+                          data: SliderTheme.of(context).copyWith(
+                            trackHeight: 3,
+                            thumbShape: const RoundSliderThumbShape(
+                              enabledThumbRadius: 6,
+                            ),
+                            overlayShape: const RoundSliderOverlayShape(
+                              overlayRadius: 12,
+                            ),
+                          ),
+                          child: Slider(
+                            value: posMs,
+                            max: maxMs,
+                            onChanged: (double v) => unawaited(
+                              controller.seekTo(
+                                Duration(milliseconds: v.round()),
+                              ),
+                            ),
+                          ),
                         ),
-                        onPressed: () => value.isPlaying
-                            ? controller.pause()
-                            : controller.play(),
-                      ),
-                    ],
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: <Widget>[
+                            Text(
+                              _fmtVideoTime(pos),
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11,
+                                fontFeatures: <FontFeature>[
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                            Text(
+                              _fmtVideoTime(total),
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 11,
+                                fontFeatures: <FontFeature>[
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        Wrap(
+                          alignment: WrapAlignment.center,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 0,
+                          children: <Widget>[
+                            _videoButton(
+                              icon: Icons.replay_10,
+                              tooltip: tr('뒤로 10초'),
+                              onPressed: () => _seekVideo(controller, -10),
+                            ),
+                            _videoButton(
+                              icon: value.isPlaying
+                                  ? Icons.pause_circle_filled
+                                  : Icons.play_circle_filled,
+                              tooltip: value.isPlaying ? '일시정지' : '재생',
+                              onPressed: () {
+                                if (value.isPlaying) {
+                                  _videoHideTimer?.cancel();
+                                  unawaited(controller.pause());
+                                } else {
+                                  unawaited(controller.play());
+                                  _scheduleVideoHide();
+                                }
+                              },
+                            ),
+                            _videoButton(
+                              icon: Icons.forward_10,
+                              tooltip: tr('앞으로 10초'),
+                              onPressed: () => _seekVideo(controller, 10),
+                            ),
+                            Container(
+                              height: 32,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0x66101010),
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              child: DropdownButtonHideUnderline(
+                                child: DropdownButton<double>(
+                                  value: _videoSpeed,
+                                  dropdownColor: const Color(0xEE101010),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                  ),
+                                  items:
+                                      const <double>[
+                                        0.5,
+                                        0.75,
+                                        1.0,
+                                        1.25,
+                                        1.5,
+                                        2.0,
+                                      ].map((double speed) {
+                                        return DropdownMenuItem<double>(
+                                          value: speed,
+                                          child: Text('${speed}x'),
+                                        );
+                                      }).toList(),
+                                  onChanged: (double? speed) {
+                                    if (speed == null) return;
+                                    setState(() => _videoSpeed = speed);
+                                    unawaited(
+                                      controller.setPlaybackSpeed(speed),
+                                    );
+                                  },
+                                ),
+                              ),
+                            ),
+                            _videoButton(
+                              icon: Icons.repeat,
+                              tooltip: tr('반복'),
+                              color: _videoLoop
+                                  ? const Color(0xFFE86F12)
+                                  : Colors.white,
+                              onPressed: () {
+                                setState(() => _videoLoop = !_videoLoop);
+                                unawaited(controller.setLooping(_videoLoop));
+                              },
+                            ),
+                            _videoButton(
+                              icon: _videoMuted
+                                  ? Icons.volume_off
+                                  : Icons.volume_up,
+                              tooltip: _videoMuted ? tr('소리 켜기') : tr('음소거'),
+                              color: _videoMuted
+                                  ? const Color(0xFFE86F12)
+                                  : Colors.white,
+                              onPressed: () {
+                                setState(() => _videoMuted = !_videoMuted);
+                                unawaited(
+                                  controller.setVolume(_videoMuted ? 0 : 1),
+                                );
+                              },
+                            ),
+                            _videoButton(
+                              icon: _videoFill
+                                  ? Icons.fit_screen
+                                  : Icons.aspect_ratio,
+                              tooltip: _videoFill ? tr('화면 맞춤') : tr('화면 채우기'),
+                              color: _videoFill
+                                  ? const Color(0xFFE86F12)
+                                  : Colors.white,
+                              onPressed: () =>
+                                  setState(() => _videoFill = !_videoFill),
+                            ),
+                            _videoSleepMenu(),
+                            _videoMoreMenu(),
+                          ],
+                        ),
+                        if (value.isBuffering)
+                          const Padding(
+                            padding: EdgeInsets.only(top: 2),
+                            child: SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                color: Colors.white54,
+                                strokeWidth: 2,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
-                ],
-              );
-            },
-          ),
-        ],
+                );
+              },
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -1,5 +1,57 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-13 00:38 1.122.0+149 빌드·설치 (MuMu 11)
+
+- 릴리스 APK 빌드(87.3MB) 후 `adb -s 127.0.0.1:16736 install -r` 성공. 앱 강제 종료 후 재실행.
+- 설치 확인: `versionName 1.122.0`, `versionCode 149`; 설정 화면 표기 `LAF Gallery · 1.122.0`.
+- 실기 확인: Custom 앱바가 상단 탭 바 아래에 표시되고, 테마 드롭다운이 `시스템`으로 통일됨. Settings 퀵카드/720dp 폭 정상.
+- 이전 `1.121.0+148` 대비 사용자 설정은 `install -r`로 보존.
+
+## 2026-11-13 00:15 Custom 탭 P2 정리 (완료, 위젯 검증)
+
+- Custom AppBar가 셸 상단 탭 바 높이(`ShellInsets`)를 존중하도록 수정. 탭 바에 제목이 가리지 않음.
+- 중복 `스크롤 방향` 행 제거, 테마 표기를 `시스템`으로 통일, `갤러리 행/열 개수`→`갤러리 열 개수`·부제 `N열`로 정리.
+- 좁은 폭에서 탭 라벨/`기본 화면` 제목이 단어 중간에서 줄바꿈하지 않도록 1줄 ellipsis 처리.
+- 확장 폭 2단의 오른쪽 옵션 목록을 720dp로 제한(바깥 941dp 중앙 정렬).
+- 검증: `flutter test test/custom_screen_test.dart` 13/13, `test/settings_screen_test.dart` 5/5 통과. 변경 파일 `flutter analyze` 0.
+- 실기 미검증: MuMu 미가동. `adaptive_shell_test` 2건은 11-11 홈 카드 개편으로 `Card` Finder가 낡아 실패(이번 변경과 무관).
+
+## 2026-11-12 21:30 화면비 매트릭스 재개 시도 (블로커, 미실행)
+
+- `adb devices` 빈 목록, MuMu 프로세스(`MuMuManager`/`MuMuNxDevice`)·`127.0.0.1:16xxx` 리스너 없음.
+- 지침대로 에뮬레이터 신규 기동 안 함 → 화면비 매트릭스 테스트 0건 실행.
+- 다음: MuMu instance 11 기동 + `adb connect 127.0.0.1:16736` 확인 후 `docs/UI_IMPROVEMENTS.md` 6.3 표의 9해상도 재측정.
+- 코드/문서/설정 변경 없음.
+
+## 2026-11-08 동영상 플레이어 P1 (완료, 실제 재생 미검증)
+
+- 구현: `VideoPositionStore`(`videoPos:<path>` ms; pause/dispose/영상 전환/5초 간격 저장, 5초~95%만 이어보기), `SettingsStore` 동영상 기본값 9종 + prefs 영속화, 완료 시 자동 다음 재생(한 영상 반복이 켜지면 동작 안 함), 잠자기 타이머(끔/15/30/60분, 만료 pause+SnackBar, dispose/전환 시 취소), 유틸리티 메뉴(다른 앱/경로 복사/정보/공유), 더블탭 초·자동 숨김 초·길게 2배속 설정화, Custom `동영상` 섹션(`custom_video_*` 키).
+- 검증: `flutter analyze lib` 새 오류 0(기존 warning/info 12건 유지). `test/video_position_store_test.dart`(신규 6건), `test/custom_screen_test.dart`(16건, 309~1280 폭 overflow 포함), `test/reading_mode_test.dart`(기본값 적용 포함), `test/reading_settings_test.dart` 통과.
+- 전체 `flutter test`: 병렬 실행에서 `gallery_mode` 4건이 부하 의존으로 흔들렸으나, `--concurrency=1` 직렬 실행 **620/620 통과**. `reading_*` 14건은 `SettingsStore.instanceOrNull` 가드로 수정 완료.
+- 실제 재생 미검증: 에뮬레이터 미가동으로 `VideoPlayerController.initialize`/재생/완료 감지→다음 페이지 자동 재생/잠자기 만료 pause/공유 시트/화면 채우기는 실기기에서 확인하지 못했다. 저장·복원 규칙, 설정 저장·적용, 다음 인덱스 판정은 단위/위젯 테스트로 검증.
+- 보존: Custom 탭 숨김 복구, 리더 기본값, `lastTabId`, `EntryView` ClipRect 변경 없음. 사용자 미디어/설정 파일 미변경(테스트는 mock prefs/temp 파일만 사용).
+
+## 2026-11-07 Custom 탭 실기 QA (완료, 코드 수정 없음)
+
+- 릴리스 `1.121.0+148` 빌드·설치 후 MuMu instance 11에서 Custom 탭 전체 기능을 조작.
+  논리 309×549~1280×800, 라이트/다크, 글자 1.0/1.15/1.3.
+- 결과: **P0 0 / P1 4 / P2 10**. 매트릭스 PASS 5 + 폭 기준 대체검증 2(가로 1024·1280은 MuMu 회전 제약).
+- P1: 숨긴 탭 앱 내 복구 불가, 리더 `2페이지`·`여백 자르기` 설정 무효(소비처 0),
+  `마지막 탭으로 시작`이 dispose에서만 저장되어 실사용 미동작, 엇갈림 양방 라벨 겹침.
+- P2: 중복 `스크롤 방향` 행, Custom AppBar가 탭 바에 가려짐, 테마/열 단위 표기 불일치,
+  309dp 단어 중간 줄바꿈, 12/24열 라벨 잘림, 1.3배 미지원(1.15 클램프), 타일 비율/간격/여백 옵션 부재 등.
+- 리포트: `docs/CUSTOM_QA_REPORT.md` · 증거: `docs/test_evidence/custom-qa-2026-11-07/`
+- 원복: prefs 원본 복원, `wm size/density reset`(540×960@220), font_scale 1.0,
+  `root_permission=false`, VM 종료. 테스트 미디어(`qa_comic*.cbz`) 삭제.
+- 검증: 코드 수정 0건, `flutter analyze` 18건(전부 기존 test 경고). 릴리스 APK 스모크 통과.
+
+## 2026-11-07 책 갤러리 계층화 (완료, 실기 미검증)
+
+- 갤러리모드의 책 파일은 `BookGalleryScreen`으로 직접 열고, 아카이브 경로와 PDF 100페이지 단위로 폴더 탐색한다. `startPage`는 해당 묶음을 열어 페이지를 표시한다.
+- 확인: 변경 파일 `flutter analyze` 0건, 전체 `flutter test` 602건 통과.
+- 실제 앱 빌드·실기 테스트는 요청 범위에서 제외. 테스트 미디어는 임시 폴더 사용; 사용자 미디어·설정은 변경하지 않음.
+
+
 ## 2026-11-05 P1/P2 UI 개선 라운드 (완료)
 
 - 사용자 결정: 화면비 개선안 **P1 5건 + P2 3건 전부 적용**.
@@ -42,6 +94,14 @@
 - 수정 2: FTP 동시 다운로드 시 한 제어 연결에 PASV가 중복 발행돼 SIZE 응답이 뒤섞이던 문제. `FtpRemoteClient` 제어 명령 직렬화로 해결, pyftpdlib 실서버로 이미지 열기·페이지 넘김 확인.
 - 수정 3: MEGA 링크 모드 `-9`를 계정 오류가 아닌 "유효하지 않은 링크"로 안내. 단위 테스트·실기 확인.
 - `flutter analyze`: 변경 파일 0건(전체 20건은 기존 test 경고). `flutter test`: 575건 전부 통과.
+
+## 2026-11-08 Custom QA P1 수정
+
+- 숨긴 탭을 Custom 목록에 흐리게 남겨 스위치로 복구 가능하게 함(`tabOrder` 전체 순회). 회귀 테스트 추가.
+- `readerTwoPage`/`readerCrop`을 저장값 없는 새 콘텐츠에만 기본값으로 적용. 콘텐츠별 저장값은 보존. 회귀 테스트 추가.
+- `lastTabId`를 탭 선택/스와이프 즉시 저장(강제 종료 대비).
+- 모자이크 타일 본체를 `ClipRect`로 잘라 라벨이 이웃 타일 밖으로 새지 않게 함.
+- `flutter analyze lib`: 새 오류 0(기존 경고 12). 관련 테스트 `custom_screen_test`/`reading_mode_test`/`entry_view_*` **66건 통과**.
 
 ## 다음
 

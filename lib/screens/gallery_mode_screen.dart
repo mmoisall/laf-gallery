@@ -21,6 +21,7 @@ import '../data/local_fs.dart';
 import '../data/path_utils.dart';
 import '../data/platform_kind.dart';
 import '../data/local_sort.dart';
+
 import 'package:share_plus/share_plus.dart';
 
 import '../data/net_fs_source.dart';
@@ -29,13 +30,14 @@ import '../data/text_preview.dart';
 import '../data/thumb_cache.dart';
 import '../widgets.dart' show ScrollChromeController;
 import '../widgets/breakpoints.dart';
+import '../widgets/shortcut_settings_dialog.dart';
 import '../widgets/chrome_insets.dart';
 import '../widgets/entry_chrome.dart';
 import '../widgets/entry_view.dart';
 import '../widgets/shell_insets.dart';
 import '../widgets/gallery_scrubber.dart';
 import '../widgets/tab_stack.dart';
-import 'book_preview_screen.dart';
+import 'book_gallery_screen.dart';
 import 'reading_mode_screen.dart';
 
 /// 갤러리모드가 그리는 항목 하나(폴더 또는 파일).
@@ -432,9 +434,6 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
   /// 스크러버를 잡고 있는 동안인가(그리드 스크롤 잠금 + 비율 반영 보류).
   bool _scrubbing = false;
 
-  /// 훑는 동안 미뤄 둔 비율 반영이 있는가(손을 떼면 한 번에 다시 그린다).
-  bool _aspectsPending = false;
-
   /// 훑는 동안 레이아웃이 쓰는 비율 스냅샷.
   ///
   /// 훑는 중에는 새로 잰 비율을 레이아웃에 쓰지 않는다(항목 높이가 바뀌면
@@ -473,7 +472,6 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
   /// 비율 변화를 화면에 반영한다. 스크러버로 훑는 중에는 미룬다.
   void _refreshAspects() {
     if (_scrubbing) {
-      _aspectsPending = true;
       return;
     }
     if (!mounted) return;
@@ -495,7 +493,6 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
         _frozenAspects = Map<String, double>.of(_aspects);
       } else {
         _frozenAspects = null;
-        _aspectsPending = false;
         _scanEmptyFolders();
         _queueScrubberSync();
       }
@@ -522,7 +519,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
   final Map<String, Future<String?>> _localPaths = <String, Future<String?>>{};
 
   /// 원격 썸네일(경로|목표 크기)별 요청. 진행 중/완료 결과를 공유한다.
-  final Map<String, Future<String?>> _remoteThumbs = <String, Future<String?>>{};
+  final Map<String, Future<String?>> _remoteThumbs =
+      <String, Future<String?>>{};
   final Map<String, Future<String?>> _covers = <String, Future<String?>>{};
   final Map<String, Future<TextPreviewData?>> _texts =
       <String, Future<TextPreviewData?>>{};
@@ -1283,8 +1281,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
       );
       if (cached != null) return cached;
       try {
-        final String? got = await src.readToCache(path, name);
-        if (got == null) return null;
+        final String got = await src.readToCache(path, name);
         return await ThumbDiskCache.instance.put(
           path,
           got,
@@ -1342,7 +1339,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
     );
   }
 
-  /// 책 파일은 미리보기 화면으로 연다(거기서 리딩/갤러리모드로 이어진다).
+  /// 책 파일은 갤러리모드 페이지 화면으로 연다.
   Future<void> _openBookFile(GalleryEntry entry) async {
     final String? local = await _localPathOf(entry.path, entry.name);
     if (local == null) {
@@ -1350,7 +1347,13 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
       return;
     }
     if (!mounted) return;
-    await showBookPreview(context, path: local, name: entry.name);
+    _push(
+      BookGalleryScreen(
+        path: local,
+        name: entry.name,
+        breadcrumb: _current.name,
+      ),
+    );
   }
 
   /// 텍스트 파일은 리딩모드(한 항목)로 연다.
@@ -1586,6 +1589,12 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
       _toast(tr('이 기기에서는 홈 화면 바로가기를 지원하지 않습니다'));
       return;
     }
+    final PinnedOpenMode? mode = await showShortcutModeDialog(
+      context,
+      name: list.first.name,
+      isFolder: list.first.isDir,
+    );
+    if (!mounted || mode == null) return;
     int ok = 0;
     for (final GalleryEntry e in list) {
       bool pinned = false;
@@ -1593,7 +1602,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
         pinned = await ExternalOpen.pinShortcut(
           filePath: e.path,
           label: e.name,
-          target: 'laf',
+          target: mode == PinnedOpenMode.external ? 'external' : 'laf',
+          mode: mode,
           mimeType: e.isDir ? null : mimeTypeForName(e.name),
         );
       } catch (_) {
@@ -1686,9 +1696,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
     _toast(
       failed == 0
           ? (move ? tr('이동했습니다') : tr('복사했습니다'))
-          : (move
-                    ? tr('{n}개 항목을 옮기지 못했습니다')
-                    : tr('{n}개 항목을 복사하지 못했습니다'))
+          : (move ? tr('{n}개 항목을 옮기지 못했습니다') : tr('{n}개 항목을 복사하지 못했습니다'))
                 .replaceAll('{n}', '\$failed'),
     );
   }
@@ -1715,6 +1723,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
     await SharePlus.instance.share(ShareParams(files: files));
     if (mounted) _exitSelect();
   }
+
   Future<void> _actDelete() async {
     final List<GalleryEntry> list = _selectedEntries();
     final LocalFsSource? src = _source;
@@ -1995,218 +2004,229 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
           body: KeyedSubtree(
             key: chromeMetrics.bodyKey,
             child: NotificationListener<ScrollNotification>(
-            onNotification: (ScrollNotification n) {
-              widget.chrome.handle(n);
-              return false;
-            },
-            child: NotificationListener<ScrollMetricsNotification>(
-              // 스크롤할 것이 없으면 바를 다시 보여준다(숨으면 되돌릴 수 없으므로).
-              // 레이아웃 도중 상태를 바꾸면 바가 겹쳐 보이므로 프레임 뒤로 미룬다.
-              onNotification: (ScrollMetricsNotification n) {
-                _queueScrubberSync();
-                // 자동 표시는 폴더마다 한 번만(사용자가 숨긴 상태를 되돌리지 않게).
-                if (n.metrics.maxScrollExtent <= 0 && !_autoShownChrome) {
-                  _autoShownChrome = true;
-                  WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-                    if (mounted) widget.chrome.show();
-                  });
-                }
+              onNotification: (ScrollNotification n) {
+                widget.chrome.handle(n);
                 return false;
               },
-              child: !hasSource
-                  ? _Setup(
-                      busy: _setupBusy,
-                      onDirect: _enableDirect,
-                      onSaf: _pickSafFolder,
-                    )
-                  : Column(
-                      children: <Widget>[
-                        if (_loading)
-                          const LinearProgressIndicator(minHeight: 2),
-                        if (_error != null)
-                          Padding(
-                            padding: const EdgeInsets.all(16),
-                            child: Text(
-                              _error!,
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.error,
+              child: NotificationListener<ScrollMetricsNotification>(
+                // 스크롤할 것이 없으면 바를 다시 보여준다(숨으면 되돌릴 수 없으므로).
+                // 레이아웃 도중 상태를 바꾸면 바가 겹쳐 보이므로 프레임 뒤로 미룬다.
+                onNotification: (ScrollMetricsNotification n) {
+                  _queueScrubberSync();
+                  // 자동 표시는 폴더마다 한 번만(사용자가 숨긴 상태를 되돌리지 않게).
+                  if (n.metrics.maxScrollExtent <= 0 && !_autoShownChrome) {
+                    _autoShownChrome = true;
+                    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+                      if (mounted) widget.chrome.show();
+                    });
+                  }
+                  return false;
+                },
+                child: !hasSource
+                    ? _Setup(
+                        busy: _setupBusy,
+                        onDirect: _enableDirect,
+                        onSaf: _pickSafFolder,
+                      )
+                    : Column(
+                        children: <Widget>[
+                          if (_loading)
+                            const LinearProgressIndicator(minHeight: 2),
+                          if (_error != null)
+                            Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Text(
+                                _error!,
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.error,
+                                ),
                               ),
                             ),
-                          ),
-                        Expanded(
-                          // 빈 곳 탭으로 선택모드를 끝내는 일은 [Listener]가 직접
-                          // 판정한다(겉도는 TapGestureRecognizer는 핀치 인식기에
-                          // 아레나를 뺏겨 아예 불리지 않는다).
-                          child: Stack(
-                            children: <Widget>[
-                              Positioned.fill(
-                                child: RawGestureDetector(
-                                  behavior: HitTestBehavior.opaque,
-                                  gestures: _holdGestures(),
-                                  child: Listener(
-                                    behavior: HitTestBehavior.translucent,
-                                    onPointerDown: _onPointerDown,
-                                    onPointerMove: _onPointerMove,
-                                    onPointerUp: _onPointerUp,
-                                    onPointerCancel: _onPointerUp,
-                                    child: LayoutBuilder(
-                                      builder:
-                                          (
-                                            BuildContext viewContext,
-                                            BoxConstraints constraints,
-                                          ) {
-                                            final SettingsStore settings =
-                                                SettingsStore.instance;
-                                            final EntryViewMode mode =
-                                                settings.entryViewMode;
-                                            final int columns = galleryColumnsFor(
-                                              windowClassOf(
-                                                MediaQuery.sizeOf(
-                                                  context,
-                                                ).width,
-                                              ),
-                                              configured: settings.entryColumns,
-                                            );
-                                            final Axis axis =
-                                                settings.galleryAxis ==
-                                                    GalleryAxis.horizontal
-                                                ? Axis.horizontal
-                                                : Axis.vertical;
-                                            final StaggerKind kind =
-                                                settings.entryStaggerKind;
-                                            // 스크롤 영역의 위 여백은 앱바(경로 줄 포함) 아래까지.
-                                            final EdgeInsets bars = chromeBars;
-                                            // 스크롤할 것이 없으면(항목 적은 폴더) 내용 시작점을
-                                            // 바 아래로 붙여 경로 줄이 내용을 가리지 않게 한다.
-                                            final bool canScroll = _canScrub;
-                                            final EdgeInsets padding =
-                                                canScroll ? bars : EdgeInsets.zero;
-                                            final List<EntryItem> items =
-                                                _entryItems(visible);
-                                            _captureScrubberIndex(
-                                              entries: visible,
-                                              items: items,
-                                              mode: mode,
-                                              columns: columns,
-                                              staggerKind: kind,
-                                              axis: axis,
-                                              viewportSize: constraints.biggest,
-                                              scrollPadding: padding,
-                                            );
-                                            return Padding(
-                                              padding: canScroll
-                                                  ? EdgeInsets.zero
-                                                  : bars,
-                                              child: EntryView(
-                                              controller: _scroll,
-                                              scrollPadding: padding,
-                                              mode: mode,
-                                              columns: columns,
-                                              axis: axis,
-                                              staggerKind: kind,
-                                              aspectTiles:
-                                                  settings.galleryAspectTiles,
-                                              labelFontScale: SettingsStore
-                                                  .instance
-                                                  .galleryLabelFontScale,
-                                              onZoomIn: settings.zoomInEntries,
-                                              onZoomOut:
-                                                  settings.zoomOutEntries,
-                                              empty: Center(
-                                                child: Text(
-                                                  widget.mediaOnly
-                                                      ? tr('미디어가 없습니다')
-                                                      : tr('항목이 없습니다'),
-                                                ),
-                                              ),
-                                              tileRadius: 0,
-                                              scrollLocked: _scrubbing,
-                                              tileKey: _tileKeyOf,
-                                              invertLabelOnBright:
-                                                  settings.invertLabelOnBright,
-                                              thumbBuilder:
-                                                  (
-                                                    EntryItem item,
-                                                    double extent,
-                                                  ) {
-                                                    final GalleryEntry e =
-                                                        byId[item.id] ??
-                                                        GalleryEntry(
-                                                          name: item.title,
-                                                          path: item.id,
-                                                          isDir: false,
+                          Expanded(
+                            // 빈 곳 탭으로 선택모드를 끝내는 일은 [Listener]가 직접
+                            // 판정한다(겉도는 TapGestureRecognizer는 핀치 인식기에
+                            // 아레나를 뺏겨 아예 불리지 않는다).
+                            child: Stack(
+                              children: <Widget>[
+                                Positioned.fill(
+                                  child: RawGestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    gestures: _holdGestures(),
+                                    child: Listener(
+                                      behavior: HitTestBehavior.translucent,
+                                      onPointerDown: _onPointerDown,
+                                      onPointerMove: _onPointerMove,
+                                      onPointerUp: _onPointerUp,
+                                      onPointerCancel: _onPointerUp,
+                                      child: LayoutBuilder(
+                                        builder:
+                                            (
+                                              BuildContext viewContext,
+                                              BoxConstraints constraints,
+                                            ) {
+                                              final SettingsStore settings =
+                                                  SettingsStore.instance;
+                                              final EntryViewMode mode =
+                                                  settings.entryViewMode;
+                                              final int columns =
+                                                  galleryColumnsFor(
+                                                    windowClassOf(
+                                                      MediaQuery.sizeOf(context)
+                                                          .width,
+                                                    ),
+                                                    configured:
+                                                        settings.entryColumns,
+                                                  );
+                                              final Axis axis =
+                                                  settings.galleryAxis ==
+                                                      GalleryAxis.horizontal
+                                                  ? Axis.horizontal
+                                                  : Axis.vertical;
+                                              final StaggerKind kind =
+                                                  settings.entryStaggerKind;
+                                              // 스크롤 영역의 위 여백은 앱바(경로 줄 포함) 아래까지.
+                                              final EdgeInsets bars =
+                                                  chromeBars;
+                                              // 스크롤할 것이 없으면(항목 적은 폴더) 내용 시작점을
+                                              // 바 아래로 붙여 경로 줄이 내용을 가리지 않게 한다.
+                                              final bool canScroll = _canScrub;
+                                              final EdgeInsets padding =
+                                                  canScroll
+                                                  ? bars
+                                                  : EdgeInsets.zero;
+                                              final List<EntryItem> items =
+                                                  _entryItems(visible);
+                                              _captureScrubberIndex(
+                                                entries: visible,
+                                                items: items,
+                                                mode: mode,
+                                                columns: columns,
+                                                staggerKind: kind,
+                                                axis: axis,
+                                                viewportSize:
+                                                    constraints.biggest,
+                                                scrollPadding: padding,
+                                              );
+                                              return Padding(
+                                                padding: canScroll
+                                                    ? EdgeInsets.zero
+                                                    : bars,
+                                                child: EntryView(
+                                                  controller: _scroll,
+                                                  scrollPadding: padding,
+                                                  mode: mode,
+                                                  columns: columns,
+                                                  axis: axis,
+                                                  staggerKind: kind,
+                                                  aspectTiles: settings
+                                                      .galleryAspectTiles,
+                                                  labelFontScale: SettingsStore
+                                                      .instance
+                                                      .galleryLabelFontScale,
+                                                  onZoomIn:
+                                                      settings.zoomInEntries,
+                                                  onZoomOut:
+                                                      settings.zoomOutEntries,
+                                                  empty: Center(
+                                                    child: Text(
+                                                      widget.mediaOnly
+                                                          ? tr('미디어가 없습니다')
+                                                          : tr('항목이 없습니다'),
+                                                    ),
+                                                  ),
+                                                  tileRadius: 0,
+                                                  scrollLocked: _scrubbing,
+                                                  tileKey: _tileKeyOf,
+                                                  invertLabelOnBright: settings
+                                                      .invertLabelOnBright,
+                                                  thumbBuilder:
+                                                      (
+                                                        EntryItem item,
+                                                        double extent,
+                                                      ) {
+                                                        final GalleryEntry e =
+                                                            byId[item.id] ??
+                                                            GalleryEntry(
+                                                              name: item.title,
+                                                              path: item.id,
+                                                              isDir: false,
+                                                            );
+                                                        return _thumb(
+                                                          viewContext,
+                                                          e,
+                                                          extent,
                                                         );
-                                                    return _thumb(
-                                                      viewContext,
-                                                      e,
-                                                      extent,
-                                                    );
-                                                  },
-                                              items: items,
-                                            ),
-                                            );
-                                          },
+                                                      },
+                                                  items: items,
+                                                ),
+                                              );
+                                            },
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                              // 빠른 이동용 스크러버(스크롤할 것이 있을 때만).
-                              if (_canScrub && !_selecting)
-                                Builder(
-                                  builder: (BuildContext context) {
-                                    final bool horizontal =
-                                        SettingsStore.instance.galleryAxis ==
-                                        GalleryAxis.horizontal;
-                                    return scrubberHost(
-                                      key: const Key('gallery_scrubber_host'),
-                                      axis: horizontal
-                                          ? Axis.horizontal
-                                          : Axis.vertical,
-                                      context: context,
-                                      // 레일 근처만 터치를 받게 해 그리드 아이템 클릭을
-                                      // 가로막지 않는다(라벨은 그대로 그려진다).
-                                      child: Align(
-                                        alignment: horizontal
-                                            ? Alignment.bottomCenter
-                                            : Alignment.centerRight,
-                                        child: SizedBox(
-                                          width: horizontal ? null : 72,
-                                          height: horizontal ? 72 : null,
-                                          child: AnimatedBuilder(
-                                            animation: _scroll,
-                                            builder: (BuildContext context,
-                                                    Widget? _) =>
-                                                GalleryScrubber(
-                                              key: const Key('gallery_scrubber'),
-                                              axis: horizontal
-                                                  ? Axis.horizontal
-                                                  : Axis.vertical,
-                                              position: _scrollFraction,
-                                              minSpan: _scrollViewSpan,
-                                              unitLabels: _scrubUnits,
-                                              unitForSpan: _unitForSpan,
-                                              labelFor: _scrubLabel,
-                                              ticksFor: _scrubTicks,
-                                              onJump: _jumpToFraction,
-                                              onStep: _stepScreen,
-                                              railScrollController: _scroll,
-                                              // 스크러버를 잡는 동안 탭 스와이프와
-                                              // 그리드 스크롤을 함께 잠근다(서로 밀어내며 떨리는 것 방지).
-                                              onSwipeBlock: _setScrubbing,
+                                // 빠른 이동용 스크러버(스크롤할 것이 있을 때만).
+                                if (_canScrub && !_selecting)
+                                  Builder(
+                                    builder: (BuildContext context) {
+                                      final bool horizontal =
+                                          SettingsStore.instance.galleryAxis ==
+                                          GalleryAxis.horizontal;
+                                      return scrubberHost(
+                                        key: const Key('gallery_scrubber_host'),
+                                        axis: horizontal
+                                            ? Axis.horizontal
+                                            : Axis.vertical,
+                                        context: context,
+                                        // 레일 근처만 터치를 받게 해 그리드 아이템 클릭을
+                                        // 가로막지 않는다(라벨은 그대로 그려진다).
+                                        child: Align(
+                                          alignment: horizontal
+                                              ? Alignment.bottomCenter
+                                              : Alignment.centerRight,
+                                          child: SizedBox(
+                                            width: horizontal ? null : 72,
+                                            height: horizontal ? 72 : null,
+                                            child: AnimatedBuilder(
+                                              animation: _scroll,
+                                              builder:
+                                                  (
+                                                    BuildContext context,
+                                                    Widget? _,
+                                                  ) => GalleryScrubber(
+                                                    key: const Key(
+                                                      'gallery_scrubber',
+                                                    ),
+                                                    axis: horizontal
+                                                        ? Axis.horizontal
+                                                        : Axis.vertical,
+                                                    position: _scrollFraction,
+                                                    minSpan: _scrollViewSpan,
+                                                    unitLabels: _scrubUnits,
+                                                    unitForSpan: _unitForSpan,
+                                                    labelFor: _scrubLabel,
+                                                    ticksFor: _scrubTicks,
+                                                    onJump: _jumpToFraction,
+                                                    onStep: _stepScreen,
+                                                    railScrollController:
+                                                        _scroll,
+                                                    // 스크러버를 잡는 동안 탭 스와이프와
+                                                    // 그리드 스크롤을 함께 잠근다(서로 밀어내며 떨리는 것 방지).
+                                                    onSwipeBlock: _setScrubbing,
+                                                  ),
                                             ),
                                           ),
                                         ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                            ],
+                                      );
+                                    },
+                                  ),
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
+                        ],
+                      ),
+              ),
             ),
-          ),
           ),
           bottomNavigationBar: hasSource && !_selecting
               ? KeyedSubtree(
@@ -2310,9 +2330,7 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
         tooltip: tr('선택 해제'),
         onPressed: _exitSelect,
       ),
-      title: Text(
-        tr('{n}개 선택').replaceAll('{n}', '${_selected.length}'),
-      ),
+      title: Text(tr('{n}개 선택').replaceAll('{n}', '${_selected.length}')),
       actions: <Widget>[
         IconButton(
           tooltip: tr('즐겨찾기'),
@@ -2666,158 +2684,157 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
                       // 툴바 가로 스크롤이 상하단 바 숨김을 건드리지 않게 막는다.
                       onNotification: (ScrollNotification _) => true,
                       child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: <Widget>[
-                          _toolIcon(
-                            label: tr('검색'),
-                            icon: _searching ? Icons.close : Icons.search,
-                            onPressed: () {
-                              setState(() {
-                                _searching = !_searching;
-                                if (!_searching) {
-                                  _searchCtrl.clear();
-                                  _query = '';
-                                }
-                              });
-                            },
-                          ),
-                          // 로컬 소스(내 기기/SAF)에서만 폴더를 만들 수 있다.
-                          if (_canMutate)
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: <Widget>[
                             _toolIcon(
-                              label: tr('새 폴더'),
-                              icon: Icons.create_new_folder_outlined,
-                              tooltip: tr('이 폴더에 새 폴더 만들기'),
-                              onPressed: _actNewFolder,
+                              label: tr('검색'),
+                              icon: _searching ? Icons.close : Icons.search,
+                              onPressed: () {
+                                setState(() {
+                                  _searching = !_searching;
+                                  if (!_searching) {
+                                    _searchCtrl.clear();
+                                    _query = '';
+                                  }
+                                });
+                              },
                             ),
-                          tileViewButton(
-                            s,
-                            onSelected: (_) => _syncFolderViewPrefs(),
-                          ),
-                          _toolIcon(
-                            label: s.galleryAxis == GalleryAxis.vertical
-                                ? tr('세로 스크롤')
-                                : tr('가로 스크롤'),
-                            icon: s.galleryAxis == GalleryAxis.vertical
-                                ? Icons.swap_vert
-                                : Icons.swap_horiz,
-                            tooltip: s.galleryAxis == GalleryAxis.vertical
-                                ? tr('스크롤 방향: 세로 (누르면 가로)')
-                                : tr('스크롤 방향: 가로 (누르면 세로)'),
-                            onPressed: () => s.setGalleryAxis(
-                              s.galleryAxis == GalleryAxis.vertical
-                                  ? GalleryAxis.horizontal
-                                  : GalleryAxis.vertical,
+                            // 로컬 소스(내 기기/SAF)에서만 폴더를 만들 수 있다.
+                            if (_canMutate)
+                              _toolIcon(
+                                label: tr('새 폴더'),
+                                icon: Icons.create_new_folder_outlined,
+                                tooltip: tr('이 폴더에 새 폴더 만들기'),
+                                onPressed: _actNewFolder,
+                              ),
+                            tileViewButton(
+                              s,
+                              onSelected: (_) => _syncFolderViewPrefs(),
                             ),
-                          ),
-                          PopupMenuButton<String>(
-                            icon: const Icon(Icons.sort),
-                            tooltip: tr('정렬'),
-                            onSelected: (String v) {
-                              if (v == 'asc' || v == 'desc') {
-                                _setSort(asc: v == 'asc');
-                              } else {
-                                _setSort(by: _sortByForValue(v));
-                              }
-                            },
-                            itemBuilder: (BuildContext context) =>
-                                <PopupMenuEntry<String>>[
-                                  CheckedPopupMenuItem<String>(
-                                    value: 'name',
-                                    checked: _sortBy == LocalSortBy.name,
-                                    child: Text(tr('이름')),
-                                  ),
-                                  CheckedPopupMenuItem<String>(
-                                    value: 'size',
-                                    checked: _sortBy == LocalSortBy.size,
-                                    child: Text(tr('크기')),
-                                  ),
-                                  CheckedPopupMenuItem<String>(
-                                    value: 'type',
-                                    checked: _sortBy == LocalSortBy.type,
-                                    child: Text(tr('종류')),
-                                  ),
-                                  CheckedPopupMenuItem<String>(
-                                    value: 'date',
-                                    checked: _sortBy == LocalSortBy.date,
-                                    child: Text(tr('수정된 날짜')),
-                                  ),
-                                  CheckedPopupMenuItem<String>(
-                                    value: 'created',
-                                    checked: _sortBy == LocalSortBy.created,
-                                    child: Text(tr('생성된 날짜')),
-                                  ),
-                                  const PopupMenuDivider(),
-                                  CheckedPopupMenuItem<String>(
-                                    value: 'asc',
-                                    checked: _sortAsc,
-                                    child: Text(tr('오름차순')),
-                                  ),
-                                  CheckedPopupMenuItem<String>(
-                                    value: 'desc',
-                                    checked: !_sortAsc,
-                                    child: Text(tr('내림차순')),
-                                  ),
-                                ],
-                          ),
-                          _toolIcon(
-                            label: tr('줌 아웃'),
-                            icon: Icons.zoom_out,
-                            onPressed: () {
-                              s.zoomOutEntries();
-                              _syncFolderViewPrefs();
-                            },
-                          ),
-                          _toolIcon(
-                            label: tr('줌 인'),
-                            icon: Icons.zoom_in,
-                            onPressed: () {
-                              s.zoomInEntries();
-                              _syncFolderViewPrefs();
-                            },
-                          ),
-                          _toolIcon(
-                            label: s.galleryContentLabels
-                                ? tr('라벨 끄기')
-                                : tr('라벨 켜기'),
-                            icon: s.galleryContentLabels
-                                ? Icons.label
-                                : Icons.label_off_outlined,
-                            tooltip: s.galleryContentLabels
-                                ? tr('사진·동영상 라벨 끄기')
-                                : tr('사진·동영상 라벨 켜기'),
-                            onPressed: () => s.setGalleryContentLabels(
-                              !s.galleryContentLabels,
+                            _toolIcon(
+                              label: s.galleryAxis == GalleryAxis.vertical
+                                  ? tr('세로 스크롤')
+                                  : tr('가로 스크롤'),
+                              icon: s.galleryAxis == GalleryAxis.vertical
+                                  ? Icons.swap_vert
+                                  : Icons.swap_horiz,
+                              tooltip: s.galleryAxis == GalleryAxis.vertical
+                                  ? tr('스크롤 방향: 세로 (누르면 가로)')
+                                  : tr('스크롤 방향: 가로 (누르면 세로)'),
+                              onPressed: () => s.setGalleryAxis(
+                                s.galleryAxis == GalleryAxis.vertical
+                                    ? GalleryAxis.horizontal
+                                    : GalleryAxis.vertical,
+                              ),
                             ),
-                          ),
-                          _toolIcon(
-                            label: tr('폴더/파일 분리'),
-                            icon: s.gallerySplitFolders
-                                ? Icons.folder_copy
-                                : Icons.folder_copy_outlined,
-                            onPressed: () => s.setGallerySplitFolders(
-                              !s.gallerySplitFolders,
+                            PopupMenuButton<String>(
+                              icon: const Icon(Icons.sort),
+                              tooltip: tr('정렬'),
+                              onSelected: (String v) {
+                                if (v == 'asc' || v == 'desc') {
+                                  _setSort(asc: v == 'asc');
+                                } else {
+                                  _setSort(by: _sortByForValue(v));
+                                }
+                              },
+                              itemBuilder: (BuildContext context) =>
+                                  <PopupMenuEntry<String>>[
+                                    CheckedPopupMenuItem<String>(
+                                      value: 'name',
+                                      checked: _sortBy == LocalSortBy.name,
+                                      child: Text(tr('이름')),
+                                    ),
+                                    CheckedPopupMenuItem<String>(
+                                      value: 'size',
+                                      checked: _sortBy == LocalSortBy.size,
+                                      child: Text(tr('크기')),
+                                    ),
+                                    CheckedPopupMenuItem<String>(
+                                      value: 'type',
+                                      checked: _sortBy == LocalSortBy.type,
+                                      child: Text(tr('종류')),
+                                    ),
+                                    CheckedPopupMenuItem<String>(
+                                      value: 'date',
+                                      checked: _sortBy == LocalSortBy.date,
+                                      child: Text(tr('수정된 날짜')),
+                                    ),
+                                    CheckedPopupMenuItem<String>(
+                                      value: 'created',
+                                      checked: _sortBy == LocalSortBy.created,
+                                      child: Text(tr('생성된 날짜')),
+                                    ),
+                                    const PopupMenuDivider(),
+                                    CheckedPopupMenuItem<String>(
+                                      value: 'asc',
+                                      checked: _sortAsc,
+                                      child: Text(tr('오름차순')),
+                                    ),
+                                    CheckedPopupMenuItem<String>(
+                                      value: 'desc',
+                                      checked: !_sortAsc,
+                                      child: Text(tr('내림차순')),
+                                    ),
+                                  ],
                             ),
-                          ),
-                          _toolIcon(
-                            label: _aspectTilesOn(s)
-                                ? tr('타일 모양: 원본 비율')
-                                : tr('타일 모양: 정사각형'),
-                            icon: _aspectTilesOn(s)
-                                ? Icons.aspect_ratio
-                                : Icons.crop_square,
-                            tooltip: _aspectTilesOn(s)
-                                ? tr('타일 모양: 정사각형으로')
-                                : tr('타일 모양: 원본 비율로'),
-                            onPressed: () => s.setGalleryAspectTiles(
-                              !_aspectTilesOn(s),
+                            _toolIcon(
+                              label: tr('줌 아웃'),
+                              icon: Icons.zoom_out,
+                              onPressed: () {
+                                s.zoomOutEntries();
+                                _syncFolderViewPrefs();
+                              },
                             ),
-                          ),
-                        ],
-                      ),
-                      ),
+                            _toolIcon(
+                              label: tr('줌 인'),
+                              icon: Icons.zoom_in,
+                              onPressed: () {
+                                s.zoomInEntries();
+                                _syncFolderViewPrefs();
+                              },
+                            ),
+                            _toolIcon(
+                              label: s.galleryContentLabels
+                                  ? tr('라벨 끄기')
+                                  : tr('라벨 켜기'),
+                              icon: s.galleryContentLabels
+                                  ? Icons.label
+                                  : Icons.label_off_outlined,
+                              tooltip: s.galleryContentLabels
+                                  ? tr('사진·동영상 라벨 끄기')
+                                  : tr('사진·동영상 라벨 켜기'),
+                              onPressed: () => s.setGalleryContentLabels(
+                                !s.galleryContentLabels,
+                              ),
+                            ),
+                            _toolIcon(
+                              label: tr('폴더/파일 분리'),
+                              icon: s.gallerySplitFolders
+                                  ? Icons.folder_copy
+                                  : Icons.folder_copy_outlined,
+                              onPressed: () => s.setGallerySplitFolders(
+                                !s.gallerySplitFolders,
+                              ),
+                            ),
+                            _toolIcon(
+                              label: _aspectTilesOn(s)
+                                  ? tr('타일 모양: 원본 비율')
+                                  : tr('타일 모양: 정사각형'),
+                              icon: _aspectTilesOn(s)
+                                  ? Icons.aspect_ratio
+                                  : Icons.crop_square,
+                              tooltip: _aspectTilesOn(s)
+                                  ? tr('타일 모양: 정사각형으로')
+                                  : tr('타일 모양: 원본 비율로'),
+                              onPressed: () =>
+                                  s.setGalleryAspectTiles(!_aspectTilesOn(s)),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
+                  ),
                   Padding(
                     padding: const EdgeInsets.only(right: 12),
                     child: Text(
