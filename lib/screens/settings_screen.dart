@@ -5,11 +5,12 @@ import '../data/settings_store.dart';
 import '../widgets/breakpoints.dart';
 import '../widgets/settings_controls.dart';
 import 'custom_screen.dart';
+import 'display_settings_screen.dart';
 
 /// 시스템·언어·네트워크·캐시·정보 설정.
 ///
-/// 보이는 방식(테마·탭·갤러리·라벨·리더·미리보기)은 [CustomScreen]에서
-/// 바꾼다. 여기서는 자주 쓰는 시스템 설정을 퀵 카드로 모은다.
+/// 표시 설정은 [DisplaySettingsScreen]에서 분류별로 열고, 홈·탭 구성은
+/// [CustomScreen]에서 직접 만진다.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -58,6 +59,26 @@ class SettingsScreen extends StatelessWidget {
     if (picked != null) s.setAppLanguage(picked);
   }
 
+  Widget _settingsLink(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String subtitle,
+    required int section,
+  }) {
+    return ListTile(
+      leading: Icon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+      trailing: const Icon(Icons.chevron_right),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => DisplaySettingsScreen(initialSection: section),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final SettingsStore s = SettingsStore.instance;
@@ -80,7 +101,7 @@ class SettingsScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
                   child: Text(
-                    'LAF Gallery · 1.122.0',
+                    'LAF Gallery · 1.123.0',
                     style: TextStyle(
                       fontSize: 12,
                       color: scheme.onSurfaceVariant,
@@ -112,12 +133,9 @@ class SettingsScreen extends StatelessWidget {
                             icon: Icons.history,
                             accent: const Color(0xFFF2A93B),
                             title: tr('그 외 파일도 기록'),
-                            subtitle: s.recordOtherFiles
-                                ? tr('켜짐')
-                                : tr('꺼짐'),
-                            onTap: () => s.setRecordOtherFiles(
-                              !s.recordOtherFiles,
-                            ),
+                            subtitle: s.recordOtherFiles ? tr('켜짐') : tr('꺼짐'),
+                            onTap: () =>
+                                s.setRecordOtherFiles(!s.recordOtherFiles),
                             trailing: Switch.adaptive(
                               value: s.recordOtherFiles,
                               onChanged: s.setRecordOtherFiles,
@@ -128,10 +146,10 @@ class SettingsScreen extends StatelessWidget {
                           width: width,
                           child: SettingsQuickCard(
                             key: const Key('settings_open_custom'),
-                            icon: Icons.tune,
+                            icon: Icons.dashboard_customize_outlined,
                             accent: const Color(0xFF9B7BFF),
-                            title: tr('커스텀 구성 열기'),
-                            subtitle: tr('테마·탭·갤러리·라벨·리더'),
+                            title: tr('홈·탭 구성'),
+                            subtitle: tr('카드·탭을 직접 배치'),
                             onTap: () => Navigator.of(context).push(
                               MaterialPageRoute<void>(
                                 builder: (_) => const CustomScreen(),
@@ -145,12 +163,48 @@ class SettingsScreen extends StatelessWidget {
                             icon: Icons.info_outline,
                             accent: const Color(0xFF31B8A6),
                             title: 'LAF Gallery',
-                            subtitle: '1.122.0',
+                            subtitle: '1.123.0',
                           ),
                         ),
                       ],
                     );
                   },
+                ),
+                SettingsSectionHeader(tr('표시 설정')),
+                SettingsSurfaceCard(
+                  padding: EdgeInsets.zero,
+                  child: Column(
+                    children: <Widget>[
+                      _settingsLink(
+                        context,
+                        icon: Icons.palette_outlined,
+                        title: tr('화면·테마'),
+                        subtitle: tr('테마, 탭, 갤러리 기본'),
+                        section: 0,
+                      ),
+                      _settingsLink(
+                        context,
+                        icon: Icons.grid_view_outlined,
+                        title: tr('갤러리·라벨'),
+                        subtitle: tr('열, 라벨, 스크러버'),
+                        section: 2,
+                      ),
+                      _settingsLink(
+                        context,
+                        icon: Icons.folder_outlined,
+                        title: tr('폴더·미리보기'),
+                        subtitle: tr('폴더 기억, 미리보기'),
+                        section: 3,
+                      ),
+                      _settingsLink(
+                        context,
+                        icon: Icons.menu_book_outlined,
+                        title: tr('리더·동영상'),
+                        subtitle: tr('2페이지, 여백, 재생 기본값'),
+                        section: 4,
+                      ),
+                    ],
+                  ),
                 ),
                 SettingsSectionHeader(tr('저장공간')),
                 SettingsSurfaceCard(
@@ -167,18 +221,14 @@ class SettingsScreen extends StatelessWidget {
                     hint: tr(
                       '네트워크 저장공간에서 한 번에 받아올 파일 수입니다. NAS가 느리면 낮추고, 빠르면 올리세요(2~12).',
                     ),
-                    onChanged: (double v) =>
-                        s.setNetworkConcurrency(v.round()),
+                    onChanged: (double v) => s.setNetworkConcurrency(v.round()),
                   ),
                 ),
                 const SizedBox(height: 12),
                 const SettingsSurfaceCard(
                   padding: EdgeInsets.zero,
                   child: Column(
-                    children: <Widget>[
-                      NetworkCacheRow(),
-                      ArchiveCacheTtlRow(),
-                    ],
+                    children: <Widget>[NetworkCacheRow(), ArchiveCacheTtlRow()],
                   ),
                 ),
               ],

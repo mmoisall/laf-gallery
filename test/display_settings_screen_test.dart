@@ -7,6 +7,7 @@ import 'package:laf_gallery/data/library_store.dart';
 import 'package:laf_gallery/data/network_store.dart';
 import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/custom_screen.dart';
+import 'package:laf_gallery/screens/display_settings_screen.dart';
 import 'package:laf_gallery/screens/settings_screen.dart';
 import 'package:laf_gallery/widgets/shell_insets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -41,7 +42,7 @@ Future<void> _pumpCustom(
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(brightness: brightness),
-      home: const CustomScreen(),
+      home: const DisplaySettingsScreen(),
     ),
   );
   await tester.pump();
@@ -177,7 +178,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
     await tester.pump();
 
-    await tester.tap(find.text('커스텀 구성 열기'));
+    await tester.tap(find.text('홈·탭 구성'));
     await tester.pumpAndSettle();
     expect(find.byType(CustomScreen), findsOneWidget);
   });
@@ -332,7 +333,7 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       const MaterialApp(
-        home: ShellInsets(stripHeight: 50, child: CustomScreen()),
+        home: ShellInsets(stripHeight: 50, child: DisplaySettingsScreen()),
       ),
     );
     await tester.pump();
@@ -379,7 +380,7 @@ void main() {
           'video',
           'previews',
         ]) {
-          await tester.tap(find.byKey(Key('custom_section_$id')));
+          await tester.tap(find.byKey(Key('display_section_$id')));
           await tester.pump();
           final Finder right = find.byType(ListView).last;
           for (int i = 0; i < 15; i++) {

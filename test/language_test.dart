@@ -44,7 +44,8 @@ void main() {
 
     expect(find.text('Settings'), findsWidgets);
     expect(find.text('Language'), findsOneWidget);
-    expect(find.text('Open customization'), findsOneWidget);
+    expect(find.text('Home & tabs'), findsOneWidget);
+    expect(find.text('Display settings'), findsOneWidget);
     expect(find.text('언어'), findsNothing);
 
     // 다시 한국어로 바꾸면 화면이 새로 그려진다(설정 화면도 초기화되므로 다시 연다).

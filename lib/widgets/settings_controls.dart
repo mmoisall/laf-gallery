@@ -54,7 +54,10 @@ class SettingsSurfaceCard extends StatelessWidget {
           color: scheme.outlineVariant.withValues(alpha: 0.42),
         ),
       ),
-      child: child,
+      child: Material(
+        type: MaterialType.transparency,
+        child: child,
+      ),
     );
   }
 }

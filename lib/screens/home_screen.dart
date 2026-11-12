@@ -4,6 +4,7 @@ import '../data/albums_store.dart';
 import '../data/app_text.dart';
 import '../data/archive_cache.dart';
 import '../data/gallery_request.dart';
+import '../data/home_cards.dart';
 import '../data/settings_store.dart';
 import '../data/local_fs.dart';
 import '../data/usb_storage.dart';
@@ -56,9 +57,7 @@ class HomeScreen extends StatelessWidget {
             ListTile(
               leading: const Icon(Icons.cloud_outlined),
               title: Text(tr('문서 공급자 폴더 추가')),
-              subtitle: Text(
-                tr('드라이브·Nextcloud 앱이 설치돼 있어야 목록에 뜹니다'),
-              ),
+              subtitle: Text(tr('드라이브·Nextcloud 앱이 설치돼 있어야 목록에 뜹니다')),
               onTap: () => Navigator.of(sheet).pop('provider'),
             ),
             ListTile(
@@ -94,10 +93,7 @@ class HomeScreen extends StatelessWidget {
     onOpenInExplorer(const GalleryRequest.folder());
     _toast(
       context,
-      tr('{name} 폴더를 클라우드 저장공간으로 열었습니다').replaceAll(
-        '{name}',
-        picked.name,
-      ),
+      tr('{name} 폴더를 클라우드 저장공간으로 열었습니다').replaceAll('{name}', picked.name),
     );
   }
 
@@ -111,9 +107,7 @@ class HomeScreen extends StatelessWidget {
     if (SettingsStore.instance.fsMode != 'direct') {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            tr('USB/외부 저장소는 "내 기기(전체 파일 접근)" 모드에서 열 수 있습니다'),
-          ),
+          content: Text(tr('USB/외부 저장소는 "내 기기(전체 파일 접근)" 모드에서 열 수 있습니다')),
           duration: const Duration(seconds: 4),
           action: SnackBarAction(
             label: tr('모드 바꾸기'),
@@ -165,7 +159,11 @@ class HomeScreen extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.usb),
                 title: Text(_volumeName(path)),
-                subtitle: Text(path, maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text(
+                  path,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 onTap: () => Navigator.of(sheet).pop(path),
               ),
           ],
@@ -183,9 +181,8 @@ class HomeScreen extends StatelessWidget {
   }
 
   void _toast(BuildContext context, String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   /// 홈 탭 안에 화면을 쌓는다(뒤로가기로 돌아온다).
@@ -195,19 +192,26 @@ class HomeScreen extends StatelessWidget {
       stack.push(screen);
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => screen),
-    );
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => screen));
   }
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: SettingsStore.instance,
+      builder: (BuildContext context, _) => _build(context),
+    );
+  }
+
+  Widget _build(BuildContext context) {
+    final SettingsStore settings = SettingsStore.instance;
     final double strip = ShellInsets.stripOf(context);
     final int columns = homeColumnsFor(
       windowClassOf(MediaQuery.sizeOf(context).width),
     );
     final List<_HomeItem> media = <_HomeItem>[
       _HomeItem(
+        id: HomeCardId.mainGallery,
         icon: Icons.photo_library_outlined,
         label: tr('메인갤러리'),
         subtitle: tr('기기 사진 전체'),
@@ -216,6 +220,7 @@ class HomeScreen extends StatelessWidget {
         onTap: () => onOpenInExplorer(const GalleryRequest.devicePhotos()),
       ),
       _HomeItem(
+        id: HomeCardId.mediaExplorer,
         icon: Icons.perm_media_outlined,
         label: tr('미디어 탐색기'),
         subtitle: tr('탐색기에서 미디어만'),
@@ -224,6 +229,7 @@ class HomeScreen extends StatelessWidget {
         onTap: () => onOpenInExplorer(const GalleryRequest.deviceMedia()),
       ),
       _HomeItem(
+        id: HomeCardId.albums,
         icon: Icons.photo_album_outlined,
         label: tr('앨범'),
         subtitle: tr('등록한 사진 폴더'),
@@ -231,6 +237,7 @@ class HomeScreen extends StatelessWidget {
         onTap: () => _pushHere(context, const AlbumsScreen()),
       ),
       _HomeItem(
+        id: HomeCardId.library,
         icon: Icons.folder_zip,
         label: tr('라이브러리'),
         subtitle: tr('zip · 7z · cbz 폴더'),
@@ -241,6 +248,7 @@ class HomeScreen extends StatelessWidget {
     ];
     final List<_HomeItem> connect = <_HomeItem>[
       _HomeItem(
+        id: HomeCardId.local,
         icon: Icons.folder_outlined,
         label: tr('로컬'),
         subtitle: tr('내장 · 외부 저장소'),
@@ -248,6 +256,7 @@ class HomeScreen extends StatelessWidget {
         onTap: () => onOpenInExplorer(const GalleryRequest.folder()),
       ),
       _HomeItem(
+        id: HomeCardId.network,
         icon: Icons.dns_outlined,
         label: tr('네트워크'),
         subtitle: 'SMB · FTP · WebDAV',
@@ -261,6 +270,7 @@ class HomeScreen extends StatelessWidget {
         ),
       ),
       _HomeItem(
+        id: HomeCardId.usb,
         icon: Icons.usb,
         label: 'USB',
         subtitle: tr('OTG · 외부 저장소'),
@@ -268,6 +278,7 @@ class HomeScreen extends StatelessWidget {
         onTap: () => _openUsb(context, onOpenInExplorer),
       ),
       _HomeItem(
+        id: HomeCardId.cloud,
         icon: Icons.cloud_outlined,
         label: tr('클라우드'),
         subtitle: tr('드라이브 · Nextcloud 등'),
@@ -275,29 +286,46 @@ class HomeScreen extends StatelessWidget {
         onTap: () => _addCloudFolder(context, onOpenInExplorer),
       ),
     ];
+    final List<_HomeItem> visibleMedia = _orderHomeItems(media, settings);
+    final List<_HomeItem> visibleConnect = _orderHomeItems(connect, settings);
     // 360dp는 한 단, 그 이상은 두 섹션을 나란히 둔다. 각 섹션은 2열 타일.
     final bool wide = columns >= 3;
     final Widget sections = wide
         ? Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              Expanded(
-                child: _section(context, title: tr('내 미디어'), items: media),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: _section(context, title: tr('연결'), items: connect),
-              ),
+              if (visibleMedia.isNotEmpty)
+                Expanded(
+                  child: _section(
+                    context,
+                    title: tr('내 미디어'),
+                    items: visibleMedia,
+                  ),
+                ),
+              if (visibleMedia.isNotEmpty && visibleConnect.isNotEmpty)
+                const SizedBox(width: 14),
+              if (visibleConnect.isNotEmpty)
+                Expanded(
+                  child: _section(
+                    context,
+                    title: tr('연결'),
+                    items: visibleConnect,
+                  ),
+                ),
             ],
           )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              _section(context, title: tr('내 미디어'), items: media),
-              const SizedBox(height: 14),
-              _section(context, title: tr('연결'), items: connect),
+              if (visibleMedia.isNotEmpty)
+                _section(context, title: tr('내 미디어'), items: visibleMedia),
+              if (visibleMedia.isNotEmpty && visibleConnect.isNotEmpty)
+                const SizedBox(height: 14),
+              if (visibleConnect.isNotEmpty)
+                _section(context, title: tr('연결'), items: visibleConnect),
             ],
           );
+    final bool showCache = !settings.hiddenHomeCards.contains(HomeCardId.cache);
     return Scaffold(
       appBar: PreferredSize(
         preferredSize: Size.fromHeight(kToolbarHeight + strip),
@@ -325,16 +353,32 @@ class HomeScreen extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
                 sections,
-                const SizedBox(height: 14),
-                _CacheCard(
-                  onTap: () => _pushHere(context, const SettingsScreen()),
-                ),
+                if (showCache) ...<Widget>[
+                  const SizedBox(height: 14),
+                  _CacheCard(
+                    onTap: () => _pushHere(context, const SettingsScreen()),
+                  ),
+                ],
               ],
             ),
           ),
         ),
       ),
     );
+  }
+
+  static List<_HomeItem> _orderHomeItems(
+    List<_HomeItem> source,
+    SettingsStore settings,
+  ) {
+    final Map<String, _HomeItem> byId = <String, _HomeItem>{
+      for (final _HomeItem item in source) item.id: item,
+    };
+    return <_HomeItem>[
+      for (final String id in settings.homeOrder)
+        if (!settings.hiddenHomeCards.contains(id) && byId[id] != null)
+          byId[id]!,
+    ];
   }
 
   Widget _section(
@@ -482,9 +526,7 @@ class _CacheCardState extends State<_CacheCard> {
       color: scheme.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(20),
-        side: BorderSide(
-          color: scheme.outlineVariant.withValues(alpha: 0.42),
-        ),
+        side: BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.42)),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(20),
@@ -562,12 +604,15 @@ class _CacheCardState extends State<_CacheCard> {
       value /= 1024;
       unit++;
     }
-    final String digits = value >= 10 ? value.toStringAsFixed(0) : value.toStringAsFixed(1);
+    final String digits = value >= 10
+        ? value.toStringAsFixed(0)
+        : value.toStringAsFixed(1);
     return '$digits ${units[unit]}';
   }
 }
 
 class _HomeItem {
+  final String id;
   final IconData icon;
   final String label;
   final String subtitle;
@@ -575,6 +620,7 @@ class _HomeItem {
   final VoidCallback onTap;
 
   const _HomeItem({
+    required this.id,
     required this.icon,
     required this.label,
     required this.subtitle,

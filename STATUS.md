@@ -1,5 +1,14 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-13 01:33 Custom=구성 빌더 / Settings=분류 허브 (1.123.0+150)
+
+- **Custom 탭**: 설정 목록이 아니라 `홈 / 탭 / 갤러리` 구성 보드. 홈 카드 표시/숨김·순서, 탭 표시/순서, 갤러리 보기/열/스크롤/라벨/타일 모양을 미리보기와 함께 직접 조절.
+- **홈 구성 저장**: `homeOrder`/`homeHidden` 추가(prefs), HomeScreen이 즉시 반영. 최소 1장은 남기고 `초기화` 지원.
+- **Settings**: `빠른 설정` + `표시 설정`(화면·테마 / 갤러리·라벨 / 폴더·미리보기 / 리더·동영상) + `저장공간`으로 분류. 표시 설정 링크는 해당 섹션만 여는 상세 화면(`DisplaySettingsScreen`)으로 이동.
+- 기존 Custom 설정 화면은 `DisplaySettingsScreen`으로 이동. `SettingsSurfaceCard`가 ListTile 잉크 표면을 제공하도록 수정.
+- 검증: `flutter test --concurrency=1` **638/638 통과**, 변경 파일 `flutter analyze` 0(기존 lib 경고 12건 유지).
+- 실기: MuMu 11에 `1.123.0+150` 설치·실행, Custom 3보드와 Settings 분류 화면 확인.
+
 ## 2026-11-13 00:38 1.122.0+149 빌드·설치 (MuMu 11)
 
 - 릴리스 APK 빌드(87.3MB) 후 `adb -s 127.0.0.1:16736 install -r` 성공. 앱 강제 종료 후 재실행.

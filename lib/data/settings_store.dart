@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show listEquals, setEquals;
 import 'package:flutter/material.dart';
 
 import 'app_text.dart';
+import 'home_cards.dart';
 import 'local_sort.dart';
 
 import 'package:shared_preferences/shared_preferences.dart';
@@ -278,6 +279,9 @@ class SettingsStore extends ChangeNotifier {
   bool _startWithLastTab = false;
   String _lastTabId = AppTab.home;
 
+  List<String> _homeOrder = <String>[...HomeCardId.all];
+  Set<String> _homeHidden = <String>{};
+
   ThemeMode get themeMode => _themeMode;
 
   AppLanguage get appLanguage => _appLanguage;
@@ -453,6 +457,20 @@ class SettingsStore extends ChangeNotifier {
   String get startTabId => _startTabId;
   bool get startWithLastTab => _startWithLastTab;
   String get lastTabId => _lastTabId;
+
+  List<String> get homeOrder => _homeOrder;
+  Set<String> get hiddenHomeCards => _homeHidden;
+
+  /// 홈 구성에서 실제로 그릴 카드 ID(순서 유지).
+  List<String> get visibleHomeCards => <String>[
+    for (final String id in _homeOrder)
+      if (!_homeHidden.contains(id)) id,
+  ];
+
+  List<String> homeCardsIn(HomeCardSection section) => <String>[
+    for (final String id in _homeOrder)
+      if (homeCardSpec(id)?.section == section) id,
+  ];
 
   /// tabOrder 순서를 유지하며 home은 항상 포함하고 나머지는 숨김 제외.
   List<String> get visibleTabs {
@@ -646,6 +664,13 @@ class SettingsStore extends ChangeNotifier {
     s._startWithLastTab = p.getBool('startWithLastTab') ?? false;
     final String lastId = p.getString('lastTabId') ?? AppTab.home;
     s._lastTabId = AppTab.all.contains(lastId) ? lastId : AppTab.home;
+    s._homeOrder = normalizeHomeOrder(
+      p.getStringList('homeOrder') ?? HomeCardId.all,
+    );
+    s._homeHidden = (p.getStringList('homeHidden') ?? const <String>[])
+        .where(HomeCardId.all.contains)
+        .toSet();
+    if (s.visibleHomeCards.isEmpty) s._homeHidden.clear();
     _instance = s;
   }
 
@@ -1286,6 +1311,37 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  void setHomeOrder(List<String> order) {
+    final List<String> next = normalizeHomeOrder(order);
+    if (listEquals(next, _homeOrder)) return;
+    _homeOrder = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 홈 카드를 숨기거나 다시 표시한다. 최소 한 장은 남긴다.
+  bool setHomeCardHidden(String id, bool hidden) {
+    if (!HomeCardId.all.contains(id)) return false;
+    if (_homeHidden.contains(id) == hidden) return true;
+    if (hidden && visibleHomeCards.length <= 1) return false;
+    if (hidden) {
+      _homeHidden.add(id);
+    } else {
+      _homeHidden.remove(id);
+    }
+    _persist();
+    notifyListeners();
+    return true;
+  }
+
+  void resetHomeLayout() {
+    if (listEquals(_homeOrder, HomeCardId.all) && _homeHidden.isEmpty) return;
+    _homeOrder = <String>[...HomeCardId.all];
+    _homeHidden = <String>{};
+    _persist();
+    notifyListeners();
+  }
+
   /// 앱 종료 시마다 저장되므로 리빌드를 유발하지 않고 저장만 한다.
   void setLastTabId(String id) {
     if (!AppTab.all.contains(id)) return;
@@ -1380,6 +1436,8 @@ class SettingsStore extends ChangeNotifier {
       p.setString('startTabId', _startTabId);
       p.setBool('startWithLastTab', _startWithLastTab);
       p.setString('lastTabId', _lastTabId);
+      p.setStringList('homeOrder', _homeOrder);
+      p.setStringList('homeHidden', _homeHidden.toList());
     });
   }
 }

@@ -54,7 +54,7 @@ void main() {
     expect(_textScaleAt(tester, find.byType(HomeScreen)), closeTo(1.0, 1e-6));
   });
 
-  testWidgets('확장 폭 홈은 4열, 커스텀은 2열로 펼친다', (WidgetTester tester) async {
+  testWidgets('확장 폭 홈은 4열, 커스텀은 구성 보드로 연다', (WidgetTester tester) async {
     await _initStores();
     tester.view.physicalSize = const Size(1000, 700);
     tester.view.devicePixelRatio = 1;
@@ -73,23 +73,14 @@ void main() {
     await tester.tap(find.text('커스텀'));
     await tester.pumpAndSettle();
 
-    final Finder custom = find.byType(CustomScreen);
-    expect(custom, findsOneWidget);
-    final Finder sectionTile = find.byKey(const Key('custom_section_screen'));
-    final Finder theme = find.text('테마');
-    // 2열이면 왼쪽 섹션 목록과 오른쪽 옵션이 나란히 있다.
-    expect(sectionTile, findsOneWidget);
-    expect(theme, findsOneWidget);
-    expect(
-      tester.getTopLeft(sectionTile).dx,
-      lessThan(tester.getTopLeft(theme).dx),
-    );
-    // 다른 섹션 본문은 선택하기 전에는 그리지 않는다.
-    expect(find.text('기본 화면'), findsNothing);
-    await tester.tap(find.byKey(const Key('custom_section_explorer')));
-    await tester.pump();
-    expect(find.text('기본 화면'), findsOneWidget);
+    expect(find.byType(CustomScreen), findsOneWidget);
+    expect(find.text('홈 미리보기'), findsOneWidget);
+    expect(find.byKey(const Key('home_card_mainGallery')), findsOneWidget);
     expect(find.text('테마'), findsNothing);
+    await tester.tap(find.text('갤러리'));
+    await tester.pump();
+    expect(find.text('갤러리 미리보기'), findsOneWidget);
+    expect(find.text('갤러리 구성'), findsOneWidget);
   });
 
   testWidgets('중간 폭 홈은 3열(2+1)로 펼친다', (WidgetTester tester) async {

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/archive_cache.dart';
 import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/custom_screen.dart';
+import 'package:laf_gallery/screens/display_settings_screen.dart';
 import 'package:laf_gallery/screens/settings_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,7 +33,7 @@ void main() {
   testWidgets('시스템 설정 섹션이 정해진 순서로 하나씩 있다', (WidgetTester tester) async {
     await _pump(tester);
 
-    const List<String> order = <String>['빠른 설정', '저장공간'];
+    const List<String> order = <String>['빠른 설정', '표시 설정', '저장공간'];
     for (final String label in order) {
       expect(_header(label), findsOneWidget, reason: '섹션 헤더 누락: $label');
     }
@@ -50,7 +51,7 @@ void main() {
     }
   });
 
-  testWidgets('표시 설정은 Settings에서 빠지고 커스텀 링크만 남는다', (WidgetTester tester) async {
+  testWidgets('표시 설정은 분류 링크로만 남는다', (WidgetTester tester) async {
     await _pump(tester);
 
     // 시스템/언어/네트워크/캐시/정보는 남는다.
@@ -75,18 +76,39 @@ void main() {
     }
 
     expect(find.byKey(const Key('settings_open_custom')), findsOneWidget);
-    expect(find.text('커스텀 구성 열기'), findsOneWidget);
+    expect(find.text('홈·탭 구성'), findsOneWidget);
+    for (final String label in <String>[
+      '화면·테마',
+      '갤러리·라벨',
+      '폴더·미리보기',
+      '리더·동영상',
+    ]) {
+      expect(find.text(label), findsOneWidget, reason: label);
+    }
   });
 
-  testWidgets('커스텀 구성 링크로 CustomScreen을 연다', (WidgetTester tester) async {
+  testWidgets('표시 설정 분류 링크는 해당 섹션만 연다', (WidgetTester tester) async {
+    await _pump(tester);
+
+    await tester.tap(find.text('갤러리·라벨'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DisplaySettingsScreen), findsOneWidget);
+    expect(find.text('탐색기(갤러리모드)'), findsOneWidget);
+    expect(find.text('갤러리 열 개수'), findsOneWidget);
+    expect(find.text('테마'), findsNothing);
+  });
+
+  testWidgets('홈·탭 구성 링크로 CustomScreen을 연다', (WidgetTester tester) async {
     await _pump(tester);
 
     await tester.tap(find.byKey(const Key('settings_open_custom')));
     await tester.pumpAndSettle();
 
     expect(find.byType(CustomScreen), findsOneWidget);
-    expect(find.text('커스텀 구성'), findsOneWidget);
-    expect(find.text('테마'), findsOneWidget);
+    expect(find.text('커스텀'), findsOneWidget);
+    expect(find.text('홈 미리보기'), findsOneWidget);
+    expect(find.text('테마'), findsNothing);
   });
 
   testWidgets('네트워크 캐시 사용량을 보여 주고 비울 수 있다', (WidgetTester tester) async {
