@@ -1,15 +1,25 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../data/albums_store.dart';
 import '../data/app_text.dart';
-import '../data/home_cards.dart';
-import '../data/settings_store.dart';
-import '../widgets/settings_controls.dart';
+import '../data/book_document.dart';
+import '../data/custom_tab_store.dart';
+import '../data/favorites_store.dart';
 import '../widgets/shell_insets.dart';
+import '../widgets/tab_stack.dart';
+import 'albums_screen.dart';
+import 'book_preview_screen.dart';
+import 'favorites_screen.dart';
+import 'folder_preview_screen.dart';
+import 'history_screen.dart';
+import 'open_file.dart';
 
-/// 내 홈·탭·갤러리 구성을 직접 만드는 화면.
+/// 사용자가 직접 꾸미는 Custom 탭.
 ///
-/// 테마/리더/동영상 같은 값 설정은 [DisplaySettingsScreen]으로 옮겼고,
-/// 여기서는 "무엇을 어떤 순서로 보여줄지"만 다룬다.
+/// 다른 화면의 표시 설정을 모아 둔 곳이 아니라, 이 탭에 놓을 바로가기와
+/// 기본 화면을 추가·정렬·삭제하는 개인 대시보드다.
 class CustomScreen extends StatefulWidget {
   const CustomScreen({super.key});
 
@@ -17,189 +27,81 @@ class CustomScreen extends StatefulWidget {
   State<CustomScreen> createState() => _CustomScreenState();
 }
 
-enum _Board { home, tabs, gallery }
-
 class _CustomScreenState extends State<CustomScreen> {
-  _Board _board = _Board.home;
+  bool _editing = false;
 
   @override
   Widget build(BuildContext context) {
-    final SettingsStore s = SettingsStore.instance;
     final double strip = ShellInsets.stripOf(context);
-    return Scaffold(
-      appBar: PreferredSize(
-        preferredSize: Size.fromHeight(kToolbarHeight + strip),
-        child: Padding(
-          padding: EdgeInsets.only(top: strip),
-          child: AppBar(title: Text(tr('커스텀'))),
-        ),
-      ),
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 840),
-          child: ListenableBuilder(
-            listenable: s,
-            builder: (BuildContext context, _) => ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
-              children: <Widget>[
-                Text(
-                  tr('홈·탭·갤러리를 직접 구성하세요'),
-                  style: Theme.of(context).textTheme.bodySmall,
+    final CustomTabStore store = CustomTabStore.instance;
+    return ListenableBuilder(
+      listenable: store,
+      builder: (BuildContext context, _) => Scaffold(
+        appBar: PreferredSize(
+          preferredSize: Size.fromHeight(kToolbarHeight + strip),
+          child: Padding(
+            padding: EdgeInsets.only(top: strip),
+            child: AppBar(
+              title: Text(tr('커스텀')),
+              actions: <Widget>[
+                if (!store.isEmpty)
+                  IconButton(
+                    tooltip: _editing ? tr('완료') : tr('편집'),
+                    icon: Icon(_editing ? Icons.done : Icons.edit_outlined),
+                    onPressed: () => setState(() => _editing = !_editing),
+                  ),
+                IconButton(
+                  tooltip: tr('항목 추가'),
+                  icon: const Icon(Icons.add),
+                  onPressed: () => _showAddSheet(context),
                 ),
-                const SizedBox(height: 10),
-                SegmentedButton<_Board>(
-                  showSelectedIcon: false,
-                  segments: const <ButtonSegment<_Board>>[
-                    ButtonSegment<_Board>(value: _Board.home, label: Text('홈')),
-                    ButtonSegment<_Board>(value: _Board.tabs, label: Text('탭')),
-                    ButtonSegment<_Board>(
-                      value: _Board.gallery,
-                      label: Text('갤러리'),
-                    ),
-                  ],
-                  selected: <_Board>{_board},
-                  onSelectionChanged: (Set<_Board> v) =>
-                      setState(() => _board = v.first),
-                ),
-                const SizedBox(height: 16),
-                switch (_board) {
-                  _Board.home => _homeBoard(context, s),
-                  _Board.tabs => _tabsBoard(context, s),
-                  _Board.gallery => _galleryBoard(context, s),
-                },
               ],
             ),
           ),
         ),
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 840),
+            child: store.isEmpty
+                ? _empty(context)
+                : (_editing
+                      ? _editList(context, store)
+                      : _grid(context, store)),
+          ),
+        ),
       ),
     );
   }
 
-  Widget _homeBoard(BuildContext context, SettingsStore s) {
-    final List<String> visible = s.visibleHomeCards
-        .where((String id) => id != HomeCardId.cache)
-        .toList();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        _preview(
-          context,
-          title: tr('홈 미리보기'),
-          child: LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints c) {
-              final double width = (c.maxWidth - 8) / 2;
-              if (visible.isEmpty) {
-                return Text(tr('표시할 카드가 없습니다'));
-              }
-              return Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  for (final String id in visible)
-                    SizedBox(
-                      width: width,
-                      child: _MiniHomeCard(spec: homeCardSpec(id)!),
-                    ),
-                ],
-              );
-            },
-          ),
-        ),
-        Row(
-          children: <Widget>[
-            Expanded(child: SettingsSectionHeader(tr('홈 카드'))),
-            TextButton(onPressed: s.resetHomeLayout, child: Text(tr('초기화'))),
-          ],
-        ),
-        _homeGroup(
-          context,
-          s,
-          title: tr('내 미디어'),
-          ids: s.homeCardsIn(HomeCardSection.media),
-        ),
-        _homeGroup(
-          context,
-          s,
-          title: tr('연결'),
-          ids: s.homeCardsIn(HomeCardSection.connect),
-        ),
-        _homeGroup(
-          context,
-          s,
-          title: tr('기타'),
-          ids: s.homeCardsIn(HomeCardSection.utility),
-        ),
-      ],
-    );
-  }
-
-  Widget _homeGroup(
-    BuildContext context,
-    SettingsStore s, {
-    required String title,
-    required List<String> ids,
-  }) {
-    if (ids.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        SettingsSectionHeader(title),
-        SettingsSurfaceCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: <Widget>[
-              for (int i = 0; i < ids.length; i++)
-                _homeCardRow(context, s, ids, i),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _homeCardRow(
-    BuildContext context,
-    SettingsStore s,
-    List<String> group,
-    int i,
-  ) {
-    final String id = group[i];
-    final HomeCardSpec spec = homeCardSpec(id)!;
-    final bool hidden = s.hiddenHomeCards.contains(id);
-    return Opacity(
-      key: Key('home_card_$id'),
-      opacity: hidden ? 0.5 : 1,
-      child: ListTile(
-        dense: true,
-        leading: Icon(spec.icon, color: spec.accent),
-        title: Text(tr(spec.label)),
-        subtitle: Text(
-          tr(spec.subtitle),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: Row(
+  Widget _empty(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            _moveButton(
-              icon: Icons.arrow_upward,
-              enabled: i > 0,
-              onTap: () => _swapHome(s, group, i, i - 1),
+            Icon(
+              Icons.dashboard_customize_outlined,
+              size: 56,
+              color: scheme.primary,
             ),
-            _moveButton(
-              icon: Icons.arrow_downward,
-              enabled: i < group.length - 1,
-              onTap: () => _swapHome(s, group, i, i + 1),
+            const SizedBox(height: 14),
+            Text(
+              tr('나만의 커스텀 탭'),
+              style: Theme.of(context).textTheme.titleMedium,
             ),
-            Switch(
-              value: !hidden,
-              onChanged: (bool v) {
-                if (!s.setHomeCardHidden(id, !v)) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(tr('홈 카드는 최소 한 장을 남겨야 합니다'))),
-                  );
-                }
-              },
+            const SizedBox(height: 6),
+            Text(
+              tr('자주 쓰는 화면이나 즐겨찾기 바로가기를 추가해 보세요.'),
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 18),
+            FilledButton.icon(
+              onPressed: () => _showAddSheet(context),
+              icon: const Icon(Icons.add),
+              label: Text(tr('항목 추가')),
             ),
           ],
         ),
@@ -207,355 +109,264 @@ class _CustomScreenState extends State<CustomScreen> {
     );
   }
 
-  void _swapHome(SettingsStore s, List<String> group, int a, int b) {
-    final String idA = group[a];
-    final String idB = group[b];
-    final List<String> order = <String>[...s.homeOrder];
-    final int ia = order.indexOf(idA);
-    final int ib = order.indexOf(idB);
-    if (ia < 0 || ib < 0) return;
-    order[ia] = idB;
-    order[ib] = idA;
-    s.setHomeOrder(order);
-  }
-
-  Widget _tabsBoard(BuildContext context, SettingsStore s) {
-    final List<String> tabs = s.visibleTabs;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        _preview(
-          context,
-          title: tr('탭 미리보기'),
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
+  Widget _grid(BuildContext context, CustomTabStore store) {
+    final List<CustomTabItem> items = store.items;
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) {
+        final int columns = c.maxWidth >= 600 ? 3 : 2;
+        const double gap = 12;
+        final double width = (c.maxWidth - 32 - gap * (columns - 1)) / columns;
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 28),
+          children: <Widget>[
+            Text(
+              tr('내가 고른 바로가기'),
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: gap,
+              runSpacing: gap,
               children: <Widget>[
-                for (final String id in tabs)
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: Chip(
-                      avatar: Icon(_tabIcon(id), size: 16),
-                      label: Text(_tabLabel(id)),
+                for (final CustomTabItem item in items)
+                  SizedBox(
+                    width: width,
+                    child: _CustomTile(
+                      item: item,
+                      onTap: () => _open(context, item),
                     ),
                   ),
               ],
             ),
-          ),
-        ),
-        SettingsSectionHeader(tr('탭 순서·표시')),
-        SettingsSurfaceCard(
-          padding: EdgeInsets.zero,
-          child: Column(
-            children: <Widget>[
-              for (int i = 0; i < s.tabOrder.length; i++)
-                _tabRow(context, s, i),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _tabRow(BuildContext context, SettingsStore s, int i) {
-    final String id = s.tabOrder[i];
-    final bool hidden = s.hiddenTabs.contains(id);
-    final bool isHome = id == AppTab.home;
-    return Opacity(
-      key: Key('custom_tab_$id'),
-      opacity: hidden ? 0.5 : 1,
-      child: ListTile(
-        dense: true,
-        leading: Icon(_tabIcon(id)),
-        title: Text(_tabLabel(id)),
-        subtitle: isHome ? Text(tr('항상 표시')) : null,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            _moveButton(
-              icon: Icons.arrow_upward,
-              enabled: i > 0,
-              onTap: () => s.setTabOrder(_swap(s.tabOrder, i, i - 1)),
-            ),
-            _moveButton(
-              icon: Icons.arrow_downward,
-              enabled: i < s.tabOrder.length - 1,
-              onTap: () => s.setTabOrder(_swap(s.tabOrder, i, i + 1)),
-            ),
-            Switch(
-              value: !hidden,
-              onChanged: isHome ? null : (bool v) => s.setTabHidden(id, !v),
-            ),
           ],
-        ),
-      ),
+        );
+      },
     );
   }
 
-  Widget _galleryBoard(BuildContext context, SettingsStore s) {
-    final int previewColumns = s.galleryColumns.clamp(1, 6);
-    final bool ratio = s.galleryAspectTiles ?? false;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        _preview(
-          context,
-          title: tr('갤러리 미리보기'),
-          child: LayoutBuilder(
-            builder: (BuildContext context, BoxConstraints c) {
-              final double width =
-                  (c.maxWidth - 6 * (previewColumns - 1)) / previewColumns;
-              return Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: <Widget>[
-                  for (int i = 0; i < previewColumns * 2; i++)
-                    Container(
-                      width: width.clamp(12.0, 120.0),
-                      height: ratio ? width * (i.isEven ? 1.25 : 0.8) : width,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context).colorScheme.primaryContainer
-                            .withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(6),
-                      ),
-                      alignment: Alignment.center,
-                      child: s.galleryContentLabels
-                          ? Text(
-                              '${i + 1}',
-                              style: const TextStyle(fontSize: 10),
-                            )
-                          : null,
-                    ),
-                ],
-              );
-            },
+  Widget _editList(BuildContext context, CustomTabStore store) {
+    return ReorderableListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 28),
+      itemCount: store.items.length,
+      onReorderItem: (int oldIndex, int newIndex) =>
+          store.reorder(oldIndex, newIndex),
+      itemBuilder: (BuildContext context, int i) {
+        final CustomTabItem item = store.items[i];
+        return Material(
+          key: ValueKey<String>(item.id),
+          color: Colors.transparent,
+          child: ListTile(
+            leading: Icon(_icon(item)),
+            title: Text(_title(item)),
+            subtitle: _subtitle(item).isEmpty ? null : Text(_subtitle(item)),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                IconButton(
+                  tooltip: tr('삭제'),
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => store.remove(item.id),
+                ),
+                ReorderableDragStartListener(
+                  index: i,
+                  child: const Padding(
+                    padding: EdgeInsets.all(8),
+                    child: Icon(Icons.drag_handle),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        SettingsSectionHeader(tr('갤러리 구성')),
-        SettingsSurfaceCard(
-          padding: EdgeInsets.zero,
-          child: Column(
+        );
+      },
+    );
+  }
+
+  Future<void> _showAddSheet(BuildContext context) async {
+    final CustomTabStore store = CustomTabStore.instance;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (BuildContext sheet) {
+        final List<CustomTabItem> builtins = <CustomTabItem>[
+          for (final CustomTabKind kind in <CustomTabKind>[
+            CustomTabKind.favorites,
+            CustomTabKind.history,
+            CustomTabKind.albums,
+            CustomTabKind.library,
+          ])
+            CustomTabItem.builtin(kind),
+        ].where((CustomTabItem e) => !store.contains(e.id)).toList();
+        final List<FavoriteEntry> shortcuts = FavoritesStore.instance.entries
+            .where((FavoriteEntry e) => e.kind == FavoriteKind.shortcut)
+            .toList();
+        return SafeArea(
+          top: false,
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
             children: <Widget>[
-              ListTile(
-                dense: true,
-                leading: const Icon(Icons.view_list_outlined),
-                title: Text(tr('보기 방식')),
-                trailing: DropdownButton<String>(
-                  value: _tileViewKey(s),
-                  onChanged: (String? v) {
-                    if (v == null) return;
-                    switch (v) {
-                      case 'staggered-h':
-                        s.setTileView(
-                          staggered: true,
-                          kind: StaggerKind.horizontal,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
+                child: Text(
+                  tr('항목 추가'),
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (builtins.isNotEmpty) ...<Widget>[
+                Text(
+                  tr('기본 화면'),
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                for (final CustomTabItem item in builtins)
+                  ListTile(
+                    leading: Icon(_icon(item)),
+                    title: Text(_title(item)),
+                    subtitle: Text(_subtitle(item)),
+                    onTap: () {
+                      store.add(item);
+                      Navigator.of(sheet).pop();
+                    },
+                  ),
+              ],
+              if (shortcuts.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  tr('즐겨찾기 바로가기'),
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                for (final FavoriteEntry e in shortcuts)
+                  if (!store.contains('shortcut:${e.path}'))
+                    ListTile(
+                      leading: Icon(
+                        e.isFolder
+                            ? Icons.folder_outlined
+                            : Icons.insert_drive_file_outlined,
+                      ),
+                      title: Text(e.name),
+                      subtitle: Text(
+                        e.path,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      onTap: () {
+                        store.add(
+                          CustomTabItem(
+                            id: 'shortcut:${e.path}',
+                            kind: CustomTabKind.shortcut,
+                            title: e.name,
+                            subtitle: e.isFolder ? tr('폴더') : tr('파일'),
+                            path: e.path,
+                            isFolder: e.isFolder,
+                          ),
                         );
-                      case 'staggered-v':
-                        s.setTileView(
-                          staggered: true,
-                          kind: StaggerKind.vertical,
-                        );
-                      case 'staggered-b':
-                        s.setTileView(staggered: true, kind: StaggerKind.both);
-                      default:
-                        s.setTileView(staggered: false);
-                    }
-                  },
-                  items: <DropdownMenuItem<String>>[
-                    DropdownMenuItem<String>(
-                      value: 'grid',
-                      child: Text(tr('그리드')),
+                        Navigator.of(sheet).pop();
+                      },
                     ),
-                    DropdownMenuItem<String>(
-                      value: 'staggered-h',
-                      child: Text(tr('엇갈림 가로')),
-                    ),
-                    DropdownMenuItem<String>(
-                      value: 'staggered-v',
-                      child: Text(tr('엇갈림 세로')),
-                    ),
-                    DropdownMenuItem<String>(
-                      value: 'staggered-b',
-                      child: Text(tr('엇갈림 양방')),
-                    ),
-                  ],
+              ],
+              if (builtins.isEmpty && shortcuts.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    tr('추가할 수 있는 항목이 없습니다. 즐겨찾기에서 폴더나 파일을 먼저 추가하세요.'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ),
-              ),
-              SettingsSliderRow(
-                icon: Icons.grid_view_outlined,
-                title: tr('갤러리 열'),
-                valueText: '${s.galleryColumns}${tr('열')}',
-                value: s.galleryColumns.toDouble(),
-                min: 1,
-                max: 24,
-                divisions: 23,
-                sliderLabel: '${s.galleryColumns}${tr('열')}',
-                onChanged: (double v) => s.setGalleryColumns(v.round()),
-              ),
-              ListTile(
-                dense: true,
-                leading: const Icon(Icons.swap_horiz),
-                title: Text(tr('스크롤 방향')),
-                trailing: DropdownButton<GalleryAxis>(
-                  value: s.galleryAxis,
-                  onChanged: (GalleryAxis? v) {
-                    if (v != null) s.setGalleryAxis(v);
-                  },
-                  items: <DropdownMenuItem<GalleryAxis>>[
-                    DropdownMenuItem<GalleryAxis>(
-                      value: GalleryAxis.vertical,
-                      child: Text(tr('세로')),
-                    ),
-                    DropdownMenuItem<GalleryAxis>(
-                      value: GalleryAxis.horizontal,
-                      child: Text(tr('가로')),
-                    ),
-                  ],
-                ),
-              ),
-              SwitchListTile(
-                dense: true,
-                secondary: const Icon(Icons.label_outline),
-                title: Text(tr('이름 라벨')),
-                value: s.galleryContentLabels,
-                onChanged: s.setGalleryContentLabels,
-              ),
-              ListTile(
-                dense: true,
-                leading: const Icon(Icons.aspect_ratio),
-                title: Text(tr('타일 모양')),
-                trailing: DropdownButton<String>(
-                  value: s.galleryAspectTiles == null
-                      ? 'auto'
-                      : (s.galleryAspectTiles! ? 'original' : 'square'),
-                  onChanged: (String? v) {
-                    if (v == null) return;
-                    s.setGalleryAspectTiles(
-                      v == 'auto' ? null : v == 'original',
-                    );
-                  },
-                  items: <DropdownMenuItem<String>>[
-                    DropdownMenuItem<String>(
-                      value: 'auto',
-                      child: Text(tr('자동')),
-                    ),
-                    DropdownMenuItem<String>(
-                      value: 'original',
-                      child: Text(tr('원본 비율')),
-                    ),
-                    DropdownMenuItem<String>(
-                      value: 'square',
-                      child: Text(tr('정사각')),
-                    ),
-                  ],
-                ),
-              ),
             ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 
-  Widget _preview(
-    BuildContext context, {
-    required String title,
-    required Widget child,
-  }) {
-    return SettingsSurfaceCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(
-            title,
-            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 10),
-          child,
-        ],
-      ),
-    );
+  void _open(BuildContext context, CustomTabItem item) {
+    switch (item.kind) {
+      case CustomTabKind.favorites:
+        pushIntoTab(context, const FavoritesScreen());
+      case CustomTabKind.history:
+        pushIntoTab(context, const HistoryScreen());
+      case CustomTabKind.albums:
+        pushIntoTab(context, const AlbumsScreen());
+      case CustomTabKind.library:
+        pushIntoTab(context, const AlbumsScreen(kind: CollectionKind.book));
+      case CustomTabKind.network:
+        break;
+      case CustomTabKind.shortcut:
+        final String path = item.path;
+        if (path.isEmpty) return;
+        if (item.isFolder) {
+          showFolderPreview(context, path: path, name: item.title);
+        } else if (isBookPath(path)) {
+          showBookPreview(context, path: path, name: item.title);
+        } else {
+          unawaited(openLocalFile(context, path));
+        }
+    }
   }
 
-  Widget _moveButton({
-    required IconData icon,
-    required bool enabled,
-    required VoidCallback onTap,
-  }) {
-    return IconButton(
-      icon: Icon(icon, size: 18),
-      visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-      padding: EdgeInsets.zero,
-      onPressed: enabled ? onTap : null,
-    );
-  }
+  static String _title(CustomTabItem item) =>
+      item.kind == CustomTabKind.shortcut ? item.title : tr(item.title);
 
-  static List<String> _swap(List<String> list, int a, int b) {
-    final List<String> out = <String>[...list];
-    final String t = out[a];
-    out[a] = out[b];
-    out[b] = t;
-    return out;
-  }
+  static String _subtitle(CustomTabItem item) =>
+      item.kind == CustomTabKind.shortcut ? item.subtitle : tr(item.subtitle);
 
-  static String _tileViewKey(SettingsStore s) {
-    if (s.entryViewMode != EntryViewMode.staggered) return 'grid';
-    return switch (s.entryStaggerKind) {
-      StaggerKind.horizontal => 'staggered-h',
-      StaggerKind.both => 'staggered-b',
-      StaggerKind.vertical => 'staggered-v',
-    };
-  }
-
-  static String _tabLabel(String id) => switch (id) {
-    AppTab.home => tr('홈'),
-    AppTab.explorer => tr('탐색기'),
-    AppTab.history => tr('히스토리'),
-    AppTab.favorites => tr('즐겨찾기'),
-    _ => tr('커스텀'),
-  };
-
-  static IconData _tabIcon(String id) => switch (id) {
-    AppTab.home => Icons.home_outlined,
-    AppTab.explorer => Icons.folder_outlined,
-    AppTab.history => Icons.history,
-    AppTab.favorites => Icons.star_border,
-    _ => Icons.tune,
+  static IconData _icon(CustomTabItem item) => switch (item.kind) {
+    CustomTabKind.favorites => Icons.star_outline,
+    CustomTabKind.history => Icons.history,
+    CustomTabKind.albums => Icons.photo_library_outlined,
+    CustomTabKind.library => Icons.folder_zip,
+    CustomTabKind.network => Icons.dns_outlined,
+    CustomTabKind.shortcut =>
+      item.isFolder ? Icons.folder_outlined : Icons.insert_drive_file_outlined,
   };
 }
 
-class _MiniHomeCard extends StatelessWidget {
-  final HomeCardSpec spec;
+class _CustomTile extends StatelessWidget {
+  final CustomTabItem item;
+  final VoidCallback onTap;
 
-  const _MiniHomeCard({required this.spec});
+  const _CustomTile({required this.item, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
-      decoration: BoxDecoration(
-        color: spec.accent.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: <Widget>[
-          Icon(spec.icon, size: 18, color: spec.accent),
-          const SizedBox(width: 6),
-          Expanded(
-            child: Text(
-              tr(spec.label),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurface,
+    return Material(
+      color: scheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(
+                _CustomScreenState._icon(item),
+                size: 28,
+                color: scheme.primary,
               ),
-            ),
+              const SizedBox(height: 12),
+              Text(
+                _CustomScreenState._title(item),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                _CustomScreenState._subtitle(item),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

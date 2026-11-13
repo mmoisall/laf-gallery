@@ -54,12 +54,246 @@ class SettingsSurfaceCard extends StatelessWidget {
           color: scheme.outlineVariant.withValues(alpha: 0.42),
         ),
       ),
-      child: Material(
-        type: MaterialType.transparency,
-        child: child,
+      child: Material(type: MaterialType.transparency, child: child),
+    );
+  }
+}
+
+/// 설명이 있는 설정의 `i` 버튼.
+class SettingsInfoButton extends StatelessWidget {
+  final String title;
+  final String message;
+  final Color? color;
+
+  const SettingsInfoButton({
+    super.key,
+    required this.title,
+    required this.message,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      tooltip: tr('설명'),
+      visualDensity: VisualDensity.compact,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      padding: EdgeInsets.zero,
+      icon: Icon(Icons.info_outline, size: 18, color: color),
+      onPressed: () => showDialog<void>(
+        context: context,
+        builder: (BuildContext dialog) => AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialog).pop(),
+              child: Text(tr('닫기')),
+            ),
+          ],
+        ),
       ),
     );
   }
+}
+
+/// 2열 퀵 카드 묶음. 좁은 폭에서도 카드 두 장이 들어간다.
+class SettingsQuickGrid extends StatelessWidget {
+  final List<Widget> children;
+  final double gap;
+
+  const SettingsQuickGrid({super.key, required this.children, this.gap = 10});
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints c) {
+        final double width = (c.maxWidth - gap) / 2;
+        return Wrap(
+          spacing: gap,
+          runSpacing: gap,
+          children: <Widget>[
+            for (final Widget child in children)
+              SizedBox(width: width, child: child),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// 한 번 탭해서 켜고 끄는 설정 카드.
+class SettingsQuickToggle extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String value;
+  final bool on;
+  final VoidCallback onTap;
+  final String? info;
+
+  const SettingsQuickToggle({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.on,
+    required this.onTap,
+    this.info,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _QuickTile(
+      icon: icon,
+      title: title,
+      value: value,
+      on: on,
+      onTap: onTap,
+      info: info,
+    );
+  }
+}
+
+/// 탭하면 선택지를 고르는 설정 카드.
+class SettingsQuickChoice extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String value;
+  final VoidCallback onTap;
+  final String? info;
+
+  const SettingsQuickChoice({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.onTap,
+    this.info,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return _QuickTile(
+      icon: icon,
+      title: title,
+      value: value,
+      onTap: onTap,
+      info: info,
+    );
+  }
+}
+
+class _QuickTile extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String value;
+  final bool? on;
+  final VoidCallback onTap;
+  final String? info;
+
+  const _QuickTile({
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.onTap,
+    this.on,
+    this.info,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final bool active = on == true;
+    final Color fg = active ? scheme.onPrimary : scheme.onSurface;
+    final Color sub = active
+        ? scheme.onPrimary.withValues(alpha: 0.78)
+        : scheme.onSurfaceVariant;
+    return Material(
+      color: active ? scheme.primary : scheme.surfaceContainerHigh,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          child: Row(
+            children: <Widget>[
+              Icon(icon, size: 24, color: fg),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.15,
+                        fontWeight: FontWeight.w600,
+                        color: fg,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      value,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 11, color: sub),
+                    ),
+                  ],
+                ),
+              ),
+              if (info != null)
+                SettingsInfoButton(title: title, message: info!, color: fg)
+              else
+                const SizedBox(width: 4),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// 드롭다운 대신 카드 탭으로 여는 선택지 시트.
+Future<T?> showSettingsChoiceSheet<T>(
+  BuildContext context, {
+  required String title,
+  required List<(T, String)> options,
+  required T selected,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    showDragHandle: true,
+    builder: (BuildContext sheet) => SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                title,
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          for (final (T value, String label) in options)
+            ListTile(
+              title: Text(label),
+              trailing: value == selected ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.of(sheet).pop(value),
+            ),
+          const SizedBox(height: 8),
+        ],
+      ),
+    ),
+  );
 }
 
 /// 설정 상단의 2열 퀵 카드.

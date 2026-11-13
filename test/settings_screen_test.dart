@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/archive_cache.dart';
+import 'package:laf_gallery/data/custom_tab_store.dart';
 import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/custom_screen.dart';
 import 'package:laf_gallery/screens/display_settings_screen.dart';
 import 'package:laf_gallery/screens/settings_screen.dart';
+import 'package:laf_gallery/widgets/settings_controls.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// 섹션 헤더(SettingsSectionHeader)만 골라낸다. 굵은 글씨(w700)가 헤더 표식이다.
@@ -28,6 +30,7 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     ArchiveCache.resetForTest();
     await SettingsStore.init();
+    await CustomTabStore.init();
   });
 
   testWidgets('시스템 설정 섹션이 정해진 순서로 하나씩 있다', (WidgetTester tester) async {
@@ -76,7 +79,7 @@ void main() {
     }
 
     expect(find.byKey(const Key('settings_open_custom')), findsOneWidget);
-    expect(find.text('홈·탭 구성'), findsOneWidget);
+    expect(find.text('커스텀 탭'), findsOneWidget);
     for (final String label in <String>[
       '화면·테마',
       '갤러리·라벨',
@@ -99,7 +102,7 @@ void main() {
     expect(find.text('테마'), findsNothing);
   });
 
-  testWidgets('홈·탭 구성 링크로 CustomScreen을 연다', (WidgetTester tester) async {
+  testWidgets('커스텀 탭 링크로 CustomScreen을 연다', (WidgetTester tester) async {
     await _pump(tester);
 
     await tester.tap(find.byKey(const Key('settings_open_custom')));
@@ -107,7 +110,7 @@ void main() {
 
     expect(find.byType(CustomScreen), findsOneWidget);
     expect(find.text('커스텀'), findsOneWidget);
-    expect(find.text('홈 미리보기'), findsOneWidget);
+    expect(find.text('나만의 커스텀 탭'), findsOneWidget);
     expect(find.text('테마'), findsNothing);
   });
 
@@ -125,12 +128,46 @@ void main() {
     expect(find.text('네트워크 캐시를 비웠습니다'), findsOneWidget);
   });
 
+  testWidgets('퀵 토글은 카드 탭으로 바뀌고 i 버튼으로 설명을 연다', (WidgetTester tester) async {
+    await _pump(tester);
+    expect(SettingsStore.instance.invertLabelOnBright, isFalse);
+
+    await tester.tap(find.text('밝은 배경이면 색 반전'));
+    await tester.pump();
+    expect(SettingsStore.instance.invertLabelOnBright, isTrue);
+
+    final Finder card = find.ancestor(
+      of: find.text('밝은 배경이면 색 반전'),
+      matching: find.byType(SettingsQuickToggle),
+    );
+    await tester.tap(
+      find.descendant(of: card, matching: find.byIcon(Icons.info_outline)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('밝은 썸네일 위에서 라벨 글자를 어둡게 바꿉니다.'), findsOneWidget);
+  });
+
+  testWidgets('좁은 폭에서 퀵 카드가 넘치지 않는다', (WidgetTester tester) async {
+    for (final Size size in <Size>[
+      const Size(309, 800),
+      const Size(360, 800),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: '$size');
+    }
+  });
+
   testWidgets('남은 항목 개수가 맞는다', (WidgetTester tester) async {
     await _pump(tester);
 
     // 슬라이더: 네트워크 동시 요청 수 + 네트워크 캐시 상한.
     expect(find.byType(Slider), findsNWidgets(2));
-    // 스위치: 그 외 파일도 기록 하나.
-    expect(find.byType(Switch, skipOffstage: false), findsOneWidget);
+    // 토글은 스위치 대신 카드 전체를 눌러 바꾼다.
+    expect(find.byType(Switch, skipOffstage: false), findsNothing);
+    expect(find.text('그 외 파일도 기록'), findsOneWidget);
   });
 }

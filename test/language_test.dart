@@ -14,7 +14,9 @@ void main() {
     // 기본은 '시스템 따름'이므로 테스트 환경(en_US)에서 영어가 되지 않게 고정한다.
     TestWidgetsFlutterBinding.ensureInitialized()
         .platformDispatcher
-        .localeTestValue = const Locale('ko');
+        .localeTestValue = const Locale(
+      'ko',
+    );
   });
 
   tearDown(() => setAppTextEnglish(false));
@@ -26,8 +28,7 @@ void main() {
     expect(resolveEnglish(AppLanguage.system), isFalse);
   });
 
-  testWidgets('언어를 English로 바꾸면 설정 화면이 영어로 보인다',
-      (WidgetTester tester) async {
+  testWidgets('언어를 English로 바꾸면 설정 화면이 영어로 보인다', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await LibraryStore.init();
     await SettingsStore.init();
@@ -44,7 +45,7 @@ void main() {
 
     expect(find.text('Settings'), findsWidgets);
     expect(find.text('Language'), findsOneWidget);
-    expect(find.text('Home & tabs'), findsOneWidget);
+    expect(find.text('Custom tab'), findsOneWidget);
     expect(find.text('Display settings'), findsOneWidget);
     expect(find.text('언어'), findsNothing);
 

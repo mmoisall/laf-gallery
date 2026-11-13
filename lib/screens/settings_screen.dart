@@ -59,24 +59,17 @@ class SettingsScreen extends StatelessWidget {
     if (picked != null) s.setAppLanguage(picked);
   }
 
-  Widget _settingsLink(
-    BuildContext context, {
-    required IconData icon,
-    required String title,
-    required String subtitle,
-    required int section,
-  }) {
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(title),
-      subtitle: Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => DisplaySettingsScreen(initialSection: section),
-        ),
+  void _openDisplay(BuildContext context, int section) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DisplaySettingsScreen(initialSection: section),
       ),
     );
+  }
+
+  void _openCustom(BuildContext context) {
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => const CustomScreen()));
   }
 
   @override
@@ -101,7 +94,7 @@ class SettingsScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
                   child: Text(
-                    'LAF Gallery · 1.123.0',
+                    'LAF Gallery · 1.124.0',
                     style: TextStyle(
                       fontSize: 12,
                       color: scheme.onSurfaceVariant,
@@ -109,102 +102,105 @@ class SettingsScreen extends StatelessWidget {
                   ),
                 ),
                 SettingsSectionHeader(tr('빠른 설정')),
-                LayoutBuilder(
-                  builder: (BuildContext context, BoxConstraints constraints) {
-                    const double gap = 12;
-                    final double width = (constraints.maxWidth - gap) / 2;
-                    return Wrap(
-                      spacing: gap,
-                      runSpacing: gap,
-                      children: <Widget>[
-                        SizedBox(
-                          width: width,
-                          child: SettingsQuickCard(
-                            icon: Icons.translate,
-                            accent: const Color(0xFF4C7DFF),
-                            title: tr('언어'),
-                            subtitle: _languageLabel(s.appLanguage),
-                            onTap: () => _pickLanguage(context),
-                          ),
-                        ),
-                        SizedBox(
-                          width: width,
-                          child: SettingsQuickCard(
-                            icon: Icons.history,
-                            accent: const Color(0xFFF2A93B),
-                            title: tr('그 외 파일도 기록'),
-                            subtitle: s.recordOtherFiles ? tr('켜짐') : tr('꺼짐'),
-                            onTap: () =>
-                                s.setRecordOtherFiles(!s.recordOtherFiles),
-                            trailing: Switch.adaptive(
-                              value: s.recordOtherFiles,
-                              onChanged: s.setRecordOtherFiles,
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          width: width,
-                          child: SettingsQuickCard(
-                            key: const Key('settings_open_custom'),
-                            icon: Icons.dashboard_customize_outlined,
-                            accent: const Color(0xFF9B7BFF),
-                            title: tr('홈·탭 구성'),
-                            subtitle: tr('카드·탭을 직접 배치'),
-                            onTap: () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const CustomScreen(),
-                              ),
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          width: width,
-                          child: SettingsQuickCard(
-                            icon: Icons.info_outline,
-                            accent: const Color(0xFF31B8A6),
-                            title: 'LAF Gallery',
-                            subtitle: '1.123.0',
-                          ),
-                        ),
-                      ],
-                    );
-                  },
+                SettingsQuickGrid(
+                  children: <Widget>[
+                    SettingsQuickChoice(
+                      icon: Icons.translate,
+                      title: tr('언어'),
+                      value: _languageLabel(s.appLanguage),
+                      onTap: () => _pickLanguage(context),
+                    ),
+                    SettingsQuickToggle(
+                      icon: Icons.history,
+                      title: tr('그 외 파일도 기록'),
+                      value: s.recordOtherFiles ? tr('켜짐') : tr('꺼짐'),
+                      on: s.recordOtherFiles,
+                      onTap: () => s.setRecordOtherFiles(!s.recordOtherFiles),
+                      info: tr('사진·동영상 외 파일도 최근 기록과 이어보기에 남깁니다.'),
+                    ),
+                    SettingsQuickToggle(
+                      icon: Icons.invert_colors_on,
+                      title: tr('밝은 배경이면 색 반전'),
+                      value: s.invertLabelOnBright ? tr('켜짐') : tr('꺼짐'),
+                      on: s.invertLabelOnBright,
+                      onTap: () =>
+                          s.setInvertLabelOnBright(!s.invertLabelOnBright),
+                      info: tr('밝은 썸네일 위에서 라벨 글자를 어둡게 바꿉니다.'),
+                    ),
+                    SettingsQuickToggle(
+                      icon: Icons.text_fields,
+                      title: tr('탭마다 라벨 크기 따로'),
+                      value: s.labelFontPerTab ? tr('켜짐') : tr('꺼짐'),
+                      on: s.labelFontPerTab,
+                      onTap: () => s.setLabelFontPerTab(!s.labelFontPerTab),
+                      info: tr('끄면 모든 탭에 같은 라벨 크기를, 켜면 갤러리와 즐겨찾기를 따로 조절합니다.'),
+                    ),
+                    SettingsQuickToggle(
+                      icon: Icons.open_in_new,
+                      title: tr('외부에서 열 때 미리보기'),
+                      value: s.externalBookPreview ? tr('켜짐') : tr('꺼짐'),
+                      on: s.externalBookPreview,
+                      onTap: () =>
+                          s.setExternalBookPreview(!s.externalBookPreview),
+                      info: tr('끄면 다른 앱에서 연 PDF·만화를 바로 리딩모드로 엽니다.'),
+                    ),
+                    SettingsQuickToggle(
+                      icon: Icons.swipe,
+                      title: tr('미리보기를 자유롭게 흐르기'),
+                      value: s.previewStripFlow ? tr('켜짐') : tr('꺼짐'),
+                      on: s.previewStripFlow,
+                      onTap: () => s.setPreviewStripFlow(!s.previewStripFlow),
+                      info: tr('켜면 손가락을 따라 부드럽게 흐르고, 끄면 항목에 맞춰 붙습니다.'),
+                    ),
+                  ],
                 ),
                 SettingsSectionHeader(tr('표시 설정')),
-                SettingsSurfaceCard(
-                  padding: EdgeInsets.zero,
-                  child: Column(
-                    children: <Widget>[
-                      _settingsLink(
-                        context,
-                        icon: Icons.palette_outlined,
-                        title: tr('화면·테마'),
-                        subtitle: tr('테마, 탭, 갤러리 기본'),
-                        section: 0,
-                      ),
-                      _settingsLink(
-                        context,
-                        icon: Icons.grid_view_outlined,
-                        title: tr('갤러리·라벨'),
-                        subtitle: tr('열, 라벨, 스크러버'),
-                        section: 2,
-                      ),
-                      _settingsLink(
-                        context,
-                        icon: Icons.folder_outlined,
-                        title: tr('폴더·미리보기'),
-                        subtitle: tr('폴더 기억, 미리보기'),
-                        section: 3,
-                      ),
-                      _settingsLink(
-                        context,
-                        icon: Icons.menu_book_outlined,
-                        title: tr('리더·동영상'),
-                        subtitle: tr('2페이지, 여백, 재생 기본값'),
-                        section: 4,
-                      ),
-                    ],
-                  ),
+                SettingsQuickGrid(
+                  children: <Widget>[
+                    SettingsQuickCard(
+                      key: const Key('settings_open_display'),
+                      icon: Icons.palette_outlined,
+                      accent: const Color(0xFF5B8DEF),
+                      title: tr('화면·테마'),
+                      subtitle: tr('테마, 탭, 갤러리 기본'),
+                      onTap: () => _openDisplay(context, 0),
+                    ),
+                    SettingsQuickCard(
+                      icon: Icons.grid_view_outlined,
+                      accent: const Color(0xFF2DB7A3),
+                      title: tr('갤러리·라벨'),
+                      subtitle: tr('열, 라벨, 스크러버'),
+                      onTap: () => _openDisplay(context, 2),
+                    ),
+                    SettingsQuickCard(
+                      icon: Icons.folder_outlined,
+                      accent: const Color(0xFFF2A93B),
+                      title: tr('폴더·미리보기'),
+                      subtitle: tr('폴더 기억, 미리보기'),
+                      onTap: () => _openDisplay(context, 3),
+                    ),
+                    SettingsQuickCard(
+                      icon: Icons.menu_book_outlined,
+                      accent: const Color(0xFFB06CFF),
+                      title: tr('리더·동영상'),
+                      subtitle: tr('2페이지, 여백, 재생 기본값'),
+                      onTap: () => _openDisplay(context, 4),
+                    ),
+                    SettingsQuickCard(
+                      key: const Key('settings_open_custom'),
+                      icon: Icons.dashboard_customize_outlined,
+                      accent: const Color(0xFF9B7BFF),
+                      title: tr('커스텀 탭'),
+                      subtitle: tr('바로가기·기본 화면 구성'),
+                      onTap: () => _openCustom(context),
+                    ),
+                    SettingsQuickCard(
+                      icon: Icons.info_outline,
+                      accent: const Color(0xFF31B8A6),
+                      title: 'LAF Gallery',
+                      subtitle: '1.124.0',
+                    ),
+                  ],
                 ),
                 SettingsSectionHeader(tr('저장공간')),
                 SettingsSurfaceCard(

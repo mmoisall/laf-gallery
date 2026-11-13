@@ -123,49 +123,28 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
   }
 
   List<Widget> _screenSection(BuildContext context, SettingsStore s) {
-    final bool compact =
-        windowClassOf(MediaQuery.sizeOf(context).width).isCompact ||
-        MediaQuery.textScalerOf(context).scale(1) >= 1.15;
     return <Widget>[
-      ListTile(
-        leading: const Icon(Icons.brightness_6_outlined),
-        title: Text(tr('테마')),
-        subtitle: Text(_themeLabel(s.themeMode)),
-        trailing: compact
-            ? DropdownButton<ThemeMode>(
-                value: s.themeMode,
-                onChanged: (ThemeMode? v) {
-                  if (v != null) s.setThemeMode(v);
-                },
-                items: ThemeMode.values
-                    .map(
-                      (ThemeMode v) => DropdownMenuItem<ThemeMode>(
-                        value: v,
-                        child: Text(_themeLabel(v)),
-                      ),
-                    )
-                    .toList(),
-              )
-            : SegmentedButton<ThemeMode>(
-                showSelectedIcon: false,
-                segments: <ButtonSegment<ThemeMode>>[
-                  ButtonSegment<ThemeMode>(
-                    value: ThemeMode.system,
-                    label: Text(_themeLabel(ThemeMode.system)),
-                  ),
-                  ButtonSegment<ThemeMode>(
-                    value: ThemeMode.light,
-                    label: Text(tr('라이트')),
-                  ),
-                  ButtonSegment<ThemeMode>(
-                    value: ThemeMode.dark,
-                    label: Text(tr('다크')),
-                  ),
+      SettingsQuickGrid(
+        children: <Widget>[
+          SettingsQuickChoice(
+            icon: Icons.brightness_6_outlined,
+            title: tr('테마'),
+            value: _themeLabel(s.themeMode),
+            info: tr('시스템은 기기 설정을 따르고, 라이트/다크는 앱에 고정합니다.'),
+            onTap: () async {
+              final ThemeMode? v = await showSettingsChoiceSheet<ThemeMode>(
+                context,
+                title: tr('테마'),
+                selected: s.themeMode,
+                options: <(ThemeMode, String)>[
+                  for (final ThemeMode v in ThemeMode.values)
+                    (v, _themeLabel(v)),
                 ],
-                selected: <ThemeMode>{s.themeMode},
-                onSelectionChanged: (Set<ThemeMode> v) =>
-                    s.setThemeMode(v.first),
-              ),
+              );
+              if (v != null) s.setThemeMode(v);
+            },
+          ),
+        ],
       ),
     ];
   }
@@ -669,18 +648,25 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
 
   List<Widget> _readerSection(BuildContext context, SettingsStore s) {
     return <Widget>[
-      SwitchListTile(
-        secondary: const Icon(Icons.menu_book_outlined),
-        title: Text(tr('기본 2페이지 보기')),
-        subtitle: Text(tr('새로 여는 만화에 적용')),
-        value: s.readerTwoPage,
-        onChanged: s.setReaderTwoPage,
-      ),
-      SwitchListTile(
-        secondary: const Icon(Icons.crop_din),
-        title: Text(tr('여백 자르기 기본 켜기')),
-        value: s.readerCrop,
-        onChanged: s.setReaderCrop,
+      SettingsQuickGrid(
+        children: <Widget>[
+          SettingsQuickToggle(
+            icon: Icons.menu_book_outlined,
+            title: tr('기본 2페이지 보기'),
+            value: s.readerTwoPage ? tr('켜짐') : tr('꺼짐'),
+            on: s.readerTwoPage,
+            onTap: () => s.setReaderTwoPage(!s.readerTwoPage),
+            info: tr('새로 여는 만화에만 적용하고, 이미 저장된 책 설정은 유지합니다.'),
+          ),
+          SettingsQuickToggle(
+            icon: Icons.crop_din,
+            title: tr('여백 자르기 기본 켜기'),
+            value: s.readerCrop ? tr('켜짐') : tr('꺼짐'),
+            on: s.readerCrop,
+            onTap: () => s.setReaderCrop(!s.readerCrop),
+            info: tr('새로 여는 만화의 여백을 줄여 화면에 더 크게 표시합니다.'),
+          ),
+        ],
       ),
     ];
   }
@@ -710,26 +696,6 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         sliderLabel: _speedText(s.videoDefaultSpeed),
         onChanged: s.setVideoDefaultSpeed,
       ),
-      ListTile(
-        leading: const Icon(Icons.fast_forward_outlined),
-        title: Text(tr('더블탭 이동')),
-        subtitle: Text(tr('두 번 누르면 좌우로 건너뛰는 시간')),
-        trailing: DropdownButton<int>(
-          key: const Key('custom_video_seek'),
-          value: s.videoSeekSeconds,
-          onChanged: (int? v) {
-            if (v != null) s.setVideoSeekSeconds(v);
-          },
-          items: SettingsStore.videoSeekOptions
-              .map(
-                (int v) => DropdownMenuItem<int>(
-                  value: v,
-                  child: Text('$v${tr('초')}'),
-                ),
-              )
-              .toList(),
-        ),
-      ),
       SettingsSliderRow(
         key: const Key('custom_video_hide'),
         icon: Icons.visibility_off_outlined,
@@ -747,52 +713,81 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         hint: tr('재생 중 컨트롤이 사라지기까지의 시간입니다. 0이면 숨기지 않습니다.'),
         onChanged: (double v) => s.setVideoAutoHideSeconds(v.round()),
       ),
-      SwitchListTile(
-        key: const Key('custom_video_hold'),
-        secondary: const Icon(Icons.speed),
-        title: Text(tr('길게 눌러 2배속')),
-        subtitle: Text(tr('끄면 길게 눌러도 배속이 바뀌지 않습니다')),
-        value: s.videoHold2x,
-        onChanged: s.setVideoHold2x,
-      ),
-      SwitchListTile(
-        key: const Key('custom_video_resume'),
-        secondary: const Icon(Icons.history),
-        title: Text(tr('이어보기')),
-        subtitle: Text(tr('영상별 마지막 위치에서 계속 재생합니다')),
-        value: s.videoResume,
-        onChanged: s.setVideoResume,
-      ),
-      SwitchListTile(
-        key: const Key('custom_video_autoplay'),
-        secondary: const Icon(Icons.skip_next_outlined),
-        title: Text(tr('다음 영상 자동 재생')),
-        subtitle: Text(tr('반복이 켜져 있으면 동작하지 않습니다')),
-        value: s.videoAutoplayNext,
-        onChanged: s.setVideoAutoplayNext,
-      ),
-      SwitchListTile(
-        key: const Key('custom_video_loop'),
-        secondary: const Icon(Icons.repeat),
-        title: Text(tr('기본 반복')),
-        subtitle: Text(tr('새로 연 영상부터 한 개 반복')),
-        value: s.videoLoop,
-        onChanged: s.setVideoLoop,
-      ),
-      SwitchListTile(
-        key: const Key('custom_video_muted'),
-        secondary: const Icon(Icons.volume_off_outlined),
-        title: Text(tr('기본 음소거')),
-        value: s.videoMuted,
-        onChanged: s.setVideoMuted,
-      ),
-      SwitchListTile(
-        key: const Key('custom_video_fill'),
-        secondary: const Icon(Icons.fit_screen_outlined),
-        title: Text(tr('화면 채우기')),
-        subtitle: Text(tr('영상을 화면에 꽉 채웁니다')),
-        value: s.videoFill,
-        onChanged: s.setVideoFill,
+      SettingsQuickGrid(
+        children: <Widget>[
+          SettingsQuickChoice(
+            key: const Key('custom_video_seek'),
+            icon: Icons.fast_forward_outlined,
+            title: tr('더블탭 이동'),
+            value: '${s.videoSeekSeconds}${tr('초')}',
+            info: tr('두 번 누르면 좌우로 건너뛰는 시간입니다.'),
+            onTap: () async {
+              final int? v = await showSettingsChoiceSheet<int>(
+                context,
+                title: tr('더블탭 이동'),
+                selected: s.videoSeekSeconds,
+                options: <(int, String)>[
+                  for (final int v in SettingsStore.videoSeekOptions)
+                    (v, '$v${tr('초')}'),
+                ],
+              );
+              if (v != null) s.setVideoSeekSeconds(v);
+            },
+          ),
+          SettingsQuickToggle(
+            key: const Key('custom_video_hold'),
+            icon: Icons.speed,
+            title: tr('길게 눌러 2배속'),
+            value: s.videoHold2x ? tr('켜짐') : tr('꺼짐'),
+            on: s.videoHold2x,
+            onTap: () => s.setVideoHold2x(!s.videoHold2x),
+            info: tr('끄면 길게 눌러도 배속이 바뀌지 않습니다.'),
+          ),
+          SettingsQuickToggle(
+            key: const Key('custom_video_resume'),
+            icon: Icons.history,
+            title: tr('이어보기'),
+            value: s.videoResume ? tr('켜짐') : tr('꺼짐'),
+            on: s.videoResume,
+            onTap: () => s.setVideoResume(!s.videoResume),
+            info: tr('영상별 마지막 위치에서 계속 재생합니다.'),
+          ),
+          SettingsQuickToggle(
+            key: const Key('custom_video_autoplay'),
+            icon: Icons.skip_next_outlined,
+            title: tr('다음 영상 자동 재생'),
+            value: s.videoAutoplayNext ? tr('켜짐') : tr('꺼짐'),
+            on: s.videoAutoplayNext,
+            onTap: () => s.setVideoAutoplayNext(!s.videoAutoplayNext),
+            info: tr('반복이 켜져 있으면 동작하지 않습니다.'),
+          ),
+          SettingsQuickToggle(
+            key: const Key('custom_video_loop'),
+            icon: Icons.repeat,
+            title: tr('기본 반복'),
+            value: s.videoLoop ? tr('켜짐') : tr('꺼짐'),
+            on: s.videoLoop,
+            onTap: () => s.setVideoLoop(!s.videoLoop),
+            info: tr('새로 연 영상부터 한 개 반복합니다.'),
+          ),
+          SettingsQuickToggle(
+            key: const Key('custom_video_muted'),
+            icon: Icons.volume_off_outlined,
+            title: tr('기본 음소거'),
+            value: s.videoMuted ? tr('켜짐') : tr('꺼짐'),
+            on: s.videoMuted,
+            onTap: () => s.setVideoMuted(!s.videoMuted),
+          ),
+          SettingsQuickToggle(
+            key: const Key('custom_video_fill'),
+            icon: Icons.fit_screen_outlined,
+            title: tr('화면 채우기'),
+            value: s.videoFill ? tr('켜짐') : tr('꺼짐'),
+            on: s.videoFill,
+            onTap: () => s.setVideoFill(!s.videoFill),
+            info: tr('영상을 화면에 꽉 채웁니다.'),
+          ),
+        ],
       ),
     ];
   }
@@ -818,20 +813,26 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         hint: tr('책을 누르면 표지 아래에 함께 보여 줄 다음 페이지 수입니다.'),
         onChanged: (double v) => s.setBookPreviewCount(v.round()),
       ),
-      SwitchListTile(
-        key: const Key('custom_external_book_preview'),
-        secondary: const Icon(Icons.open_in_new),
-        title: Text(tr('외부에서 열 때 미리보기')),
-        subtitle: Text(tr('끄면 다른 앱에서 연 PDF·만화를 리딩모드로 엽니다')),
-        value: s.externalBookPreview,
-        onChanged: s.setExternalBookPreview,
-      ),
-      SwitchListTile(
-        secondary: const Icon(Icons.swipe),
-        title: Text(tr('미리보기를 자유롭게 흐르기')),
-        subtitle: Text(tr('켜면 손가락 따라 부드럽게 흐르고, 끄면 항목에 맞춰 붙습니다')),
-        value: s.previewStripFlow,
-        onChanged: s.setPreviewStripFlow,
+      SettingsQuickGrid(
+        children: <Widget>[
+          SettingsQuickToggle(
+            key: const Key('custom_external_book_preview'),
+            icon: Icons.open_in_new,
+            title: tr('외부에서 열 때 미리보기'),
+            value: s.externalBookPreview ? tr('켜짐') : tr('꺼짐'),
+            on: s.externalBookPreview,
+            onTap: () => s.setExternalBookPreview(!s.externalBookPreview),
+            info: tr('끄면 다른 앱에서 연 PDF·만화를 리딩모드로 엽니다.'),
+          ),
+          SettingsQuickToggle(
+            icon: Icons.swipe,
+            title: tr('미리보기를 자유롭게 흐르기'),
+            value: s.previewStripFlow ? tr('켜짐') : tr('꺼짐'),
+            on: s.previewStripFlow,
+            onTap: () => s.setPreviewStripFlow(!s.previewStripFlow),
+            info: tr('켜면 손가락을 따라 부드럽게 흐르고, 끄면 항목에 맞춰 붙습니다.'),
+          ),
+        ],
       ),
     ];
   }

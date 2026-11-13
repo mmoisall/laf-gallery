@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/app.dart';
+import 'package:laf_gallery/data/custom_tab_store.dart';
 import 'package:laf_gallery/data/favorites_store.dart';
 import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/library_store.dart';
@@ -26,6 +27,7 @@ Future<void> _initStores([
   await NetworkStore.init();
   await HistoryStore.init();
   await FavoritesStore.init();
+  await CustomTabStore.init();
 }
 
 Future<void> _pumpCustom(
@@ -143,8 +145,10 @@ void main() {
     await _pumpCustom(tester);
 
     // 테마(화면 섹션)와 리더 기본값(리딩 섹션)을 화면에서 바꾼다.
+    await tester.tap(find.text('테마'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('다크'));
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('기본 2페이지 보기'));
     await tester.pump();
 
@@ -164,10 +168,8 @@ void main() {
 
     await _pumpCustom(tester);
     expect(find.text('다크'), findsWidgets);
-    final SwitchListTile twoPage = tester.widget<SwitchListTile>(
-      find.widgetWithText(SwitchListTile, '기본 2페이지 보기'),
-    );
-    expect(twoPage.value, isTrue);
+    expect(find.text('기본 2페이지 보기'), findsOneWidget);
+    expect(SettingsStore.instance.readerTwoPage, isTrue);
   });
 
   testWidgets('Settings 링크로 CustomScreen에 들어간다', (WidgetTester tester) async {
@@ -178,7 +180,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
     await tester.pump();
 
-    await tester.tap(find.text('홈·탭 구성'));
+    await tester.tap(find.text('커스텀 탭'));
     await tester.pumpAndSettle();
     expect(find.byType(CustomScreen), findsOneWidget);
   });

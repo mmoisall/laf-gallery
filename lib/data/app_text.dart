@@ -74,8 +74,41 @@ const Map<String, String> _en = <String, String>{
 
   // 설정 화면
   '표시 설정': 'Display settings',
-  '홈·탭 구성': 'Home & tabs',
-  '카드·탭을 직접 배치': 'Arrange cards and tabs',
+  '커스텀 탭': 'Custom tab',
+  '바로가기·기본 화면 구성': 'Build shortcuts and default screens',
+  '나만의 커스텀 탭': 'Your custom tab',
+  '자주 쓰는 화면이나 즐겨찾기 바로가기를 추가해 보세요.':
+      'Add frequently used screens or favorite shortcuts.',
+  '내가 고른 바로가기': 'Your shortcuts',
+  '항목 추가': 'Add item',
+  '즐겨찾기 바로가기': 'Favorite shortcuts',
+  '추가할 수 있는 항목이 없습니다. 즐겨찾기에서 폴더나 파일을 먼저 추가하세요.':
+      'Nothing to add. Add folders or files to Favorites first.',
+  '모아 둔 항목': 'Saved items',
+  '최근에 본 항목': 'Recently viewed',
+  '등록한 책 폴더': 'Registered book folders',
+  '설명': 'About',
+  '사진·동영상 외 파일도 최근 기록과 이어보기에 남깁니다.':
+      'Keep non-media files in recent history and resume points.',
+  '밝은 썸네일 위에서 라벨 글자를 어둡게 바꿉니다.': 'Darken label text on bright thumbnails.',
+  '끄면 모든 탭에 같은 라벨 크기를, 켜면 갤러리와 즐겨찾기를 따로 조절합니다.':
+      'Off uses one label size; on lets gallery and favorites differ.',
+  '끄면 다른 앱에서 연 PDF·만화를 바로 리딩모드로 엽니다.':
+      'Off opens externally opened PDFs/comics directly in the reader.',
+  '켜면 손가락을 따라 부드럽게 흐르고, 끄면 항목에 맞춰 붙습니다.':
+      'On follows your finger smoothly; off snaps to items.',
+  '시스템은 기기 설정을 따르고, 라이트/다크는 앱에 고정합니다.':
+      'System follows the device; light/dark is fixed in the app.',
+  '새로 여는 만화에만 적용하고, 이미 저장된 책 설정은 유지합니다.':
+      'Applies only to newly opened comics; saved book settings are kept.',
+  '새로 여는 만화의 여백을 줄여 화면에 더 크게 표시합니다.':
+      'Crops margins on newly opened comics for a larger view.',
+  '두 번 누르면 좌우로 건너뛰는 시간입니다.': 'The seek distance for double-tap left/right.',
+  '끄면 길게 눌러도 배속이 바뀌지 않습니다.': 'Off disables the long-press speed boost.',
+  '영상별 마지막 위치에서 계속 재생합니다.': 'Resume each video from its last position.',
+  '반복이 켜져 있으면 동작하지 않습니다.': 'Does not run when looping is enabled.',
+  '새로 연 영상부터 한 개 반복합니다.': 'Loop the current video for newly opened videos.',
+  '영상을 화면에 꽉 채웁니다.': 'Fill the screen with the video.',
   '화면·테마': 'Display & theme',
   '테마, 탭, 갤러리 기본': 'Theme, tabs, gallery defaults',
   '갤러리·라벨': 'Gallery & labels',

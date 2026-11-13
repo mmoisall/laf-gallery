@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/app.dart';
+import 'package:laf_gallery/data/custom_tab_store.dart';
 import 'package:laf_gallery/data/favorites_store.dart';
 import 'package:laf_gallery/data/history_store.dart';
 import 'package:laf_gallery/data/library_store.dart';
@@ -17,6 +18,7 @@ Future<void> _initStores() async {
   await NetworkStore.init();
   await HistoryStore.init();
   await FavoritesStore.init();
+  await CustomTabStore.init();
 }
 
 double _textScaleAt(WidgetTester tester, Finder finder) =>
@@ -54,7 +56,7 @@ void main() {
     expect(_textScaleAt(tester, find.byType(HomeScreen)), closeTo(1.0, 1e-6));
   });
 
-  testWidgets('확장 폭 홈은 4열, 커스텀은 구성 보드로 연다', (WidgetTester tester) async {
+  testWidgets('확장 폭 홈은 4열, 커스텀은 개인 대시보드로 연다', (WidgetTester tester) async {
     await _initStores();
     tester.view.physicalSize = const Size(1000, 700);
     tester.view.devicePixelRatio = 1;
@@ -74,13 +76,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(CustomScreen), findsOneWidget);
-    expect(find.text('홈 미리보기'), findsOneWidget);
-    expect(find.byKey(const Key('home_card_mainGallery')), findsOneWidget);
+    expect(find.text('나만의 커스텀 탭'), findsOneWidget);
+    expect(find.text('항목 추가'), findsOneWidget);
     expect(find.text('테마'), findsNothing);
-    await tester.tap(find.text('갤러리'));
-    await tester.pump();
-    expect(find.text('갤러리 미리보기'), findsOneWidget);
-    expect(find.text('갤러리 구성'), findsOneWidget);
   });
 
   testWidgets('중간 폭 홈은 3열(2+1)로 펼친다', (WidgetTester tester) async {
