@@ -1,5 +1,12 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-13 19:18 MediaStore 원본 삭제 버그 수정 (1.126.3+156)
+
+- **원인**: `_localPathOf`가 MediaStore 경로(`kind=media`)를 `ThumbDiskCache.put`으로 넘겼고, 캐시가 `readToCache`가 돌려준 **실제 사진 경로를 캐시로 rename/delete**. 메인갤러리·미디어탐색기에서 사진이 사라진 원인.
+- **수정**: MediaStore 경로는 원본을 직접 사용(캐시 이동 없음). `ThumbDiskCache.put`은 원본을 절대 지우지 않고 복사만 수행. 시작 시 이전 버전이 옮긴 원본을 캐시에서 복구.
+- 검증: `flutter test --concurrency=1` **637/637**, `flutter analyze` 15건(전부 기존 경고).
+- 릴리즈: `1.126.3+156` APK, GitHub `v1.126.3`.
+
 ## 2026-11-13 16:24 APK 런처 아이콘 (1.126.2+155)
 
 - APK 타일에 `PackageManager`로 런처 아이콘을 추출해 표시. 아이콘이 없거나 깨진 APK는 기존 `APK` 라벨 타일로 폴백.

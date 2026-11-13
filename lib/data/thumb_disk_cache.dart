@@ -38,8 +38,7 @@ class ThumbDiskCache {
 
   bool get isReady => _ready;
 
-  int get totalBytes =>
-      _sizes.values.fold<int>(0, (int a, int b) => a + b);
+  int get totalBytes => _sizes.values.fold<int>(0, (int a, int b) => a + b);
 
   int get count => _paths.length;
 
@@ -53,7 +52,8 @@ class ThumbDiskCache {
     c._sizes.clear();
     c._used.clear();
     try {
-      final Directory override = debugDirOverride ??
+      final Directory override =
+          debugDirOverride ??
           Directory(
             '${(await getApplicationCacheDirectory()).path}'
             '${Platform.pathSeparator}thumbs',
@@ -75,6 +75,8 @@ class ThumbDiskCache {
         c._sizes[key] = size;
         c._used[key] = used;
       }
+      // 1.126.0~1.126.2가 MediaStore 원본을 캐시로 옮겨 버린 경우 복구한다.
+      await c._restoreMovedOriginals();
     } catch (_) {
       // 캐시를 못 만들면 캐시 없이 동작한다.
       c._dir = null;
@@ -106,7 +108,8 @@ class ThumbDiskCache {
 
   /// 받아 둔 파일을 캐시에 넣고 캐시 경로를 돌려준다(실패하면 원래 경로).
   ///
-  /// 파일을 캐시 폴더로 옮긴다(임시 폴더가 OS에 지워져도 유지되게).
+  /// 원본은 **복사만** 한다. 원본을 옮기거나 지우면 사용자 파일이 사라질 수 있다
+  /// (MediaStore 경로를 잘못 넘긴 경우 실제 사진 삭제로 이어짐).
   Future<String> put(
     String id,
     String filePath, {
@@ -126,17 +129,9 @@ class ThumbDiskCache {
     try {
       final int size = src.lengthSync();
       final String ext = _extOf(filePath);
-      final String name =
-          'c${DateTime.now().microsecondsSinceEpoch}$ext';
+      final String name = 'c${DateTime.now().microsecondsSinceEpoch}$ext';
       final String dest = '${dir.path}${Platform.pathSeparator}$name';
-      try {
-        await src.rename(dest);
-      } on FileSystemException {
-        await src.copy(dest);
-        try {
-          await src.delete();
-        } catch (_) {}
-      }
+      await src.copy(dest);
       _paths[key] = dest;
       _sizes[key] = size;
       _used[key] = ++_tick;
@@ -145,6 +140,51 @@ class ThumbDiskCache {
       return dest;
     } catch (_) {
       return filePath;
+    }
+  }
+
+  /// 이전 버전이 캐시로 옮겨 버린 원본을 제자리로 복사한다.
+  ///
+  /// 키 형식은 `<원본 경로>|<크기>|<수정시각>`이다. 원본 경로가 절대 경로이고
+  /// 원본이 없으며 캐시 사본이 온전할 때만 복구한다. SAF/네트워크 키
+  /// (`content://`, `smb://` 등)는 대상이 아니며, 앱 내부 `/data/`도 건드리지 않는다.
+  Future<void> _restoreMovedOriginals() async {
+    bool changed = false;
+    for (final String key in List<String>.of(_paths.keys)) {
+      final int last = key.lastIndexOf('|');
+      if (last <= 0) continue;
+      final int prev = key.lastIndexOf('|', last - 1);
+      if (prev <= 0) continue;
+      final String original = key.substring(0, prev);
+      final int? size = int.tryParse(key.substring(prev + 1, last));
+      final bool publicAndroidPath =
+          original.startsWith('/storage/') || original.startsWith('/sdcard/');
+      // Windows 경로는 이 복구 로직의 단위 테스트용이다.
+      final bool testWindowsPath =
+          Platform.isWindows && RegExp(r'^[A-Za-z]:[\\/]').hasMatch(original);
+      if (!publicAndroidPath && !testWindowsPath) continue;
+      final String cached = _paths[key] ?? '';
+      if (cached.isEmpty) continue;
+      final File src = File(cached);
+      final File dst = File(original);
+      if (!src.existsSync() || dst.existsSync()) continue;
+      try {
+        // 썸네일이 아니라 원본 전체가 캐시된 경우에만 복구한다.
+        if (size != null && size > 0 && src.lengthSync() != size) continue;
+        await dst.parent.create(recursive: true);
+        await src.copy(original);
+        try {
+          await src.delete();
+        } catch (_) {}
+        _drop(key);
+        changed = true;
+      } catch (_) {
+        // 권한/용량 문제로 복구하지 못하면 캐시를 그대로 둔다.
+      }
+    }
+    if (changed) {
+      _dirty = true;
+      await _save();
     }
   }
 

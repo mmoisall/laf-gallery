@@ -1268,8 +1268,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
 
   Future<String?> _localPathOf(String path, String name) {
     final LocalFsSource? src = _source;
-    // 직접 파일 경로(direct)는 그대로 쓰고, SAF/네트워크는 캐시로 내려받아 쓴다.
-    if (src == null || src.kind == 'direct') {
+    // 직접 파일 경로(direct)와 MediaStore 경로는 그대로 쓴다. MediaStore의
+    // readToCache는 원본 경로를 돌려주므로, 캐시로 옮기면 사용자 사진이 사라진다.
+    if (src == null || src.kind == 'direct' || src.kind == 'media') {
       return Future<String?>.value(path);
     }
     return _localPaths.putIfAbsent(path, () async {

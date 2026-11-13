@@ -44,8 +44,9 @@ void main() {
       mtimeMs: 5,
     );
 
-    expect(dest, isNot(f.path), reason: '캐시 폴더로 옮겨 보관한다');
+    expect(dest, isNot(f.path), reason: '캐시 폴더에 복사해 보관한다');
     expect(File(dest).existsSync(), isTrue);
+    expect(f.existsSync(), isTrue, reason: '원본 파일은 지우지 않는다');
 
     final String? again = ThumbDiskCache.instance.pathOf(
       'remote/a',
@@ -89,6 +90,30 @@ void main() {
     expect(File(second).existsSync(), isFalse, reason: '가장 오래된 것부터 지운다');
     expect(File(third).existsSync(), isTrue);
     expect(ThumbDiskCache.instance.totalBytes, lessThanOrEqualTo(250));
+  });
+
+  test('이전 버그로 캐시에 옮겨진 원본을 init에서 복구한다', () async {
+    final File f = writeSrc('moved.jpg', 10);
+    final String dest = await ThumbDiskCache.instance.put(
+      f.path,
+      f.path,
+      sizeBytes: 10,
+      mtimeMs: 5,
+    );
+    await ThumbDiskCache.instance.flush();
+
+    // 1.126.0~1.126.2가 하던 것처럼 원본이 사라지고 캐시 사본만 남은 상태.
+    f.deleteSync();
+    expect(File(dest).existsSync(), isTrue);
+
+    await ThumbDiskCache.init();
+
+    expect(f.existsSync(), isTrue, reason: '원본 경로로 복구된다');
+    expect(File(dest).existsSync(), isFalse, reason: '복구 후 캐시 사본은 정리된다');
+    expect(
+      ThumbDiskCache.instance.pathOf(f.path, sizeBytes: 10, mtimeMs: 5),
+      isNull,
+    );
   });
 
   test('파일이 사라지면 캐시 항목도 버린다', () async {
