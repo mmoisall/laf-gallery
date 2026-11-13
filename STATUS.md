@@ -1,5 +1,12 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-13 16:24 APK 런처 아이콘 (1.126.2+155)
+
+- APK 타일에 `PackageManager`로 런처 아이콘을 추출해 표시. 아이콘이 없거나 깨진 APK는 기존 `APK` 라벨 타일로 폴백.
+- 아이콘 추출은 네이티브 백그라운드 스레드 + Dart 메모리 캐시. 304MB APK도 manifest/리소스만 읽는다.
+- 검증: `flutter test --concurrency=1` **635/635**, `flutter analyze` 15건(전부 기존 경고).
+- 릴리즈: `1.126.2+155` APK, GitHub `v1.126.2`.
+
 ## 2026-11-13 16:08 APK 진입 크래시 수정 (1.126.1+154)
 
 - 원인: 타일 라벨 대비(`LabelContrast`)가 이미지 여부를 확인하지 않고 모든 파일 경로를 `ImageDescriptor`로 디코드 시도. Download 폴더의 304MB `KakaoTalk-*.apk`를 이미지로 읽다가 OOM/네이티브 크래시.

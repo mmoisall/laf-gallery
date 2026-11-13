@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../data/app_text.dart';
+import '../data/apk_icon.dart';
 import '../data/thumb_disk_cache.dart';
 import '../data/thumb_downscale.dart';
 import '../data/aspect_store.dart';
@@ -1493,6 +1494,14 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
           radius: radius,
         );
       case FileKind.other:
+        if (extensionOf(e.name) == '.apk') {
+          return _ApkThumb(
+            path: e.path,
+            label: fileExtLabel(e.name),
+            radius: radius,
+            extent: extent,
+          );
+        }
         return _OtherThumb(label: fileExtLabel(e.name));
     }
   }
@@ -3323,6 +3332,59 @@ class _TextThumb extends StatelessWidget {
               Positioned(right: 4, bottom: 24, child: _LabelChip(text: label)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// APK 런처 아이콘 타일. 아이콘을 못 읽으면 기존 확장자 타일로 돌아간다.
+class _ApkThumb extends StatelessWidget {
+  final String path;
+  final String label;
+  final double radius;
+  final double extent;
+
+  const _ApkThumb({
+    required this.path,
+    required this.label,
+    required this.radius,
+    required this.extent,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: FutureBuilder<Uint8List?>(
+        future: ApkIcon.load(path),
+        builder: (BuildContext context, AsyncSnapshot<Uint8List?> snap) {
+          final Uint8List? bytes = snap.data;
+          if (bytes == null) return _OtherThumb(label: label);
+          return Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              ColoredBox(
+                color: scheme.surfaceContainerHigh,
+                child: Padding(
+                  padding: EdgeInsets.all(extent * 0.12),
+                  child: Image.memory(
+                    bytes,
+                    fit: BoxFit.contain,
+                    filterQuality: FilterQuality.low,
+                    gaplessPlayback: true,
+                    errorBuilder: (
+                      BuildContext context,
+                      Object error,
+                      StackTrace? stack,
+                    ) => _OtherThumb(label: label),
+                  ),
+                ),
+              ),
+              Positioned(left: 4, top: 4, child: _LabelChip(text: label)),
+            ],
+          );
+        },
       ),
     );
   }

@@ -4,6 +4,9 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
@@ -143,6 +146,24 @@ class MainActivity : FlutterActivity() {
                         runOnUiThread { result.success(out) }
                     }.start()
                 }
+                "apkIcon" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.error("bad_args", "path is null", null)
+                        return@setMethodCallHandler
+                    }
+                    // Manifest/icon parsing can take a while on large APKs.
+                    Thread {
+                        val bytes = apkIconPng(path)
+                        runOnUiThread {
+                            try {
+                                result.success(bytes)
+                            } catch (_: Exception) {
+                                // The activity may be gone; nothing to deliver.
+                            }
+                        }
+                    }.start()
+                }
                 "attachPinnedOpens" -> {
                     pinnedAttached = true
                     val queued = ArrayList(pendingPinned)
@@ -244,6 +265,36 @@ class MainActivity : FlutterActivity() {
             }
         }
         return null
+    }
+
+    /// Reads an APK's launcher icon and returns it as PNG bytes.
+    ///
+    /// APKs are archives, not images. PackageManager parses only the manifest and
+    /// resources here, so a 300MB APK does not get loaded into memory.
+    private fun apkIconPng(path: String): ByteArray? {
+        return try {
+            val info = packageManager.getPackageArchiveInfo(path, 0) ?: return null
+            val app = info.applicationInfo ?: return null
+            app.sourceDir = path
+            app.publicSourceDir = path
+            val drawable: Drawable = packageManager.getApplicationIcon(app)
+            val width = drawable.intrinsicWidth.takeIf { it > 0 } ?: 192
+            val height = drawable.intrinsicHeight.takeIf { it > 0 } ?: 192
+            val maxSide = maxOf(width, height)
+            val scale = if (maxSide > 512) 512.0 / maxSide else 1.0
+            val outWidth = (width * scale).toInt().coerceAtLeast(1)
+            val outHeight = (height * scale).toInt().coerceAtLeast(1)
+            val bitmap = Bitmap.createBitmap(outWidth, outHeight, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            drawable.setBounds(0, 0, outWidth, outHeight)
+            drawable.draw(canvas)
+            val out = ByteArrayOutputStream()
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            bitmap.recycle()
+            out.toByteArray()
+        } catch (_: Exception) {
+            null
+        }
     }
 
     // ---- File timestamps (gallery detail view) ------------------------------

@@ -4,11 +4,13 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/data/apk_icon.dart';
 import 'package:laf_gallery/data/external_open.dart';
 import 'package:laf_gallery/data/favorites_store.dart';
 import 'package:laf_gallery/data/folder_prefs_store.dart';
 import 'package:laf_gallery/data/local_sort.dart';
 import 'package:laf_gallery/data/history_store.dart';
+import 'package:laf_gallery/data/native_channel.dart';
 import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/book_gallery_screen.dart';
 import 'package:laf_gallery/screens/book_preview_screen.dart';
@@ -308,7 +310,10 @@ void main() {
     await _boot(tester, _screen(startPath: root.path));
     await _longPressTile(tester, 'a.png');
     await _act(tester, () => tester.tap(find.byTooltip('홈 화면에 바로가기')));
-    await _act(tester, () => tester.tap(find.byKey(const Key('shortcut_mode_read'))));
+    await _act(
+      tester,
+      () => tester.tap(find.byKey(const Key('shortcut_mode_read'))),
+    );
     await tester.pump(const Duration(milliseconds: 300));
 
     final MethodCall pin = calls.firstWhere(
@@ -932,5 +937,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(SettingsStore.instance.gallerySortBy, LocalSortBy.size);
     expect(find.byKey(const Key('folder_pref_bar')), findsNothing);
+  });
+
+  testWidgets('APK 타일은 런처 아이콘을 그린다', (WidgetTester tester) async {
+    File('${root.path}${_sep}KakaoTalk.apk')
+        .writeAsBytesSync(<int>[0x50, 0x4b]);
+    ApkIcon.clear();
+    final TestDefaultBinaryMessenger messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(NativeChannel.channel, (
+      MethodCall call,
+    ) async {
+      return call.method == 'apkIcon' ? _png : null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(NativeChannel.channel, null);
+      ApkIcon.clear();
+    });
+
+    await _boot(tester, _screen(startPath: root.path));
+
+    final Iterable<Image> images = tester.widgetList<Image>(find.byType(Image));
+    expect(
+      images.where((Image image) => image.image is MemoryImage),
+      isNotEmpty,
+    );
   });
 }
