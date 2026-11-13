@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import '../data/app_text.dart';
 import '../data/folder_prefs_store.dart';
-import '../data/photos_repository.dart';
 import '../data/settings_store.dart';
 import '../widgets/breakpoints.dart';
 import '../widgets/settings_controls.dart';
@@ -73,29 +72,18 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
   static double _sensitivityFromSlider(double value) =>
       math.pow(10, -2 + 4 * value).toDouble();
 
+  static String _scrubberCurveLabel(int index) => switch (index) {
+    0 => tr('지수(권장)'),
+    1 => tr('제곱'),
+    _ => tr('세제곱'),
+  };
+
   static String _sensitivityLabel(double percent) =>
       '${percent.toStringAsFixed(percent < 1 ? 2 : (percent < 10 ? 1 : 0))}%';
 
   /// 종류별 라벨 감춤 단계 문구.
   static String _limitText(int columns) =>
       columns == 0 ? tr('제한 없음') : '$columns${tr('열')}${tr(' 이상')}';
-
-  /// 사용자가 고를 수 있는 목록 보기(자세히/간결은 줌으로만 들어간다).
-  static String _tileViewKey(SettingsStore s) {
-    if (s.entryViewMode != EntryViewMode.staggered) return 'grid';
-    return switch (s.entryStaggerKind) {
-      StaggerKind.horizontal => 'staggered-h',
-      StaggerKind.both => 'staggered-b',
-      StaggerKind.vertical => 'staggered-v',
-    };
-  }
-
-  static String _tileViewLabel(SettingsStore s) => switch (_tileViewKey(s)) {
-    'staggered-h' => tr('엇갈림 가로'),
-    'staggered-v' => tr('엇갈림 세로'),
-    'staggered-b' => tr('엇갈림 양방'),
-    _ => tr('그리드'),
-  };
 
   static String _explorerRootLabel(ExplorerRootMode v) => switch (v) {
     ExplorerRootMode.localRoot => tr('내장 저장소 루트'),
@@ -185,11 +173,20 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Switch(
-                value: !s.hiddenTabs.contains(all[i]),
-                onChanged: all[i] == AppTab.home
+              IconButton(
+                tooltip: s.hiddenTabs.contains(all[i]) ? tr('표시') : tr('숨김'),
+                icon: Icon(
+                  s.hiddenTabs.contains(all[i])
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  size: 20,
+                ),
+                onPressed: all[i] == AppTab.home
                     ? null
-                    : (bool v) => s.setTabHidden(all[i], !v),
+                    : () => s.setTabHidden(
+                        all[i],
+                        !s.hiddenTabs.contains(all[i]),
+                      ),
               ),
               IconButton(
                 icon: const Icon(Icons.arrow_upward, size: 20),
@@ -210,39 +207,47 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             ],
           ),
         ),
-      SwitchListTile(
-        secondary: const Icon(Icons.restore),
-        title: Text(tr('마지막에 보던 탭으로 시작')),
-        value: s.startWithLastTab,
-        onChanged: s.setStartWithLastTab,
-      ),
-      SwitchListTile(
-        secondary: const Icon(Icons.home_outlined),
-        title: Text(tr('뒤로가기로 홈 탭으로')),
-        subtitle: Text(tr('홈이 아닌 탭에서 더 뒤로 갈 곳이 없으면 홈 탭으로 돌아갑니다')),
-        value: s.backToHome,
-        onChanged: s.setBackToHome,
-      ),
-      ListTile(
-        leading: const Icon(Icons.play_arrow_outlined),
-        title: Text(tr('시작 탭')),
-        subtitle: Text(_tabLabel(s.startTabId)),
-        trailing: DropdownButton<String>(
-          value: s.startTabId,
-          onChanged: s.startWithLastTab
-              ? null
-              : (String? v) {
-                  if (v != null) s.setStartTabId(v);
-                },
-          items: startOptions
-              .map(
-                (String id) => DropdownMenuItem<String>(
-                  value: id,
-                  child: Text(_tabLabel(id)),
-                ),
-              )
-              .toList(),
-        ),
+      SettingsQuickGrid(
+        children: <Widget>[
+          SettingsQuickToggle(
+            icon: Icons.restore,
+            title: tr('마지막에 보던 탭으로 시작'),
+            value: s.startWithLastTab ? tr('켜짐') : tr('꺼짐'),
+            on: s.startWithLastTab,
+            onTap: () => s.setStartWithLastTab(!s.startWithLastTab),
+            info: tr('앱을 다시 열면 마지막에 보던 탭에서 시작합니다.'),
+          ),
+          SettingsQuickToggle(
+            icon: Icons.home_outlined,
+            title: tr('뒤로가기로 홈 탭으로'),
+            value: s.backToHome ? tr('켜짐') : tr('꺼짐'),
+            on: s.backToHome,
+            onTap: () => s.setBackToHome(!s.backToHome),
+            info: tr('홈이 아닌 탭에서 더 뒤로 갈 곳이 없으면 홈 탭으로 돌아갑니다.'),
+          ),
+          SettingsQuickChoice(
+            icon: Icons.play_arrow_outlined,
+            title: tr('시작 탭'),
+            value: _tabLabel(s.startTabId),
+            onTap: () async {
+              if (s.startWithLastTab) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(tr('마지막 탭 시작을 끄면 선택할 수 있습니다'))),
+                );
+                return;
+              }
+              final String? v = await showSettingsChoiceSheet<String>(
+                context,
+                title: tr('시작 탭'),
+                selected: s.startTabId,
+                options: <(String, String)>[
+                  for (final String id in startOptions) (id, _tabLabel(id)),
+                ],
+              );
+              if (v != null) s.setStartTabId(v);
+            },
+          ),
+        ],
       ),
     ];
   }
@@ -256,88 +261,28 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
           style: Theme.of(context).textTheme.bodySmall,
         ),
       ),
-      ListTile(
-        leading: const Icon(Icons.folder_open_outlined),
-        title: Text(tr('기본 화면'), maxLines: 1, overflow: TextOverflow.ellipsis),
-        subtitle: Text(_explorerRootLabel(s.explorerRootMode)),
-        trailing: DropdownButton<ExplorerRootMode>(
-          value: s.explorerRootMode,
-          onChanged: (ExplorerRootMode? v) {
-            if (v != null) s.setExplorerRootMode(v);
-          },
-          items: ExplorerRootMode.values
-              .map(
-                (ExplorerRootMode e) => DropdownMenuItem<ExplorerRootMode>(
-                  value: e,
-                  child: Text(_explorerRootLabel(e)),
-                ),
-              )
-              .toList(),
-        ),
-      ),
-      SwitchListTile(
-        secondary: const Icon(Icons.vertical_split_outlined),
-        title: Text(tr('폴더·파일 영역 구분')),
-        subtitle: Text(tr('폴더를 먼저 묶고 파일을 따로 보여줍니다')),
-        value: s.gallerySplitFolders,
-        onChanged: s.setGallerySplitFolders,
-      ),
-      ListTile(
-        leading: const Icon(Icons.view_list_outlined),
-        title: Text(tr('목록 보기')),
-        subtitle: Text(_tileViewLabel(s)),
-        trailing: DropdownButton<String>(
-          value: _tileViewKey(s),
-          onChanged: (String? v) {
-            if (v == null) return;
-            switch (v) {
-              case 'grid':
-                s.setTileView(staggered: false);
-              case 'staggered-h':
-                s.setTileView(staggered: true, kind: StaggerKind.horizontal);
-              case 'staggered-v':
-                s.setTileView(staggered: true, kind: StaggerKind.vertical);
-              case 'staggered-b':
-                s.setTileView(staggered: true, kind: StaggerKind.both);
-            }
-          },
-          items: <DropdownMenuItem<String>>[
-            DropdownMenuItem<String>(value: 'grid', child: Text(tr('그리드'))),
-            DropdownMenuItem<String>(
-              value: 'staggered-h',
-              child: Text(tr('엇갈림 가로')),
-            ),
-            DropdownMenuItem<String>(
-              value: 'staggered-v',
-              child: Text(tr('엇갈림 세로')),
-            ),
-            DropdownMenuItem<String>(
-              value: 'staggered-b',
-              child: Text(tr('엇갈림 양방')),
-            ),
-          ],
-        ),
-      ),
-      ListTile(
-        leading: const Icon(Icons.swap_horiz),
-        title: Text(tr('스크롤 방향')),
-        subtitle: Text(tr('사진 갤러리와 목록에 함께 적용')),
-        trailing: DropdownButton<GalleryAxis>(
-          value: s.galleryAxis,
-          onChanged: (GalleryAxis? v) {
-            if (v != null) s.setGalleryAxis(v);
-          },
-          items: <DropdownMenuItem<GalleryAxis>>[
-            DropdownMenuItem<GalleryAxis>(
-              value: GalleryAxis.vertical,
-              child: Text(tr('세로')),
-            ),
-            DropdownMenuItem<GalleryAxis>(
-              value: GalleryAxis.horizontal,
-              child: Text(tr('가로')),
-            ),
-          ],
-        ),
+      SettingsQuickGrid(
+        children: <Widget>[
+          SettingsQuickChoice(
+            icon: Icons.folder_open_outlined,
+            title: tr('기본 화면'),
+            value: _explorerRootLabel(s.explorerRootMode),
+            info: tr('탐색기를 열었을 때 처음 보여 줄 위치입니다.'),
+            onTap: () async {
+              final ExplorerRootMode? v =
+                  await showSettingsChoiceSheet<ExplorerRootMode>(
+                    context,
+                    title: tr('기본 화면'),
+                    selected: s.explorerRootMode,
+                    options: <(ExplorerRootMode, String)>[
+                      for (final ExplorerRootMode e in ExplorerRootMode.values)
+                        (e, _explorerRootLabel(e)),
+                    ],
+                  );
+              if (v != null) s.setExplorerRootMode(v);
+            },
+          ),
+        ],
       ),
       SettingsSliderRow(
         icon: Icons.grid_view_outlined,
@@ -354,78 +299,25 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             ? null
             : (double v) => s.setEntryColumns(v.round()),
       ),
-      ListTile(
-        leading: const Icon(Icons.grid_view_outlined),
-        title: Text(tr('갤러리 열 개수')),
-        subtitle: Text('${s.galleryColumns}${tr('열')}'),
-        trailing: DropdownButton<int>(
-          value: s.galleryColumns,
-          onChanged: (int? v) {
-            if (v != null) s.setGalleryColumns(v);
-          },
-          items: SettingsStore.galleryColumnOptions
-              .map(
-                (int v) => DropdownMenuItem<int>(
-                  value: v,
-                  child: Text('$v${tr('열')}'),
-                ),
-              )
-              .toList(),
-        ),
-      ),
-      ListTile(
-        leading: const Icon(Icons.sort),
-        title: Text(tr('사진 정렬')),
-        subtitle: Text(photoSortLabel(s.photoSort)),
-        trailing: DropdownButton<PhotoSort>(
-          value: s.photoSort,
-          onChanged: (PhotoSort? v) {
-            if (v != null) s.setPhotoSort(v);
-          },
-          items: PhotoSort.values
-              .map(
-                (PhotoSort e) => DropdownMenuItem<PhotoSort>(
-                  value: e,
-                  child: Text(photoSortLabel(e)),
-                ),
-              )
-              .toList(),
-        ),
-      ),
-      ListTile(
-        leading: const Icon(Icons.touch_app_outlined),
-        title: Text(tr('12·24열에서 사진 탭')),
-        subtitle: Text(tr('확대는 24열→12열, 12열→7열로 바뀝니다')),
-        trailing: DropdownButton<DenseTapAction>(
-          value: s.denseTapAction,
-          onChanged: (DenseTapAction? v) {
-            if (v != null) s.setDenseTapAction(v);
-          },
-          items: <DropdownMenuItem<DenseTapAction>>[
-            DropdownMenuItem<DenseTapAction>(
-              value: DenseTapAction.zoomIn,
-              child: Text(tr('확대')),
-            ),
-            DropdownMenuItem<DenseTapAction>(
-              value: DenseTapAction.openNow,
-              child: Text(tr('바로 열기')),
-            ),
-          ],
-        ),
-      ),
-      SwitchListTile(
-        secondary: const Icon(Icons.invert_colors_on),
-        title: Text(tr('밝은 배경이면 색 반전')),
-        subtitle: Text(tr('타일이 밝으면 라벨 글자를 어둡게 바꿉니다')),
-        value: s.invertLabelOnBright,
-        onChanged: s.setInvertLabelOnBright,
-      ),
-      SwitchListTile(
-        secondary: const Icon(Icons.text_fields),
-        title: Text(tr('탭마다 라벨 크기 따로 조절')),
-        subtitle: Text(tr('끄면 하나의 값이 모든 탭에, 켜면 갤러리/즐겨찾기를 따로 조절합니다')),
-        value: s.labelFontPerTab,
-        onChanged: s.setLabelFontPerTab,
+      SettingsQuickGrid(
+        children: <Widget>[
+          SettingsQuickToggle(
+            icon: Icons.invert_colors_on,
+            title: tr('밝은 배경이면 색 반전'),
+            value: s.invertLabelOnBright ? tr('켜짐') : tr('꺼짐'),
+            on: s.invertLabelOnBright,
+            onTap: () => s.setInvertLabelOnBright(!s.invertLabelOnBright),
+            info: tr('타일이 밝으면 라벨 글자를 어둡게 바꿉니다.'),
+          ),
+          SettingsQuickToggle(
+            icon: Icons.text_fields,
+            title: tr('탭마다 라벨 크기 따로 조절'),
+            value: s.labelFontPerTab ? tr('켜짐') : tr('꺼짐'),
+            on: s.labelFontPerTab,
+            onTap: () => s.setLabelFontPerTab(!s.labelFontPerTab),
+            info: tr('끄면 하나의 값이 모든 탭에, 켜면 갤러리/즐겨찾기를 따로 조절합니다.'),
+          ),
+        ],
       ),
       if (!s.labelFontPerTab)
         SettingsSliderRow(
@@ -509,30 +401,55 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         hint: tr('연결프로그램으로 넘기는 파일입니다.'),
         onChanged: (double v) => s.setLabelMinColumnsUnsupported(v.round()),
       ),
-      ListTile(
-        leading: const Icon(Icons.label_outline),
-        title: Text(tr('사진 라벨')),
-        subtitle: Text(_photoLabelLabel(s.photoLabel)),
-        trailing: DropdownButton<PhotoLabel>(
-          value: s.photoLabel,
-          onChanged: (PhotoLabel? v) {
-            if (v != null) s.setPhotoLabel(v);
-          },
-          items: <DropdownMenuItem<PhotoLabel>>[
-            DropdownMenuItem<PhotoLabel>(
-              value: PhotoLabel.none,
-              child: Text(tr('표시 안 함')),
-            ),
-            DropdownMenuItem<PhotoLabel>(
-              value: PhotoLabel.time,
-              child: Text(tr('시간')),
-            ),
-            DropdownMenuItem<PhotoLabel>(
-              value: PhotoLabel.name,
-              child: Text(tr('이름')),
-            ),
-          ],
-        ),
+      SettingsQuickGrid(
+        children: <Widget>[
+          SettingsQuickChoice(
+            icon: Icons.label_outline,
+            title: tr('사진 라벨'),
+            value: _photoLabelLabel(s.photoLabel),
+            onTap: () async {
+              final PhotoLabel? v = await showSettingsChoiceSheet<PhotoLabel>(
+                context,
+                title: tr('사진 라벨'),
+                selected: s.photoLabel,
+                options: <(PhotoLabel, String)>[
+                  (PhotoLabel.none, tr('표시 안 함')),
+                  (PhotoLabel.time, tr('시간')),
+                  (PhotoLabel.name, tr('이름')),
+                ],
+              );
+              if (v != null) s.setPhotoLabel(v);
+            },
+          ),
+          SettingsQuickChoice(
+            key: const Key('custom_scrubber_curve'),
+            icon: Icons.timeline,
+            title: tr('감도 곡선'),
+            value: _scrubberCurveLabel(s.scrubberCurveIndex),
+            info: tr('가장자리에서 바깥으로 감도가 열리는 방식입니다.'),
+            onTap: () async {
+              final int? v = await showSettingsChoiceSheet<int>(
+                context,
+                title: tr('감도 곡선'),
+                selected: s.scrubberCurveIndex,
+                options: <(int, String)>[
+                  (0, tr('지수(권장)')),
+                  (1, tr('제곱')),
+                  (2, tr('세제곱')),
+                ],
+              );
+              if (v != null) s.setScrubberCurveIndex(v);
+            },
+          ),
+          SettingsQuickToggle(
+            icon: Icons.vertical_align_center,
+            title: tr('가장자리 구간 무시'),
+            value: s.scrubberIgnoreEdgeZone ? tr('켜짐') : tr('꺼짐'),
+            on: s.scrubberIgnoreEdgeZone,
+            onTap: () => s.setScrubberIgnoreEdgeZone(!s.scrubberIgnoreEdgeZone),
+            info: tr('양 끝 고정 구간을 쓰지 않고 화면 전체 폭에 감도 곡선을 폅니다.'),
+          ),
+        ],
       ),
       SettingsSliderRow(
         icon: Icons.timer_outlined,
@@ -584,30 +501,6 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         sliderLabel: '${s.scrubberEdgeZonePercent}%',
         hint: tr('세로 스크롤: 왼쪽 최저·오른쪽 최대, 가로 스크롤: 위쪽 최저·아래쪽 최대'),
         onChanged: (double v) => s.setScrubberEdgeZonePercent(v.round()),
-      ),
-      ListTile(
-        leading: const Icon(Icons.timeline),
-        title: Text(tr('감도 곡선')),
-        subtitle: Text(tr('가장자리에서 바깥으로 감도가 열리는 방식')),
-        trailing: DropdownButton<int>(
-          key: const Key('custom_scrubber_curve'),
-          value: s.scrubberCurveIndex,
-          onChanged: (int? v) {
-            if (v != null) s.setScrubberCurveIndex(v);
-          },
-          items: <DropdownMenuItem<int>>[
-            DropdownMenuItem<int>(value: 0, child: Text(tr('지수(권장)'))),
-            DropdownMenuItem<int>(value: 1, child: Text(tr('제곱'))),
-            DropdownMenuItem<int>(value: 2, child: Text(tr('세제곱'))),
-          ],
-        ),
-      ),
-      SwitchListTile(
-        secondary: const Icon(Icons.vertical_align_center),
-        title: Text(tr('가장자리 구간 무시')),
-        subtitle: Text(tr('양 끝 고정 구간을 쓰지 않고 화면 전체 폭에 감도 곡선을 폅니다')),
-        value: s.scrubberIgnoreEdgeZone,
-        onChanged: s.setScrubberIgnoreEdgeZone,
       ),
       SettingsSliderRow(
         icon: Icons.tune,
@@ -823,14 +716,6 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             on: s.externalBookPreview,
             onTap: () => s.setExternalBookPreview(!s.externalBookPreview),
             info: tr('끄면 다른 앱에서 연 PDF·만화를 리딩모드로 엽니다.'),
-          ),
-          SettingsQuickToggle(
-            icon: Icons.swipe,
-            title: tr('미리보기를 자유롭게 흐르기'),
-            value: s.previewStripFlow ? tr('켜짐') : tr('꺼짐'),
-            on: s.previewStripFlow,
-            onTap: () => s.setPreviewStripFlow(!s.previewStripFlow),
-            info: tr('켜면 손가락을 따라 부드럽게 흐르고, 끄면 항목에 맞춰 붙습니다.'),
           ),
         ],
       ),

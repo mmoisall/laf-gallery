@@ -48,12 +48,17 @@ Future<void> showBookPreview(
         barrierDismissible: false,
         transitionDuration: const Duration(milliseconds: 180),
         reverseTransitionDuration: const Duration(milliseconds: 140),
-        pageBuilder: (BuildContext context, Animation<double> a,
-                Animation<double> b) =>
-            BookPreviewScreen(path: path, name: name, startPage: startPage),
-        transitionsBuilder: (BuildContext context, Animation<double> a,
-                Animation<double> b, Widget child) =>
-            FadeTransition(opacity: a, child: child),
+        pageBuilder: (
+          BuildContext context,
+          Animation<double> a,
+          Animation<double> b,
+        ) => BookPreviewScreen(path: path, name: name, startPage: startPage),
+        transitionsBuilder: (
+          BuildContext context,
+          Animation<double> a,
+          Animation<double> b,
+          Widget child,
+        ) => FadeTransition(opacity: a, child: child),
       ),
     ),
   );
@@ -92,8 +97,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
   int _generation = 0;
 
   /// 삽입 순서 = 최근 사용 순(LRU).
-  final LinkedHashMap<int, Uint8List> _cache =
-      LinkedHashMap<int, Uint8List>();
+  final LinkedHashMap<int, Uint8List> _cache = LinkedHashMap<int, Uint8List>();
 
   /// 큐에 있거나 로딩 중인 페이지 번호.
   final Set<int> _pending = <int>{};
@@ -140,10 +144,10 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
     )..addListener(() => setState(() {}));
     _openDocument();
   }
+
   /// 현재 연 문서(테스트/연결용). dispose 후에는 null.
   @visibleForTesting
   BookDocument? get document => _doc;
-
 
   @override
   void dispose() {
@@ -197,7 +201,8 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
       _pageCount = doc.pageCount;
       _loading = false;
       // 보던 페이지(기록)를 가운데에 놓는다.
-      final int want = widget.startPage ??
+      final int want =
+          widget.startPage ??
           ((HistoryStore.instance.byId(widget.path)?.lastPage ?? 0) > 0
               ? HistoryStore.instance.byId(widget.path)!.lastPage - 1
               : 0);
@@ -317,8 +322,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
   }
 
   /// 기록에 남은 마지막 페이지(1부터, 0 = 모름).
-  int get _lastPage =>
-      HistoryStore.instance.byId(widget.path)?.lastPage ?? 0;
+  int get _lastPage => HistoryStore.instance.byId(widget.path)?.lastPage ?? 0;
 
   /// 즐겨찾기(바로가기) 등록을 켜고 끈다.
   void _toggleFavorite() {
@@ -385,10 +389,10 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
                 behavior: HitTestBehavior.opaque,
                 onTap: _close,
                 child: Column(
-                children: <Widget>[
-                  _topBar(),
-                  Expanded(child: _strip()),
-                  _actions(),
+                  children: <Widget>[
+                    _topBar(),
+                    Expanded(child: _strip()),
+                    _actions(),
                   ],
                 ),
               ),
@@ -430,6 +434,20 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
             ],
           ),
         ),
+        PopupMenuButton<bool>(
+          tooltip: tr('더보기'),
+          icon: const Icon(Icons.more_vert, color: Colors.white),
+          onSelected: (_) => SettingsStore.instance.setPreviewStripFlow(
+            !SettingsStore.instance.previewStripFlow,
+          ),
+          itemBuilder: (BuildContext context) => <PopupMenuEntry<bool>>[
+            CheckedPopupMenuItem<bool>(
+              value: true,
+              checked: SettingsStore.instance.previewStripFlow,
+              child: Text(tr('미리보기를 자유롭게 흐르기')),
+            ),
+          ],
+        ),
         const SizedBox(width: 12),
       ],
     );
@@ -444,8 +462,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
       ? _lerp(1.0, 0.72, distance)
       : _lerp(0.72, 0.40, distance - 1);
 
-  double _lerp(double a, double b, double t) =>
-      a + (b - a) * t.clamp(0.0, 1.0);
+  double _lerp(double a, double b, double t) => a + (b - a) * t.clamp(0.0, 1.0);
 
   /// 손을 뗀 뒤: 뗀 속도를 그대로 이어받아 관성으로 굴러가고, 가까운 장에 붙는다.
   void _endStripDrag(double velocity, double step) {
@@ -530,13 +547,15 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
         final double pos = _stripPos;
 
         // 책은 모든 페이지를 계속 탐색 가능. 먼 이웃을 뒤에 그려 중앙을 보존한다.
-        final List<int> order = <int>[
-          for (int i = pos.round() - side; i <= pos.round() + side; i++)
-            if (i >= 0 && i < _pageCount && (i - pos).abs() <= side + 0.5) i,
-        ]..sort((int a, int b) {
-            final int gap = (b - pos).abs().compareTo((a - pos).abs());
-            return gap != 0 ? gap : a.compareTo(b);
-          });
+        final List<int> order =
+            <int>[
+              for (int i = pos.round() - side; i <= pos.round() + side; i++)
+                if (i >= 0 && i < _pageCount && (i - pos).abs() <= side + 0.5)
+                  i,
+            ]..sort((int a, int b) {
+              final int gap = (b - pos).abs().compareTo((a - pos).abs());
+              return gap != 0 ? gap : a.compareTo(b);
+            });
         final List<Widget> cards = <Widget>[
           for (final int index in order)
             _pageCardAt(
@@ -585,38 +604,39 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
     required double scale,
     required double opacity,
     required bool center,
-  }) =>
-      Positioned(
-        key: ValueKey<String>(center ? 'book_preview_center' : 'book_preview_$index'),
-        left: left,
-        top: top,
-        width: width,
-        height: height + 34,
-        child: Opacity(
-          opacity: opacity,
-          child: Transform.scale(
-            alignment: Alignment.topCenter,
-            scale: scale,
-            child: GestureDetector(
-              onTap: () => _openReading(index),
-              child: Column(
-                children: <Widget>[
-                  Expanded(child: _pageBox(index)),
-                  const SizedBox(height: 6),
-                  Text(
-                    '${index + 1}',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: center ? 0.95 : 0.7),
-                      fontSize: center ? 13 : 11,
-                      fontWeight: center ? FontWeight.w700 : FontWeight.w500,
-                    ),
-                  ),
-                ],
+  }) => Positioned(
+    key: ValueKey<String>(
+      center ? 'book_preview_center' : 'book_preview_$index',
+    ),
+    left: left,
+    top: top,
+    width: width,
+    height: height + 34,
+    child: Opacity(
+      opacity: opacity,
+      child: Transform.scale(
+        alignment: Alignment.topCenter,
+        scale: scale,
+        child: GestureDetector(
+          onTap: () => _openReading(index),
+          child: Column(
+            children: <Widget>[
+              Expanded(child: _pageBox(index)),
+              const SizedBox(height: 6),
+              Text(
+                '${index + 1}',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: center ? 0.95 : 0.7),
+                  fontSize: center ? 13 : 11,
+                  fontWeight: center ? FontWeight.w700 : FontWeight.w500,
+                ),
               ),
-            ),
+            ],
           ),
         ),
-      );
+      ),
+    ),
+  );
 
   /// 페이지 한 장(둥근 모서리 + 그림자).
   Widget _pageBox(int index) {
@@ -646,8 +666,11 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
       _requestThumb(index);
       return Center(
         child: _failed.contains(index)
-            ? const Icon(Icons.broken_image_outlined,
-                size: 28, color: Colors.white54)
+            ? const Icon(
+                Icons.broken_image_outlined,
+                size: 28,
+                color: Colors.white54,
+              )
             : const SizedBox(
                 width: 22,
                 height: 22,
@@ -664,9 +687,12 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
       gaplessPlayback: true,
       errorBuilder: (BuildContext context, Object error, StackTrace? stack) =>
           const Center(
-        child: Icon(Icons.broken_image_outlined,
-            size: 28, color: Colors.white54),
-      ),
+            child: Icon(
+              Icons.broken_image_outlined,
+              size: 28,
+              color: Colors.white54,
+            ),
+          ),
     );
   }
 
@@ -674,8 +700,9 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
     final HistoryEntry? entry = HistoryStore.instance.byId(widget.path);
     final int last = entry?.lastPage ?? 0;
     final bool hasHistory = last > 0;
-    final int total =
-        (entry?.pageCount ?? 0) > 0 ? entry!.pageCount : _pageCount;
+    final int total = (entry?.pageCount ?? 0) > 0
+        ? entry!.pageCount
+        : _pageCount;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
@@ -692,7 +719,7 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
             Text(
               total > 0
                   ? '${_index + 1} / $total · '
-                      '${((_index + 1) / total * 100).round()}%'
+                        '${((_index + 1) / total * 100).round()}%'
                   : '${_index + 1}${tr('페이지')}',
               textAlign: TextAlign.center,
               style: const TextStyle(
@@ -740,11 +767,8 @@ class BookPreviewScreenState extends State<BookPreviewScreen>
             tr('다른앱에서 열기'),
             Icons.open_in_new_rounded,
             outlined: true,
-            onPressed: () => openWithExternal(
-              context,
-              widget.path,
-              widget.name,
-            ),
+            onPressed: () =>
+                openWithExternal(context, widget.path, widget.name),
           ),
           const SizedBox(height: 8),
           Row(

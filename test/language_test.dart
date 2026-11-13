@@ -45,7 +45,6 @@ void main() {
 
     expect(find.text('Settings'), findsWidgets);
     expect(find.text('Language'), findsOneWidget);
-    expect(find.text('Custom tab'), findsOneWidget);
     expect(find.text('Display settings'), findsOneWidget);
     expect(find.text('언어'), findsNothing);
 

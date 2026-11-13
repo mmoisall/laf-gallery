@@ -109,8 +109,20 @@ const Map<String, String> _en = <String, String>{
   '반복이 켜져 있으면 동작하지 않습니다.': 'Does not run when looping is enabled.',
   '새로 연 영상부터 한 개 반복합니다.': 'Loop the current video for newly opened videos.',
   '영상을 화면에 꽉 채웁니다.': 'Fill the screen with the video.',
+  '탐색기를 열었을 때 처음 보여 줄 위치입니다.':
+      'The first location shown when opening the explorer.',
+  '사진 갤러리와 목록에 함께 적용합니다.': 'Applies to both the photo gallery and lists.',
+  '마지막 탭 시작을 끄면 선택할 수 있습니다': 'Turn off "start on last tab" to choose this.',
+  '앱을 다시 열면 마지막에 보던 탭에서 시작합니다.':
+      'Start on the last viewed tab when reopening the app.',
+  '홈이 아닌 탭에서 더 뒤로 갈 곳이 없으면 홈 탭으로 돌아갑니다.':
+      'Return to Home when there is nowhere left to go back.',
+  '가장자리에서 바깥으로 감도가 열리는 방식입니다.': 'How scrub sensitivity opens from the edge.',
+  '표시': 'Show',
   '화면·테마': 'Display & theme',
   '테마, 탭, 갤러리 기본': 'Theme, tabs, gallery defaults',
+  '순서, 숨김, 시작 탭': 'Order, visibility, start tab',
+  '그리드·라벨·스크롤': 'Grid, labels, scroll',
   '갤러리·라벨': 'Gallery & labels',
   '열, 라벨, 스크러버': 'Columns, labels, scrubber',
   '폴더·미리보기': 'Folders & previews',

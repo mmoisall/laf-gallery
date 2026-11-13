@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/archive_cache.dart';
 import 'package:laf_gallery/data/custom_tab_store.dart';
 import 'package:laf_gallery/data/settings_store.dart';
-import 'package:laf_gallery/screens/custom_screen.dart';
 import 'package:laf_gallery/screens/display_settings_screen.dart';
 import 'package:laf_gallery/screens/settings_screen.dart';
 import 'package:laf_gallery/widgets/settings_controls.dart';
@@ -67,7 +66,6 @@ void main() {
     // 표시 설정(테마/탭/갤러리/리더/미리보기)은 옮겨 갔다.
     for (final String moved in <String>[
       '테마',
-      '탭 구성',
       '기본 화면',
       '갤러리 열 개수',
       '사진 라벨',
@@ -78,10 +76,9 @@ void main() {
       expect(find.text(moved), findsNothing, reason: 'Settings에 남음: $moved');
     }
 
-    expect(find.byKey(const Key('settings_open_custom')), findsOneWidget);
-    expect(find.text('커스텀 탭'), findsOneWidget);
     for (final String label in <String>[
       '화면·테마',
+      '탭 구성',
       '갤러리·라벨',
       '폴더·미리보기',
       '리더·동영상',
@@ -93,25 +90,12 @@ void main() {
   testWidgets('표시 설정 분류 링크는 해당 섹션만 연다', (WidgetTester tester) async {
     await _pump(tester);
 
-    await tester.tap(find.text('갤러리·라벨'));
+    await tester.tap(find.text('화면·테마'));
     await tester.pumpAndSettle();
 
     expect(find.byType(DisplaySettingsScreen), findsOneWidget);
-    expect(find.text('탐색기(갤러리모드)'), findsOneWidget);
-    expect(find.text('갤러리 열 개수'), findsOneWidget);
-    expect(find.text('테마'), findsNothing);
-  });
-
-  testWidgets('커스텀 탭 링크로 CustomScreen을 연다', (WidgetTester tester) async {
-    await _pump(tester);
-
-    await tester.tap(find.byKey(const Key('settings_open_custom')));
-    await tester.pumpAndSettle();
-
-    expect(find.byType(CustomScreen), findsOneWidget);
-    expect(find.text('커스텀'), findsOneWidget);
-    expect(find.text('나만의 커스텀 탭'), findsOneWidget);
-    expect(find.text('테마'), findsNothing);
+    expect(find.text('화면'), findsOneWidget);
+    expect(find.text('테마'), findsOneWidget);
   });
 
   testWidgets('네트워크 캐시 사용량을 보여 주고 비울 수 있다', (WidgetTester tester) async {
@@ -130,21 +114,21 @@ void main() {
 
   testWidgets('퀵 토글은 카드 탭으로 바뀌고 i 버튼으로 설명을 연다', (WidgetTester tester) async {
     await _pump(tester);
-    expect(SettingsStore.instance.invertLabelOnBright, isFalse);
+    expect(SettingsStore.instance.recordOtherFiles, isFalse);
 
-    await tester.tap(find.text('밝은 배경이면 색 반전'));
+    await tester.tap(find.text('그 외 파일도 기록'));
     await tester.pump();
-    expect(SettingsStore.instance.invertLabelOnBright, isTrue);
+    expect(SettingsStore.instance.recordOtherFiles, isTrue);
 
     final Finder card = find.ancestor(
-      of: find.text('밝은 배경이면 색 반전'),
+      of: find.text('그 외 파일도 기록'),
       matching: find.byType(SettingsQuickToggle),
     );
     await tester.tap(
       find.descendant(of: card, matching: find.byIcon(Icons.info_outline)),
     );
     await tester.pumpAndSettle();
-    expect(find.text('밝은 썸네일 위에서 라벨 글자를 어둡게 바꿉니다.'), findsOneWidget);
+    expect(find.text('사진·동영상 외 파일도 최근 기록과 이어보기에 남깁니다.'), findsOneWidget);
   });
 
   testWidgets('좁은 폭에서 퀵 카드가 넘치지 않는다', (WidgetTester tester) async {

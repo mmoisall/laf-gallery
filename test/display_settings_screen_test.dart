@@ -10,6 +10,7 @@ import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/custom_screen.dart';
 import 'package:laf_gallery/screens/display_settings_screen.dart';
 import 'package:laf_gallery/screens/settings_screen.dart';
+import 'package:laf_gallery/widgets/settings_controls.dart';
 import 'package:laf_gallery/widgets/shell_insets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -112,7 +113,6 @@ void main() {
       '테마',
       '마지막에 보던 탭으로 시작',
       '기본 화면',
-      '갤러리 열 개수',
       '사진 라벨',
       '스크러버 표시 시간',
       '폴더별 설정 기억 개수',
@@ -172,19 +172,6 @@ void main() {
     expect(SettingsStore.instance.readerTwoPage, isTrue);
   });
 
-  testWidgets('Settings 링크로 CustomScreen에 들어간다', (WidgetTester tester) async {
-    await _initStores();
-    tester.view.physicalSize = const Size(700, 2000);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    await tester.pumpWidget(const MaterialApp(home: SettingsScreen()));
-    await tester.pump();
-
-    await tester.tap(find.text('커스텀 탭'));
-    await tester.pumpAndSettle();
-    expect(find.byType(CustomScreen), findsOneWidget);
-  });
-
   testWidgets('숨긴 탭도 목록에 남아 다시 켤 수 있다', (WidgetTester tester) async {
     await _initStores(<String, Object>{
       'tabOrder': <String>[
@@ -203,9 +190,9 @@ void main() {
     expect(row, findsOneWidget);
     final Finder toggle = find.descendant(
       of: row,
-      matching: find.byType(Switch),
+      matching: find.byIcon(Icons.visibility_off_outlined),
     );
-    expect(tester.widget<Switch>(toggle).value, isFalse);
+    expect(toggle, findsOneWidget);
 
     await tester.tap(toggle);
     await tester.pump();
@@ -341,14 +328,14 @@ void main() {
     await tester.pump();
 
     expect(tester.getTopLeft(find.byType(AppBar)).dy, greaterThanOrEqualTo(50));
-    expect(find.text('스크롤 방향'), findsOneWidget);
     expect(find.text('시스템 설정 따름'), findsNothing);
+    final Finder galleryCard = find.ancestor(
+      of: find.text('감도 곡선'),
+      matching: find.byType(SettingsQuickChoice),
+    );
     expect(
-      find.descendant(
-        of: find.widgetWithText(ListTile, '갤러리 열 개수'),
-        matching: find.text('4열'),
-      ),
-      findsNWidgets(2),
+      find.descendant(of: galleryCard, matching: find.text('지수(권장)')),
+      findsOneWidget,
     );
   });
 

@@ -4,13 +4,13 @@ import '../data/app_text.dart';
 import '../data/settings_store.dart';
 import '../widgets/breakpoints.dart';
 import '../widgets/settings_controls.dart';
-import 'custom_screen.dart';
 import 'display_settings_screen.dart';
+import 'gallery_label_settings_screen.dart';
 
 /// 시스템·언어·네트워크·캐시·정보 설정.
 ///
-/// 표시 설정은 [DisplaySettingsScreen]에서 분류별로 열고, 홈·탭 구성은
-/// [CustomScreen]에서 직접 만진다.
+/// 표시 설정은 [DisplaySettingsScreen]과 [GalleryLabelSettingsScreen]에서
+/// 분류별로 열고, Custom 탭은 개인 대시보드다.
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
@@ -67,11 +67,6 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  void _openCustom(BuildContext context) {
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const CustomScreen()));
-  }
-
   @override
   Widget build(BuildContext context) {
     final SettingsStore s = SettingsStore.instance;
@@ -94,7 +89,7 @@ class SettingsScreen extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
                   child: Text(
-                    'LAF Gallery · 1.124.0',
+                    'LAF Gallery · 1.125.0',
                     style: TextStyle(
                       fontSize: 12,
                       color: scheme.onSurfaceVariant,
@@ -119,23 +114,6 @@ class SettingsScreen extends StatelessWidget {
                       info: tr('사진·동영상 외 파일도 최근 기록과 이어보기에 남깁니다.'),
                     ),
                     SettingsQuickToggle(
-                      icon: Icons.invert_colors_on,
-                      title: tr('밝은 배경이면 색 반전'),
-                      value: s.invertLabelOnBright ? tr('켜짐') : tr('꺼짐'),
-                      on: s.invertLabelOnBright,
-                      onTap: () =>
-                          s.setInvertLabelOnBright(!s.invertLabelOnBright),
-                      info: tr('밝은 썸네일 위에서 라벨 글자를 어둡게 바꿉니다.'),
-                    ),
-                    SettingsQuickToggle(
-                      icon: Icons.text_fields,
-                      title: tr('탭마다 라벨 크기 따로'),
-                      value: s.labelFontPerTab ? tr('켜짐') : tr('꺼짐'),
-                      on: s.labelFontPerTab,
-                      onTap: () => s.setLabelFontPerTab(!s.labelFontPerTab),
-                      info: tr('끄면 모든 탭에 같은 라벨 크기를, 켜면 갤러리와 즐겨찾기를 따로 조절합니다.'),
-                    ),
-                    SettingsQuickToggle(
                       icon: Icons.open_in_new,
                       title: tr('외부에서 열 때 미리보기'),
                       value: s.externalBookPreview ? tr('켜짐') : tr('꺼짐'),
@@ -143,14 +121,6 @@ class SettingsScreen extends StatelessWidget {
                       onTap: () =>
                           s.setExternalBookPreview(!s.externalBookPreview),
                       info: tr('끄면 다른 앱에서 연 PDF·만화를 바로 리딩모드로 엽니다.'),
-                    ),
-                    SettingsQuickToggle(
-                      icon: Icons.swipe,
-                      title: tr('미리보기를 자유롭게 흐르기'),
-                      value: s.previewStripFlow ? tr('켜짐') : tr('꺼짐'),
-                      on: s.previewStripFlow,
-                      onTap: () => s.setPreviewStripFlow(!s.previewStripFlow),
-                      info: tr('켜면 손가락을 따라 부드럽게 흐르고, 끄면 항목에 맞춰 붙습니다.'),
                     ),
                   ],
                 ),
@@ -166,11 +136,22 @@ class SettingsScreen extends StatelessWidget {
                       onTap: () => _openDisplay(context, 0),
                     ),
                     SettingsQuickCard(
-                      icon: Icons.grid_view_outlined,
+                      icon: Icons.tab,
+                      accent: const Color(0xFF4C7DFF),
+                      title: tr('탭 구성'),
+                      subtitle: tr('순서, 숨김, 시작 탭'),
+                      onTap: () => _openDisplay(context, 1),
+                    ),
+                    SettingsQuickCard(
+                      icon: Icons.label_outline,
                       accent: const Color(0xFF2DB7A3),
                       title: tr('갤러리·라벨'),
-                      subtitle: tr('열, 라벨, 스크러버'),
-                      onTap: () => _openDisplay(context, 2),
+                      subtitle: tr('그리드·라벨·스크롤'),
+                      onTap: () => Navigator.of(context).push(
+                        MaterialPageRoute<void>(
+                          builder: (_) => const GalleryLabelSettingsScreen(),
+                        ),
+                      ),
                     ),
                     SettingsQuickCard(
                       icon: Icons.folder_outlined,
@@ -187,18 +168,10 @@ class SettingsScreen extends StatelessWidget {
                       onTap: () => _openDisplay(context, 4),
                     ),
                     SettingsQuickCard(
-                      key: const Key('settings_open_custom'),
-                      icon: Icons.dashboard_customize_outlined,
-                      accent: const Color(0xFF9B7BFF),
-                      title: tr('커스텀 탭'),
-                      subtitle: tr('바로가기·기본 화면 구성'),
-                      onTap: () => _openCustom(context),
-                    ),
-                    SettingsQuickCard(
                       icon: Icons.info_outline,
                       accent: const Color(0xFF31B8A6),
                       title: 'LAF Gallery',
-                      subtitle: '1.124.0',
+                      subtitle: '1.125.0',
                     ),
                   ],
                 ),

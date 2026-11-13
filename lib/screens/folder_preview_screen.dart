@@ -48,12 +48,17 @@ Future<void> showFolderPreview(
         barrierDismissible: false,
         transitionDuration: const Duration(milliseconds: 180),
         reverseTransitionDuration: const Duration(milliseconds: 140),
-        pageBuilder: (BuildContext context, Animation<double> a,
-                Animation<double> b) =>
-            screen,
-        transitionsBuilder: (BuildContext context, Animation<double> a,
-                Animation<double> b, Widget child) =>
-            FadeTransition(opacity: a, child: child),
+        pageBuilder: (
+          BuildContext context,
+          Animation<double> a,
+          Animation<double> b,
+        ) => screen,
+        transitionsBuilder: (
+          BuildContext context,
+          Animation<double> a,
+          Animation<double> b,
+          Widget child,
+        ) => FadeTransition(opacity: a, child: child),
       ),
     ),
   );
@@ -145,7 +150,8 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
     final String? focus = widget.focusPath;
     if (focus != null && focus.isNotEmpty) {
       final int at = items.indexWhere(
-          (ReadingItem it) => it.path == focus || it.id == focus);
+        (ReadingItem it) => it.path == focus || it.id == focus,
+      );
       if (at >= 0) index = at;
     }
     setState(() {
@@ -173,20 +179,20 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
     ]..sort((LocalEntry a, LocalEntry b) => naturalCompare(a.name, b.name));
 
     Future<String?> resolve(LocalEntry e) => _paths.putIfAbsent(e.id, () async {
-          if (direct) return e.id;
-          try {
-            return await src.readToCache(e.id, e.name);
-          } catch (_) {
-            return null;
-          }
-        });
+      if (direct) return e.id;
+      try {
+        return await src.readToCache(e.id, e.name);
+      } catch (_) {
+        return null;
+      }
+    });
 
     return <ReadingItem>[
       for (final LocalEntry e in media)
         direct
             ? (isVideoName(e.name)
-                ? ReadingItem.video(e.name, e.id, id: e.id)
-                : ReadingItem.image(e.name, e.id, id: e.id))
+                  ? ReadingItem.video(e.name, e.id, id: e.id)
+                  : ReadingItem.image(e.name, e.id, id: e.id))
             : ReadingItem.lazy(
                 e.name,
                 isVideoName(e.name)
@@ -223,9 +229,8 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
       stack.push(screen);
       return;
     }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (BuildContext _) => screen),
-    );
+    Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (BuildContext _) => screen));
   }
 
   void _openGallery() {
@@ -319,7 +324,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
                 filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
                 child: ColoredBox(
                   // 뒤 화면이 비쳐 보이도록 반투명하게(너무 짙으면 검은 바탕처럼 보인다).
-                    color: Colors.black.withValues(alpha: 0.42),
+                  color: Colors.black.withValues(alpha: 0.42),
                 ),
               ),
             ),
@@ -330,23 +335,25 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
               behavior: HitTestBehavior.opaque,
               onTap: _close,
               child: Column(
-              children: <Widget>[
-                _topBar(),
-                Expanded(
-                  child: _loading
-                      ? const Center(
-                          child: CircularProgressIndicator(color: Colors.white),
-                        )
-                      : _items.isEmpty
-                          ? Center(
-                              child: Text(
-                                tr('이 폴더에 사진·동영상이 없습니다'),
-                                style: const TextStyle(color: Colors.white70),
-                              ),
-                            )
-                          : _strip(),
-                ),
-                if (hasHistory) _actions(),
+                children: <Widget>[
+                  _topBar(),
+                  Expanded(
+                    child: _loading
+                        ? const Center(
+                            child: CircularProgressIndicator(
+                              color: Colors.white,
+                            ),
+                          )
+                        : _items.isEmpty
+                        ? Center(
+                            child: Text(
+                              tr('이 폴더에 사진·동영상이 없습니다'),
+                              style: const TextStyle(color: Colors.white70),
+                            ),
+                          )
+                        : _strip(),
+                  ),
+                  if (hasHistory) _actions(),
                 ],
               ),
             ),
@@ -387,6 +394,20 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
             ],
           ),
         ),
+        PopupMenuButton<bool>(
+          tooltip: tr('더보기'),
+          icon: const Icon(Icons.more_vert, color: Colors.white),
+          onSelected: (_) => SettingsStore.instance.setPreviewStripFlow(
+            !SettingsStore.instance.previewStripFlow,
+          ),
+          itemBuilder: (BuildContext context) => <PopupMenuEntry<bool>>[
+            CheckedPopupMenuItem<bool>(
+              value: true,
+              checked: SettingsStore.instance.previewStripFlow,
+              child: Text(tr('미리보기를 자유롭게 흐르기')),
+            ),
+          ],
+        ),
       ],
     );
   }
@@ -400,8 +421,7 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
       ? _lerp(1.0, 0.72, distance)
       : _lerp(0.72, 0.40, distance - 1);
 
-  double _lerp(double a, double b, double t) =>
-      a + (b - a) * t.clamp(0.0, 1.0);
+  double _lerp(double a, double b, double t) => a + (b - a) * t.clamp(0.0, 1.0);
 
   /// 손을 뗀 뒤: 뗀 속도를 그대로 이어받아 관성으로 굴러가고, 가까운 항목에 붙는다.
   void _endStripDrag(double velocity, double step) {
@@ -451,13 +471,14 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
         final double pos = _stripPos;
 
         // 가까운 이웃은 나중에 그려 위로 오게 하고, 카드 좌표는 소수 위치에서 나온다.
-        final List<int> order = <int>[
-          for (int i = pos.round() - 2; i <= pos.round() + 2; i++)
-            if (i >= 0 && i < _items.length && (i - pos).abs() <= 2.5) i,
-        ]..sort((int a, int b) {
-            final int gap = (b - pos).abs().compareTo((a - pos).abs());
-            return gap != 0 ? gap : a.compareTo(b);
-          });
+        final List<int> order =
+            <int>[
+              for (int i = pos.round() - 2; i <= pos.round() + 2; i++)
+                if (i >= 0 && i < _items.length && (i - pos).abs() <= 2.5) i,
+            ]..sort((int a, int b) {
+              final int gap = (b - pos).abs().compareTo((a - pos).abs());
+              return gap != 0 ? gap : a.compareTo(b);
+            });
         final List<Widget> cards = <Widget>[
           for (final int index in order)
             _folderCardAt(
@@ -510,7 +531,9 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
   }) {
     final ReadingItem item = _items[index];
     return Positioned(
-      key: ValueKey<String>(center ? 'folder_preview_center' : 'folder_preview_$index'),
+      key: ValueKey<String>(
+        center ? 'folder_preview_center' : 'folder_preview_$index',
+      ),
       left: left,
       top: top,
       width: width,
@@ -550,7 +573,9 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
                               child: Container(
                                 width: double.infinity,
                                 padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 6),
+                                  horizontal: 8,
+                                  vertical: 6,
+                                ),
                                 color: Colors.black.withValues(alpha: 0.55),
                                 child: Text(
                                   item.name,
@@ -615,19 +640,20 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
   Widget _fileThumb(ReadingItem item, Widget fallback) {
     final Future<String?> Function()? resolver = item.resolvePath;
     if (resolver == null) {
-      return FileThumb(path: item.path, fit: BoxFit.contain, fallback: fallback);
+      return FileThumb(
+        path: item.path,
+        fit: BoxFit.contain,
+        fallback: fallback,
+      );
     }
     return FutureBuilder<String?>(
-      future: _paths.putIfAbsent(
-        item.path,
-        () async {
-          try {
-            return await resolver();
-          } catch (_) {
-            return null;
-          }
-        },
-      ),
+      future: _paths.putIfAbsent(item.path, () async {
+        try {
+          return await resolver();
+        } catch (_) {
+          return null;
+        }
+      }),
       builder: (BuildContext context, AsyncSnapshot<String?> snap) {
         final String? path = snap.data;
         if (path == null || path.isEmpty) {
@@ -729,7 +755,6 @@ class _FolderPreviewScreenState extends State<FolderPreviewScreen>
     );
   }
 }
-
 
 /// 폴더 경로인가(존재하는 디렉터리).
 bool isFolderPath(String path) {
