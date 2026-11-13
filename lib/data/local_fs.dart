@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:saf_util/saf_util.dart';
@@ -34,8 +35,11 @@ class LocalEntry {
 }
 
 abstract class LocalFsSource {
-  String get kind; // 'saf' | 'direct'
+  String get kind; // 'saf' | 'direct' | 'media' | 'net'
   String get rootLabel;
+
+  /// 파일 이름 변경/삭제/폴더 만들기를 허용하는가.
+  bool get canMutate => true;
 
   Future<List<LocalEntry>> list(String id);
   Future<String> readToCache(String id, String name);
@@ -61,14 +65,17 @@ abstract class LocalFsSource {
   /// 다른 폴더로 복사한다(지원하지 않는 저장공간은 예외).
   Future<void> copy(String id, bool isDir, String destDirId) =>
       throw UnsupportedError(tr('이 저장공간은 복사를 지원하지 않습니다'));
-  Future<List<LocalEntry>> search(String rootId, String query, {int limit = 300});
+  Future<List<LocalEntry>> search(
+    String rootId,
+    String query, {
+    int limit = 300,
+  });
 
   /// 소스가 쥔 자원을 정리한다(기본은 아무것도 하지 않는다).
   void dispose() {}
 }
 
-String _safeName(String name) =>
-    name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
+String _safeName(String name) => name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
 
 /// SAF 문서 uri의 부모 uri(없으면 빈 문자열).
 String _parentUriOf(String uri) {
@@ -93,6 +100,7 @@ Future<void> _copyDirRecursive(Directory src, String target) async {
     }
   }
 }
+
 int _sortEntries(LocalEntry a, LocalEntry b) {
   if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
   return a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -102,6 +110,9 @@ int _sortEntries(LocalEntry a, LocalEntry b) {
 class DirectFsSource implements LocalFsSource {
   @override
   String get kind => 'direct';
+
+  @override
+  bool get canMutate => true;
 
   @override
   void dispose() {}
@@ -171,7 +182,9 @@ class DirectFsSource implements LocalFsSource {
   @override
   Future<String> readToCache(String id, String name) async {
     final Directory dir = Directory.systemTemp.createTempSync('laf_fs_');
-    final File dest = File('${dir.path}${Platform.pathSeparator}${_safeName(name)}');
+    final File dest = File(
+      '${dir.path}${Platform.pathSeparator}${_safeName(name)}',
+    );
     await File(id).copy(dest.path);
     return dest.path;
   }
@@ -260,9 +273,13 @@ class DirectFsSource implements LocalFsSource {
       await File(id).copy(target);
     }
   }
+
   @override
-  Future<List<LocalEntry>> search(String rootId, String query,
-      {int limit = 300}) async {
+  Future<List<LocalEntry>> search(
+    String rootId,
+    String query, {
+    int limit = 300,
+  }) async {
     final String q = query.toLowerCase();
     final List<LocalEntry> out = <LocalEntry>[];
     final List<String> stack = <String>[rootId];
@@ -312,6 +329,9 @@ class SafFsSource implements LocalFsSource {
   String get kind => 'saf';
 
   @override
+  bool get canMutate => true;
+
+  @override
   void dispose() {}
 
   @override
@@ -322,13 +342,15 @@ class SafFsSource implements LocalFsSource {
     final List<SafDocumentFile> files = await _saf.list(id);
     final List<LocalEntry> entries = files
         .where((SafDocumentFile f) => !f.name.startsWith('.'))
-        .map((SafDocumentFile f) => LocalEntry(
-              name: f.name,
-              id: f.uri,
-              isDir: f.isDir,
-              size: f.length < 0 ? 0 : f.length,
-              mtimeMs: f.lastModified > 0 ? f.lastModified : null,
-            ))
+        .map(
+          (SafDocumentFile f) => LocalEntry(
+            name: f.name,
+            id: f.uri,
+            isDir: f.isDir,
+            size: f.length < 0 ? 0 : f.length,
+            mtimeMs: f.lastModified > 0 ? f.lastModified : null,
+          ),
+        )
         .toList();
     entries.sort(_sortEntries);
     return entries;
@@ -336,16 +358,17 @@ class SafFsSource implements LocalFsSource {
 
   @override
   Future<String> readToCache(String id, String name) async {
-    final Uint8List? bytes =
-        await _kIoChannel.invokeMethod<Uint8List>('readBytes', <String, dynamic>{
-      'uri': id,
-    });
+    final Uint8List? bytes = await _kIoChannel.invokeMethod<Uint8List>(
+      'readBytes',
+      <String, dynamic>{'uri': id},
+    );
     if (bytes == null) {
       throw Exception(tr('파일을 읽을 수 없습니다'));
     }
     final Directory dir = Directory.systemTemp.createTempSync('laf_fs_');
-    final File dest =
-        File('${dir.path}${Platform.pathSeparator}${_safeName(name)}');
+    final File dest = File(
+      '${dir.path}${Platform.pathSeparator}${_safeName(name)}',
+    );
     await dest.writeAsBytes(bytes, flush: true);
     return dest.path;
   }
@@ -366,8 +389,7 @@ class SafFsSource implements LocalFsSource {
   }
 
   @override
-  Future<Uint8List?> readRange(String id, int offset, int length) async =>
-      null;
+  Future<Uint8List?> readRange(String id, int offset, int length) async => null;
 
   /// SAF 문서에는 서버 썸네일이 없다.
   @override
@@ -381,9 +403,13 @@ class SafFsSource implements LocalFsSource {
   Future<void> copy(String id, bool isDir, String destDirId) async {
     await _saf.copyTo(id, isDir, destDirId);
   }
+
   @override
-  Future<List<LocalEntry>> search(String rootId, String query,
-      {int limit = 300}) async {
+  Future<List<LocalEntry>> search(
+    String rootId,
+    String query, {
+    int limit = 300,
+  }) async {
     final String q = query.toLowerCase();
     final List<LocalEntry> out = <LocalEntry>[];
     final List<String> stack = <String>[rootId];
@@ -401,12 +427,14 @@ class SafFsSource implements LocalFsSource {
         if (f.name.startsWith('.')) continue;
         if (f.isDir) stack.add(f.uri);
         if (f.name.toLowerCase().contains(q)) {
-          out.add(LocalEntry(
-            name: f.name,
-            id: f.uri,
-            isDir: f.isDir,
-            size: f.length < 0 ? 0 : f.length,
-          ));
+          out.add(
+            LocalEntry(
+              name: f.name,
+              id: f.uri,
+              isDir: f.isDir,
+              size: f.length < 0 ? 0 : f.length,
+            ),
+          );
           if (out.length >= limit) break;
         }
       }

@@ -35,6 +35,7 @@ Future<Uint8List> _pngOfSize(int w, int h) async {
   final ByteData? data = await img.toByteData(format: ui.ImageByteFormat.png);
   return data!.buffer.asUint8List();
 }
+
 /// 네트워크 소스 흉내(목록은 즉시, 파일은 실제 임시 파일로).
 class _FakeNetSource implements LocalFsSource {
   _FakeNetSource(this.tree, this.cacheDir);
@@ -51,6 +52,9 @@ class _FakeNetSource implements LocalFsSource {
 
   @override
   String get kind => 'net';
+
+  @override
+  bool get canMutate => true;
 
   @override
   String get rootLabel => 'NAS';
@@ -85,6 +89,7 @@ class _FakeNetSource implements LocalFsSource {
     final int end = (offset + length).clamp(0, all.length);
     return Uint8List.sublistView(all, offset, end);
   }
+
   @override
   Future<Uint8List?> thumbBytes(String id, {int size = 400}) async => null;
   @override
@@ -96,12 +101,16 @@ class _FakeNetSource implements LocalFsSource {
   Future<void> copy(String id, bool isDir, String destDirId) async {
     throw UnsupportedError('copy');
   }
+
+  @override
   Future<void> createDir(String parentId, String name) async {}
 
   @override
-  Future<List<LocalEntry>> search(String rootId, String query,
-          {int limit = 300}) async =>
-      <LocalEntry>[];
+  Future<List<LocalEntry>> search(
+    String rootId,
+    String query, {
+    int limit = 300,
+  }) async => <LocalEntry>[];
 
   @override
   void dispose() {}
@@ -111,7 +120,9 @@ void main() {
   late Directory cacheDir;
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues(<String, Object>{'fsMode': 'direct'});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'fsMode': 'direct',
+    });
     await SettingsStore.init();
     SettingsStore.instance.setFsSource('direct');
     cacheDir = Directory.systemTemp.createTempSync('laf_net');
@@ -129,8 +140,7 @@ void main() {
     }
   });
 
-  testWidgets('네트워크 소스를 주면 그 목록을 갤러리모드 타일로 보여준다',
-      (WidgetTester tester) async {
+  testWidgets('네트워크 소스를 주면 그 목록을 갤러리모드 타일로 보여준다', (WidgetTester tester) async {
     final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
       '': <LocalEntry>[
         const LocalEntry(name: 'sub', id: 'sub', isDir: true),
@@ -199,10 +209,12 @@ void main() {
       reason: '네트워크 항목도 저장해 둔 비율로 배치돼야 한다',
     );
   });
-  testWidgets('같은 네트워크 파일은 디스크 캐시에서 다시 쓴다(재다운로드 없음)',
-      (WidgetTester tester) async {
-    ThumbDiskCache.debugDirOverride =
-        Directory('${cacheDir.path}${Platform.pathSeparator}thumbs');
+  testWidgets('같은 네트워크 파일은 디스크 캐시에서 다시 쓴다(재다운로드 없음)', (
+    WidgetTester tester,
+  ) async {
+    ThumbDiskCache.debugDirOverride = Directory(
+      '${cacheDir.path}${Platform.pathSeparator}thumbs',
+    );
     await ThumbDiskCache.init();
     // 상한을 크게 두어 이 테스트에서는 지워지지 않게 한다.
     ThumbDiskCache.instance.maxBytes = 10 * 1024 * 1024;
@@ -236,17 +248,15 @@ void main() {
 
     // 화면을 새로 열어도(방문 기록 없음) 디스크 캐시에서 꺼내 쓴다.
     await openOnce();
-    expect(
-      src.reads.length,
-      1,
-      reason: '디스크 캐시가 있으면 다시 내려받지 않는다',
-    );
+    expect(src.reads.length, 1, reason: '디스크 캐시가 있으면 다시 내려받지 않는다');
   });
-  testWidgets('네트워크 사진은 앞부분만 받아 비율을 잡는다(전체 다운로드 없음)',
-      (WidgetTester tester) async {
+  testWidgets('네트워크 사진은 앞부분만 받아 비율을 잡는다(전체 다운로드 없음)', (
+    WidgetTester tester,
+  ) async {
     await AspectStore.init();
-    ThumbDiskCache.debugDirOverride =
-        Directory('${cacheDir.path}${Platform.pathSeparator}thumbs');
+    ThumbDiskCache.debugDirOverride = Directory(
+      '${cacheDir.path}${Platform.pathSeparator}thumbs',
+    );
     await ThumbDiskCache.init();
     SettingsStore.instance.setEntryViewMode(EntryViewMode.staggered);
 
@@ -277,23 +287,18 @@ void main() {
       );
     }
 
-    expect(
-      src.rangeReads,
-      contains('tall.png'),
-      reason: '앞부분(헤더)만 읽어 비율을 잡는다',
-    );
+    expect(src.rangeReads, contains('tall.png'), reason: '앞부분(헤더)만 읽어 비율을 잡는다');
     final EntryView view = tester.widget<EntryView>(find.byType(EntryView));
     final EntryItem item = view.items.firstWhere(
       (EntryItem i) => i.title == 'tall.png',
     );
-    expect(item.aspect, closeTo(3.0, 0.05), reason: '2x6 그림이면 3.0' );
+    expect(item.aspect, closeTo(3.0, 0.05), reason: '2x6 그림이면 3.0');
   });
-  testWidgets('네트워크 폴더는 보일 때 1단계 목록에서 첫 사진을 표지로 쓴다',
-      (WidgetTester tester) async {
+  testWidgets('네트워크 폴더는 보일 때 1단계 목록에서 첫 사진을 표지로 쓴다', (
+    WidgetTester tester,
+  ) async {
     final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
-      '': <LocalEntry>[
-        const LocalEntry(name: 'sub', id: 'sub', isDir: true),
-      ],
+      '': <LocalEntry>[const LocalEntry(name: 'sub', id: 'sub', isDir: true)],
       'sub': <LocalEntry>[
         const LocalEntry(name: 'note.txt', id: 'sub/note.txt', isDir: false),
         const LocalEntry(name: 'pic.png', id: 'sub/pic.png', isDir: false),
@@ -316,11 +321,7 @@ void main() {
       );
     }
 
-    expect(
-      src.lists,
-      contains('sub'),
-      reason: '표지를 찾으려고 그 폴더를 한 번 조회한다',
-    );
+    expect(src.lists, contains('sub'), reason: '표지를 찾으려고 그 폴더를 한 번 조회한다');
     expect(
       src.reads,
       contains('sub/pic.png'),
@@ -328,8 +329,9 @@ void main() {
     );
     expect(find.text('sub'), findsOneWidget);
   });
-  testWidgets('네트워크는 미디어 전용 폴더 확인을 하지 않는다(원격 조회 최소화)',
-      (WidgetTester tester) async {
+  testWidgets('네트워크는 미디어 전용 폴더 확인을 하지 않는다(원격 조회 최소화)', (
+    WidgetTester tester,
+  ) async {
     final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
       '': <LocalEntry>[
         const LocalEntry(name: 'sub', id: 'sub', isDir: true),
@@ -359,15 +361,10 @@ void main() {
     }
 
     // 현재 폴더 + 보이는 폴더의 표지 확인(1단계)까지만 조회한다(하위로 더 들어가지 않음).
-    expect(
-      src.lists,
-      <String>['', 'sub'],
-      reason: '깊은 스캔 없이 표지 확인 1단계만 한다',
-    );
+    expect(src.lists, <String>['', 'sub'], reason: '깊은 스캔 없이 표지 확인 1단계만 한다');
     expect(find.text('sub'), findsOneWidget, reason: '감춤 없이 그대로 보인다');
   });
-  testWidgets('네트워크 항목을 누르면 리딩모드가 지연 경로로 열린다',
-      (WidgetTester tester) async {
+  testWidgets('네트워크 항목을 누르면 리딩모드가 지연 경로로 열린다', (WidgetTester tester) async {
     final _FakeNetSource src = _FakeNetSource(<String, List<LocalEntry>>{
       '': <LocalEntry>[
         const LocalEntry(name: 'a.png', id: 'a.png', isDir: false),
@@ -397,11 +394,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 20));
     }
 
-    final ReadingModeScreen reader =
-        tester.widget<ReadingModeScreen>(find.byType(ReadingModeScreen));
+    final ReadingModeScreen reader = tester.widget<ReadingModeScreen>(
+      find.byType(ReadingModeScreen),
+    );
     expect(reader.items.length, 2);
     // 네트워크 항목은 미리 내려받지 않고 필요할 때 해석한다.
-    expect(reader.items.every((ReadingItem it) => it.resolvePath != null), isTrue);
+    expect(
+      reader.items.every((ReadingItem it) => it.resolvePath != null),
+      isTrue,
+    );
   });
 
   test('GalleryRequest.network는 서버 id를 담는다', () {
@@ -410,9 +411,10 @@ void main() {
     expect(r.path, 'abc');
   });
 
-  testWidgets('탐색기에서 없는 네트워크 서버 요청이면 안내 화면을 보여준다',
-      (WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{'fsMode': 'direct'});
+  testWidgets('탐색기에서 없는 네트워크 서버 요청이면 안내 화면을 보여준다', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'fsMode': 'direct',
+    });
     await SettingsStore.init();
     SettingsStore.instance.setFsSource('direct');
     await NetworkStore.init();

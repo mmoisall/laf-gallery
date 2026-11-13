@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/archive_scanner.dart';
 import 'package:laf_gallery/data/local_fs.dart';
@@ -13,6 +14,9 @@ class FakeFsSource implements LocalFsSource {
 
   @override
   String get kind => 'fake';
+
+  @override
+  bool get canMutate => true;
 
   @override
   String get rootLabel => '가짜';
@@ -37,8 +41,7 @@ class FakeFsSource implements LocalFsSource {
 
   @override
   @override
-  Future<Uint8List?> readRange(String id, int offset, int length) async =>
-      null;
+  Future<Uint8List?> readRange(String id, int offset, int length) async => null;
   @override
   Future<Uint8List?> thumbBytes(String id, {int size = 400}) async => null;
   @override
@@ -50,12 +53,16 @@ class FakeFsSource implements LocalFsSource {
   Future<void> copy(String id, bool isDir, String destDirId) async {
     throw UnsupportedError('copy');
   }
+
+  @override
   Future<void> createDir(String parentId, String name) async {}
 
   @override
-  Future<List<LocalEntry>> search(String rootId, String query,
-          {int limit = 300}) async =>
-      <LocalEntry>[];
+  Future<List<LocalEntry>> search(
+    String rootId,
+    String query, {
+    int limit = 300,
+  }) async => <LocalEntry>[];
 
   @override
   void dispose() {}
@@ -102,14 +109,17 @@ void main() {
       ],
     });
 
-    final List<ArchiveFile> found =
-        await scanArchives(src, rootId: 'root');
+    final List<ArchiveFile> found = await scanArchives(src, rootId: 'root');
     final Map<String, ArchiveFile> byName = <String, ArchiveFile>{
       for (final ArchiveFile f in found) f.name: f,
     };
 
-    expect(byName.keys.toSet(),
-        <String>{'one.zip', 'two.cbz', 'three.7z', 'book.pdf'});
+    expect(byName.keys.toSet(), <String>{
+      'one.zip',
+      'two.cbz',
+      'three.7z',
+      'book.pdf',
+    });
     expect(byName['one.zip']!.ext, 'zip');
     expect(byName['two.cbz']!.ext, 'cbz');
     expect(byName['three.7z']!.ext, '7z');
@@ -126,28 +136,32 @@ void main() {
         file('shallow.zip', 'root/l1/shallow.zip'),
       ],
       'root/l1/l2': <LocalEntry>[dir('l3', 'root/l1/l2/l3')],
-      'root/l1/l2/l3': <LocalEntry>[
-        file('deep.zip', 'root/l1/l2/l3/deep.zip'),
-      ],
+      'root/l1/l2/l3': <LocalEntry>[file('deep.zip', 'root/l1/l2/l3/deep.zip')],
     });
 
     // l1(깊이1)까지 스캔 → shallow.zip만.
-    final List<ArchiveFile> shallow =
-        await scanArchives(src, rootId: 'root', maxDepth: 1);
+    final List<ArchiveFile> shallow = await scanArchives(
+      src,
+      rootId: 'root',
+      maxDepth: 1,
+    );
     expect(shallow.map((ArchiveFile f) => f.name), <String>['shallow.zip']);
 
     // 깊이3까지 늘리면 deep.zip도 포함.
-    final List<ArchiveFile> deep =
-        await scanArchives(src, rootId: 'root', maxDepth: 3);
-    expect(deep.map((ArchiveFile f) => f.name).toSet(),
-        <String>{'shallow.zip', 'deep.zip'});
+    final List<ArchiveFile> deep = await scanArchives(
+      src,
+      rootId: 'root',
+      maxDepth: 3,
+    );
+    expect(deep.map((ArchiveFile f) => f.name).toSet(), <String>{
+      'shallow.zip',
+      'deep.zip',
+    });
   });
 
   test('3. shouldStop이 true면 그때까지 찾은 것만 반환', () async {
     final Map<String, List<LocalEntry>> tree = <String, List<LocalEntry>>{
-      'root': <LocalEntry>[
-        for (int i = 0; i < 5; i++) dir('d$i', 'root/d$i'),
-      ],
+      'root': <LocalEntry>[for (int i = 0; i < 5; i++) dir('d$i', 'root/d$i')],
     };
     for (int i = 0; i < 5; i++) {
       tree['root/d$i'] = <LocalEntry>[file('f$i.zip', 'root/d$i/f$i.zip')];
@@ -167,24 +181,22 @@ void main() {
     // root(0건) + d4(1건) + d3(1건) = 3단계, 2건.
     expect(src.visited.length, 3);
     expect(found.length, 2);
-    expect(found.map((ArchiveFile f) => f.name).toSet(),
-        <String>{'f3.zip', 'f4.zip'});
+    expect(found.map((ArchiveFile f) => f.name).toSet(), <String>{
+      'f3.zip',
+      'f4.zip',
+    });
   });
 
   test('4. list()가 실패하는 폴더가 있어도 계속 탐색', () async {
     final FakeFsSource src = FakeFsSource(
       <String, List<LocalEntry>>{
-        'root': <LocalEntry>[
-          dir('bad', 'root/bad'),
-          dir('good', 'root/good'),
-        ],
+        'root': <LocalEntry>[dir('bad', 'root/bad'), dir('good', 'root/good')],
         'root/good': <LocalEntry>[file('ok.zip', 'root/good/ok.zip')],
       },
       failing: <String>{'root/bad'},
     );
 
-    final List<ArchiveFile> found =
-        await scanArchives(src, rootId: 'root');
+    final List<ArchiveFile> found = await scanArchives(src, rootId: 'root');
     expect(found.map((ArchiveFile f) => f.name), <String>['ok.zip']);
     expect(src.visited.contains('root/bad'), isTrue);
     expect(src.visited.contains('root/good'), isTrue);
@@ -197,12 +209,13 @@ void main() {
         file('.secret.zip', 'root/.secret.zip'),
         dir('visible', 'root/visible'),
       ],
-      'root/.hidden': <LocalEntry>[file('hidden.zip', 'root/.hidden/hidden.zip')],
+      'root/.hidden': <LocalEntry>[
+        file('hidden.zip', 'root/.hidden/hidden.zip'),
+      ],
       'root/visible': <LocalEntry>[file('shown.zip', 'root/visible/shown.zip')],
     });
 
-    final List<ArchiveFile> found =
-        await scanArchives(src, rootId: 'root');
+    final List<ArchiveFile> found = await scanArchives(src, rootId: 'root');
     expect(found.map((ArchiveFile f) => f.name), <String>['shown.zip']);
     expect(src.visited.contains('root/.hidden'), isFalse);
   });
@@ -217,8 +230,7 @@ void main() {
     final List<ArchiveFile> found = await scanArchives(
       src,
       rootId: 'root',
-      onProgress: (int scanned, int found) =>
-          calls.add(<int>[scanned, found]),
+      onProgress: (int scanned, int found) => calls.add(<int>[scanned, found]),
     );
 
     expect(found.length, 1);

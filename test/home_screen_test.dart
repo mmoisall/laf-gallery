@@ -3,7 +3,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:laf_gallery/data/gallery_request.dart';
 import 'package:laf_gallery/data/home_cards.dart';
 import 'package:laf_gallery/data/settings_store.dart';
-import 'package:laf_gallery/screens/gallery_screen.dart';
 import 'package:laf_gallery/screens/home_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -21,7 +20,7 @@ void main() {
     return asked;
   }
 
-  testWidgets('메인갤러리는 예전처럼 기기 사진(전체) 범위를 요청한다', (WidgetTester tester) async {
+  testWidgets('메인갤러리는 기기 사진(전체) 범위를 요청한다', (WidgetTester tester) async {
     final List<GalleryRequest> asked = await pumpHome(tester);
 
     await tester.tap(find.text('메인갤러리'));
@@ -30,7 +29,6 @@ void main() {
     expect(asked, hasLength(1));
     expect(asked.single.scope, GalleryScope.devicePhotos);
     // 화면은 탐색기 탭이 맡는다(여기서 직접 띄우지 않는다).
-    expect(find.byType(GalleryScreen), findsNothing);
   });
 
   testWidgets('미디어 탐색기는 탐색기의 미디어 전용 범위를 요청한다', (WidgetTester tester) async {

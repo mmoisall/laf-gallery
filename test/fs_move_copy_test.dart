@@ -22,8 +22,7 @@ void main() {
 
   String p(String name) => '${root.path}${Platform.pathSeparator}$name';
 
-  Directory dir(String name) =>
-      Directory(p(name))..createSync(recursive: true);
+  Directory dir(String name) => Directory(p(name))..createSync(recursive: true);
 
   File file(String name, [String data = 'x']) =>
       File(p(name))..writeAsStringSync(data);
@@ -36,8 +35,10 @@ void main() {
     await src.copy(a.path, false, dest.path);
 
     expect(a.existsSync(), isTrue);
-    expect(File('${dest.path}${Platform.pathSeparator}a.txt').readAsStringSync(),
-        'hello');
+    expect(
+      File('${dest.path}${Platform.pathSeparator}a.txt').readAsStringSync(),
+      'hello',
+    );
   });
 
   test('파일 이동: 원본은 사라지고 대상 폴더로 간다', () async {
@@ -48,8 +49,10 @@ void main() {
     await src.move(a.path, false, dest.path);
 
     expect(a.existsSync(), isFalse);
-    expect(File('${dest.path}${Platform.pathSeparator}a.txt').existsSync(),
-        isTrue);
+    expect(
+      File('${dest.path}${Platform.pathSeparator}a.txt').existsSync(),
+      isTrue,
+    );
   });
 
   test('폴더 복사: 하위 파일까지 함께 복사된다', () async {
@@ -68,8 +71,10 @@ void main() {
     await src.copy(from.path, true, dest.path);
 
     final String copied = '${dest.path}${Platform.pathSeparator}from';
-    expect(File('$copied${Platform.pathSeparator}in.txt').readAsStringSync(),
-        'inner');
+    expect(
+      File('$copied${Platform.pathSeparator}in.txt').readAsStringSync(),
+      'inner',
+    );
     expect(
       File(
         '$copied${Platform.pathSeparator}sub${Platform.pathSeparator}deep.txt',
@@ -106,6 +111,9 @@ class _Net implements LocalFsSource {
   String get kind => 'net';
 
   @override
+  bool get canMutate => true;
+
+  @override
   String get rootLabel => 'net';
 
   @override
@@ -127,8 +135,7 @@ class _Net implements LocalFsSource {
   Future<void> createDir(String parentId, String name) async {}
 
   @override
-  Future<Uint8List?> readRange(String id, int offset, int length) async =>
-      null;
+  Future<Uint8List?> readRange(String id, int offset, int length) async => null;
   @override
   Future<Uint8List?> thumbBytes(String id, {int size = 400}) async => null;
   @override

@@ -22,8 +22,7 @@ class NetFsSource implements LocalFsSource {
     SavedServer server, {
     String? share,
     RemoteClient? client,
-  }) =>
-      NetFsSource._(server, share, client, server.smbSeal);
+  }) => NetFsSource._(server, share, client, server.smbSeal);
 
   NetFsSource._(this.server, this._share, this._injected, this._seal);
 
@@ -90,6 +89,9 @@ class NetFsSource implements LocalFsSource {
   String get kind => 'net';
 
   @override
+  bool get canMutate => false;
+
+  @override
   String get rootLabel {
     final String? s = _share;
     return (s == null || s.isEmpty) ? server.name : '${server.name}/$s';
@@ -124,9 +126,14 @@ class NetFsSource implements LocalFsSource {
     final Future<void> f = _connectOnce();
     _connecting = f;
     // 실패하면 다음 호출에서 다시 시도할 수 있게 진행 표시를 비운다.
-    unawaited(f.then((_) {}, onError: (Object _) {
-      if (identical(_connecting, f)) _connecting = null;
-    }));
+    unawaited(
+      f.then(
+        (_) {},
+        onError: (Object _) {
+          if (identical(_connecting, f)) _connecting = null;
+        },
+      ),
+    );
     return f;
   }
 
@@ -233,8 +240,7 @@ class NetFsSource implements LocalFsSource {
     }
     await _ensureConnected();
     // 빈 id는 소스 루트다(FTP는 설정한 시작 경로, SMB는 공유/서버 루트).
-    final String path =
-        id.isEmpty ? _ensureClient.rootPath : _pathForId(id);
+    final String path = id.isEmpty ? _ensureClient.rootPath : _pathForId(id);
     return _map(await _ensureClient.list(path));
   }
 
@@ -291,10 +297,10 @@ class NetFsSource implements LocalFsSource {
 
   @override
   Future<String> readToCache(String id, String name) => _withReadSlot(() async {
-        await _ensureConnected();
-        // 파일 id는 이미 공유 루트/서버 루트 기준 경로다(공유 루트 nav 항목이 아님).
-        return _ensureClient.download(id, name);
-      });
+    await _ensureConnected();
+    // 파일 id는 이미 공유 루트/서버 루트 기준 경로다(공유 루트 nav 항목이 아님).
+    return _ensureClient.download(id, name);
+  });
 
   @override
   Future<void> rename(String id, bool isDir, String newName) async {
@@ -322,9 +328,11 @@ class NetFsSource implements LocalFsSource {
   }
 
   @override
-  Future<List<LocalEntry>> search(String rootId, String query,
-          {int limit = 300}) async =>
-      <LocalEntry>[];
+  Future<List<LocalEntry>> search(
+    String rootId,
+    String query, {
+    int limit = 300,
+  }) async => <LocalEntry>[];
 
   @override
   void dispose() {

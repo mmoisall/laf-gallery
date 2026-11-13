@@ -9,7 +9,6 @@ import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/data/gallery_request.dart';
 import 'package:laf_gallery/screens/explorer_tab_root.dart';
 import 'package:laf_gallery/screens/gallery_mode_screen.dart';
-import 'package:laf_gallery/screens/gallery_screen.dart';
 import 'package:laf_gallery/screens/home_screen.dart';
 import 'package:laf_gallery/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -19,11 +18,14 @@ void main() {
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized()
         .platformDispatcher
-        .localeTestValue = const Locale('ko');
+        .localeTestValue = const Locale(
+      'ko',
+    );
   });
 
-  testWidgets('홈이 아닌 탭에서 더 갈 곳이 없으면 뒤로가기로 홈 탭으로 온다',
-      (WidgetTester tester) async {
+  testWidgets('홈이 아닌 탭에서 더 갈 곳이 없으면 뒤로가기로 홈 탭으로 온다', (
+    WidgetTester tester,
+  ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'startTabId': 'favorites',
     });
@@ -47,9 +49,7 @@ void main() {
     expect(page(), 0, reason: '홈 탭으로 돌아온다');
   });
 
-  testWidgets('설정을 끄면 뒤로가기로 홈 탭으로 돌아가지 않는다', (
-    WidgetTester tester,
-  ) async {
+  testWidgets('설정을 끄면 뒤로가기로 홈 탭으로 돌아가지 않는다', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       'startTabId': 'favorites',
       'backToHome': false,
@@ -73,7 +73,9 @@ void main() {
     await tester.pump();
     expect(page(), before, reason: '탭이 그대로 유지된다');
   });
-  testWidgets('LAF Gallery shell renders the bottom tabs', (WidgetTester tester) async {
+  testWidgets('LAF Gallery shell renders the bottom tabs', (
+    WidgetTester tester,
+  ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await LibraryStore.init();
     await SettingsStore.init();
@@ -97,9 +99,7 @@ void main() {
   testWidgets('홈 카드는 해당 갤러리모드 범위를 요청한다', (WidgetTester tester) async {
     final List<GalleryRequest> sent = <GalleryRequest>[];
     await tester.pumpWidget(
-      MaterialApp(
-        home: HomeScreen(onOpenInExplorer: sent.add),
-      ),
+      MaterialApp(home: HomeScreen(onOpenInExplorer: sent.add)),
     );
 
     Future<void> tapAndExpect(String label, GalleryScope scope) async {
@@ -114,7 +114,9 @@ void main() {
   });
 
   testWidgets('탐색기 루트는 폴더 범위를 갤러리모드로 연다', (WidgetTester tester) async {
-    SharedPreferences.setMockInitialValues(<String, Object>{'fsMode': 'direct'});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'fsMode': 'direct',
+    });
     await SettingsStore.init();
     final ScrollChromeController chrome = ScrollChromeController();
 
@@ -133,8 +135,7 @@ void main() {
     expect(find.byType(GalleryModeScreen), findsOneWidget);
   });
 
-  testWidgets('탭 루트에서 뒤로가기는 탭 이동이 아니라 종료 안내다',
-      (WidgetTester tester) async {
+  testWidgets('탭 루트에서 뒤로가기는 탭 이동이 아니라 종료 안내다', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await LibraryStore.init();
     await SettingsStore.init();
@@ -169,8 +170,7 @@ void main() {
     expect(page(), 0);
   });
 
-  testWidgets('홈의 메인갤러리는 기기 사진 갤러리를 연다',
-      (WidgetTester tester) async {
+  testWidgets('홈의 메인갤러리는 기기 사진 갤러리를 연다', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await LibraryStore.init();
     await SettingsStore.init();
@@ -187,10 +187,7 @@ void main() {
     await tester.pump();
 
     // 탐색기 탭으로 이동해 기기 사진 갤러리 화면이 떠야 한다.
-    expect(
-      tester.widget<PageView>(find.byType(PageView)).controller!.page,
-      1,
-    );
-    expect(find.byType(GalleryScreen), findsOneWidget);
+    expect(tester.widget<PageView>(find.byType(PageView)).controller!.page, 1);
+    expect(find.byType(GalleryModeScreen), findsOneWidget);
   });
 }

@@ -67,14 +67,16 @@ Future<List<FolderCandidate>> loadFolderCandidates(CollectionKind kind) async {
     // 이름이 없는 버킷(기기마다 생기는 빈 이름 앨범)은 고를 수 없으니 뺀다.
     if (p.name.trim().isEmpty) continue;
     final int count = await p.assetCountAsync;
-    out.add(FolderCandidate(
-      id: p.id,
-      name: p.name,
-      count: count,
-      cover: p.getAssetListRange(start: 0, end: 1).then(
-            (List<AssetEntity> l) => l.isEmpty ? null : l.first,
-          ),
-    ));
+    out.add(
+      FolderCandidate(
+        id: p.id,
+        name: p.name,
+        count: count,
+        cover: p
+            .getAssetListRange(start: 0, end: 1)
+            .then((List<AssetEntity> l) => l.isEmpty ? null : l.first),
+      ),
+    );
   }
   return out;
 }
@@ -111,14 +113,6 @@ Future<List<FolderCandidate>> loadBookFileCandidates({
   ];
 }
 
-/// 그 폴더를 갤모드로 열 수 있는가.
-///
-/// 갤모드는 로컬 저장소를 직접 경로(direct)로 볼 때만 폴더를 읽을 수 있다.
-/// 경로를 못 찾았거나(권한 없음 등) SAF/미연결이면 기기 사진 화면으로 대체한다.
-@visibleForTesting
-bool canOpenFolderInGalleryMode(String? path, LocalFsSource? src) =>
-    path != null && canUseGalleryModeForDevicePhotos(src);
-
 /// 등록된 폴더/파일을 종류에 맞는 화면으로 연다.
 ///
 /// - 라이브러리의 **책 파일**은 새 미리보기 화면([showBookPreview])으로.
@@ -148,8 +142,7 @@ Future<void> openAlbumFolder(
     );
     return;
   }
-  // 사진 앨범도 기기 사진 전체와 같은 규칙으로 연다 — 로컬 저장소가 직접
-  // 경로(direct)면 탐색기 갤모드(미디어만), 아니면 기존 기기 사진 화면.
+  // 사진 앨범도 메인갤러리와 같은 로컬 갤모드(미디어만)로 연다.
   await openDeviceGallery(context, albumId: id, name: name);
 }
 
@@ -340,10 +333,10 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
               }),
             )
           : _denied
-              ? _permissionView()
-              : _error != null
-                  ? _message(tr('목록을 불러오지 못했습니다'), _error!, Icons.error_outline)
-                  : _list(),
+          ? _permissionView()
+          : _error != null
+          ? _message(tr('목록을 불러오지 못했습니다'), _error!, Icons.error_outline)
+          : _list(),
     );
   }
 
@@ -356,11 +349,12 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
           children: <Widget>[
             const Icon(Icons.photo_library_outlined, size: 56),
             const SizedBox(height: 16),
-            Text(tr('사진 접근 권한이 필요합니다'),
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(
+              tr('사진 접근 권한이 필요합니다'),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
             const SizedBox(height: 8),
-            Text(tr('기기 사진 폴더를 보려면 권한을 허용해 주세요.'),
-                textAlign: TextAlign.center),
+            Text(tr('기기 사진 폴더를 보려면 권한을 허용해 주세요.'), textAlign: TextAlign.center),
             const SizedBox(height: 20),
             FilledButton.icon(
               onPressed: _load,
@@ -382,14 +376,19 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
           children: <Widget>[
             Icon(icon, size: 48),
             const SizedBox(height: 16),
-            Text(title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+            ),
             const SizedBox(height: 8),
-            Text(subtitle,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+            Text(
+              subtitle,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
           ],
         ),
       ),
@@ -444,13 +443,19 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 if (inGroup)
-                  Icon(Icons.check,
-                      color: Theme.of(context).colorScheme.primary),
+                  Icon(
+                    Icons.check,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
                 IconButton(
                   tooltip: c.isFile ? tr('미리보기 열기') : tr('사진 열기'),
                   icon: const Icon(Icons.open_in_new, size: 20),
-                  onPressed: () => openAlbumFolder(context, widget.kind,
-                      id: c.id, name: c.name),
+                  onPressed: () => openAlbumFolder(
+                    context,
+                    widget.kind,
+                    id: c.id,
+                    name: c.name,
+                  ),
                 ),
               ],
             )
@@ -470,7 +475,8 @@ class _AlbumFoldersScreenState extends State<AlbumFoldersScreen> {
                   onChanged: (bool? on) {
                     if (on == true) {
                       _store.addFolder(
-                          AlbumFolder(albumId: c.id, name: c.name));
+                        AlbumFolder(albumId: c.id, name: c.name),
+                      );
                     } else {
                       _store.remove(c.id);
                     }

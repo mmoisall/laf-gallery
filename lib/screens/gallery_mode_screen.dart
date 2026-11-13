@@ -1532,7 +1532,8 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
   ];
 
   /// 이름 변경·삭제가 되는 소스인지(네트워크 저장공간은 지원하지 않는다).
-  bool get _canMutate => _source != null && _source!.kind != 'net';
+  bool get _canMutate =>
+      _source != null && _source!.kind != 'net' && _source!.canMutate;
 
   void _toggleSelectAll() {
     final List<GalleryEntry> visible = _visibleEntries;

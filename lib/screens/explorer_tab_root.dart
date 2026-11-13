@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 import '../data/app_text.dart';
 import '../data/gallery_request.dart';
 import '../data/local_fs.dart';
+import '../data/media_store_fs_source.dart';
 import '../data/net_fs_source.dart';
 import '../data/network_store.dart';
 import '../data/settings_store.dart';
 import '../widgets.dart';
 import 'gallery_mode_screen.dart';
-import 'gallery_screen.dart';
 
 /// 탐색기 탭의 뿌리.
 ///
@@ -25,11 +25,7 @@ class ExplorerTabRoot extends StatefulWidget {
   /// 처음 열 범위(없으면 설정의 기본 화면).
   final GalleryRequest? initial;
 
-  const ExplorerTabRoot({
-    super.key,
-    required this.chrome,
-    this.initial,
-  });
+  const ExplorerTabRoot({super.key, required this.chrome, this.initial});
 
   @override
   State<ExplorerTabRoot> createState() => _ExplorerTabRootState();
@@ -45,8 +41,7 @@ class _ExplorerTabRootState extends State<ExplorerTabRoot> {
   @override
   void initState() {
     super.initState();
-    final GalleryRequest request =
-        widget.initial ?? _defaultRequest();
+    final GalleryRequest request = widget.initial ?? _defaultRequest();
     _scope = request.scope;
     _path = request.path;
     if (_scope == GalleryScope.network && _path != null) {
@@ -82,25 +77,15 @@ class _ExplorerTabRootState extends State<ExplorerTabRoot> {
 
   @override
   Widget build(BuildContext context) {
-    if (_scope == GalleryScope.devicePhotos) {
-      // 전체갤러리(예전 방식): MediaStore를 뒤져 기기 사진을 한 번에 보여 준다.
-      // 폴더 경로를 읽지 않으므로 SAF·미연결에서도 그대로 동작한다.
-      return GalleryScreen(
-        key: const ValueKey<String>('device-photos'),
+    if (_scope == GalleryScope.devicePhotos ||
+        _scope == GalleryScope.deviceMedia) {
+      // 메인갤러리·미디어 탐색기 모두 같은 갤러리모드에 미디어 전용 소스를
+      // 주입한다. 전체 파일 접근이 아니라 사진·동영상 권한만 쓴다.
+      return GalleryModeScreen(
+        key: ValueKey<String>('device-media:${_scope.name}'),
         chrome: widget.chrome,
-        title: tr('기기 사진 전체'),
-      );
-    }
-    if (_scope == GalleryScope.deviceMedia) {
-      // 미디어 탐색기: 저장소를 폴더로 훑으면서 사진·동영상만 걸러 보여 준다.
-      return ListenableBuilder(
-        listenable: SettingsStore.instance,
-        builder: (BuildContext context, Widget? _) => GalleryModeScreen(
-          key: const ValueKey<String>('device-media'),
-          chrome: widget.chrome,
-          startPath: localRootIdFromSettings(),
-          mediaOnly: true,
-        ),
+        source: MediaStoreFsSource(),
+        mediaOnly: true,
       );
     }
     if (_scope == GalleryScope.network) {
