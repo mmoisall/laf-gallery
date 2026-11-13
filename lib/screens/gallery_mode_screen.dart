@@ -2277,8 +2277,9 @@ class _GalleryModeScreenState extends State<GalleryModeScreen>
           detail: detail ? _detailLine(e) : null,
           // 종류별 설정한 줌 단계를 넘으면 이름 라벨을 그리지 않는다(0 = 항상 표시).
           showLabel: _labelVisible(e.kind),
-          // 라벨 배경 밝기 판단에 쓸 경로(폴더는 표지 경로가 없어 건너뛴다).
-          thumbPath: e.isDir ? null : e.path,
+          // 라벨 배경 밝기 판단에 쓸 경로. 이미지가 아니면 넘기지 않는다
+          // (APK 같은 큰 파일을 이미지로 디코드하려다 앱이 죽는 것을 막는다).
+          thumbPath: e.kind == FileKind.image ? e.path : null,
           selected: _selected.contains(e.path),
           // 선택모드에서는 탭이 '열기' 대신 '고르기'가 된다.
           onTap: () => _selecting ? _toggleSelect(e) : _open(e, visible),

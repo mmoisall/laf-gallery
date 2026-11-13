@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'archive_utils.dart';
+
 /// 축소 디코드 시 긴 변의 목표 픽셀 수.
 ///
 /// 32px(긴 변 기준)면 최대 32x32 = 1024 픽셀만 읽어 밝기를 추정할 수 있다.
@@ -121,6 +123,11 @@ class LabelContrast {
 
   /// 작게 디코드해 픽셀 평균 밝기를 얻는다. 실패하면 `null`. 절대 던지지 않는다.
   static Future<double?> _meanLuminance(String path) async {
+    // 라벨 대비는 이미지에만 의미가 있다. APK/ZIP/문서까지 디코드하려 들면
+    // 큰 파일을 통째로 메모리에 올려 앱이 죽을 수 있다.
+    if (!isImageName(path) && !path.toLowerCase().endsWith('.img')) {
+      return null;
+    }
     ui.ImmutableBuffer? buffer;
     ui.ImageDescriptor? descriptor;
     ui.Codec? codec;
@@ -140,8 +147,9 @@ class LabelContrast {
       final ui.FrameInfo frame = await codec.getNextFrame();
       image = frame.image;
 
-      final ByteData? data =
-          await image.toByteData(format: ui.ImageByteFormat.rawRgba);
+      final ByteData? data = await image.toByteData(
+        format: ui.ImageByteFormat.rawRgba,
+      );
       if (data == null) return null;
       return _averageLuminance(data);
     } catch (_) {
@@ -156,17 +164,18 @@ class LabelContrast {
 
   /// rawRgba 바이트에서 알파 >= [kLabelMinAlpha] 픽셀만 평균한다.
   static double? _averageLuminance(ByteData data) {
-    final Uint8List bytes =
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+    final Uint8List bytes = data.buffer.asUint8List(
+      data.offsetInBytes,
+      data.lengthInBytes,
+    );
     final int pixels = bytes.length ~/ 4;
     double sum = 0;
     int count = 0;
     for (int i = 0; i < pixels; i++) {
       final int o = i * 4;
       if (bytes[o + 3] < kLabelMinAlpha) continue;
-      sum += (0.2126 * bytes[o] +
-              0.7152 * bytes[o + 1] +
-              0.0722 * bytes[o + 2]) /
+      sum +=
+          (0.2126 * bytes[o] + 0.7152 * bytes[o + 1] + 0.0722 * bytes[o + 2]) /
           255.0;
       count++;
     }

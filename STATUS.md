@@ -1,5 +1,12 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-13 16:08 APK 진입 크래시 수정 (1.126.1+154)
+
+- 원인: 타일 라벨 대비(`LabelContrast`)가 이미지 여부를 확인하지 않고 모든 파일 경로를 `ImageDescriptor`로 디코드 시도. Download 폴더의 304MB `KakaoTalk-*.apk`를 이미지로 읽다가 OOM/네이티브 크래시.
+- 수정: `LabelContrast`는 이미지(`.jpg/.png/...` 또는 표지 캐시 `.img`)만 디코드. `EntryItem.thumbPath`도 `FileKind.image`에만 설정.
+- 검증: `flutter test test/label_contrast_test.dart test/device_gallery_open_test.dart` 9/9 통과.
+- 릴리즈: `1.126.1+154` APK, GitHub `v1.126.1`.
+
 ## 2026-11-13 15:26 기기 사진 갤러리 통합 (1.126.0+153)
 
 - 메인갤러리·앨범·미디어 탐색기를 `GalleryModeScreen` + `MediaStoreFsSource`로 통일. 기기 사진은 사진·동영상 권한만 요청하고 전체 파일 접근은 요구하지 않는다.
