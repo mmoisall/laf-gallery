@@ -50,6 +50,15 @@ String themePresetLabel(AppThemePreset p) => switch (p) {
   AppThemePreset.highContrast => tr('고대비'),
 };
 
+/// 프리셋 한 줄 설명(선택 시트에서 쓴다).
+String themePresetDescription(AppThemePreset p) => switch (p) {
+  AppThemePreset.classic => tr('익숙한 기본 모습 그대로'),
+  AppThemePreset.soft => tr('둥근 카드와 은은한 배경 틴트'),
+  AppThemePreset.compact => tr('촘촘한 여백으로 한 화면에 더 많이'),
+  AppThemePreset.vivid => tr('밝은 배경과 진한 포인트 색'),
+  AppThemePreset.highContrast => tr('높은 대비와 굵은 글자로 가독성 향상'),
+};
+
 /// 라이트 테마. [preset]을 생략하면 기본 프리셋(기존 호출 호환).
 ThemeData buildLightTheme([AppThemePreset preset = AppThemePreset.classic]) =>
     _presetTheme(preset, Brightness.light);
@@ -221,7 +230,7 @@ ThemeData _highContrastTheme(Brightness brightness) {
     contrastLevel: 1.0,
   );
   final Color background = scheme.surface;
-  return _base(
+  final ThemeData base = _base(
     scheme,
     scaffold: background,
     appBarTheme: AppBarTheme(
@@ -271,6 +280,37 @@ ThemeData _highContrastTheme(Brightness brightness) {
       backgroundColor: scheme.inverseSurface,
     ),
     dividerTheme: DividerThemeData(color: scheme.outline),
+  );
+  return base.copyWith(
+    // 글자를 한 단계 굵게 해 가독성을 더 높인다.
+    textTheme: _bolderTextTheme(base.textTheme),
+  );
+}
+
+/// 모든 텍스트 스타일의 굵기를 한 단계 올린 텍스트 테마(고대비용).
+TextTheme _bolderTextTheme(TextTheme t) {
+  TextStyle? bump(TextStyle? s) {
+    // 한 단계 굵게 한다(최대 w900). FontWeight.values[i]의 값은 (i + 1) * 100.
+    final int cur = s?.fontWeight?.value ?? FontWeight.w400.value;
+    final int next = (cur < 800 ? cur + 100 : 900) ~/ 100 - 1;
+    return s?.copyWith(fontWeight: FontWeight.values[next]);
+  }
+  return t.copyWith(
+    displayLarge: bump(t.displayLarge),
+    displayMedium: bump(t.displayMedium),
+    displaySmall: bump(t.displaySmall),
+    headlineLarge: bump(t.headlineLarge),
+    headlineMedium: bump(t.headlineMedium),
+    headlineSmall: bump(t.headlineSmall),
+    titleLarge: bump(t.titleLarge),
+    titleMedium: bump(t.titleMedium),
+    titleSmall: bump(t.titleSmall),
+    bodyLarge: bump(t.bodyLarge),
+    bodyMedium: bump(t.bodyMedium),
+    bodySmall: bump(t.bodySmall),
+    labelLarge: bump(t.labelLarge),
+    labelMedium: bump(t.labelMedium),
+    labelSmall: bump(t.labelSmall),
   );
 }
 

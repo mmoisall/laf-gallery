@@ -124,6 +124,12 @@ const Map<String, String> _en = <String, String>{
   '컴팩트': 'Compact',
   '선명': 'Vivid',
   '고대비': 'High contrast',
+  '익숙한 기본 모습 그대로': 'The familiar default look',
+  '둥근 카드와 은은한 배경 틴트': 'Round cards with a soft tinted background',
+  '촘촘한 여백으로 한 화면에 더 많이': 'Tighter spacing fits more on screen',
+  '밝은 배경과 진한 포인트 색': 'Bright surfaces with bold accent colors',
+  '높은 대비와 굵은 글자로 가독성 향상':
+      'Stronger contrast and heavier type for readability',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

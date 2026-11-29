@@ -139,8 +139,25 @@ void main() {
       (t.shape! as RoundedRectangleBorder).side != BorderSide.none;
 
   test('고대비 프리셋은 대비 높은 스킴과 카드 테두리를 쓴다', () {
-    final ThemeData hc = buildLightTheme(AppThemePreset.highContrast);    final ThemeData classic = buildLightTheme();
+    final ThemeData hc = buildLightTheme(AppThemePreset.highContrast);
+    final ThemeData classic = buildLightTheme();
     final ThemeData hcDark = buildDarkTheme(AppThemePreset.highContrast);
+
+    // 글자도 한 단계 굵아진다(기본 스타일은 fontWeight가 null=w400이다).
+    expect(
+      hc.textTheme.bodyMedium!.fontWeight!.value,
+      greaterThan(
+        classic.textTheme.bodyMedium!.fontWeight?.value ??
+            FontWeight.w400.value,
+      ),
+    );
+    expect(
+      hcDark.textTheme.bodyLarge!.fontWeight!.value,
+      greaterThan(
+        buildDarkTheme().textTheme.bodyLarge!.fontWeight?.value ??
+            FontWeight.w400.value,
+      ),
+    );
 
     expect(hasCardOutline(hc.cardTheme), isTrue);
     expect(hasCardOutline(classic.cardTheme), isFalse);
@@ -266,6 +283,8 @@ void main() {
     // 선택 시트에 모든 프리셋이 있고 현재 값에 표시가 붙는다.
     for (final AppThemePreset p in AppThemePreset.values) {
       expect(find.text(themePresetLabel(p)), findsWidgets);
+      expect(find.text(themePresetDescription(p)), findsOneWidget);
+      expect(find.byKey(Key('theme_preset_preview_${p.name}')), findsOneWidget);
     }
     await tester.tap(find.text(themePresetLabel(AppThemePreset.soft)).last);
     await tester.pumpAndSettle();

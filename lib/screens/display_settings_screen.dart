@@ -139,22 +139,58 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             value: themePresetLabel(s.themePreset),
             info: tr('색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.'),
             onTap: () async {
-              final AppThemePreset? v =
-                  await showSettingsChoiceSheet<AppThemePreset>(
-                    context,
-                    title: tr('테마 스타일'),
-                    selected: s.themePreset,
-                    options: <(AppThemePreset, String)>[
-                      for (final AppThemePreset p in AppThemePreset.values)
-                        (p, themePresetLabel(p)),
-                    ],
-                  );
+              final AppThemePreset? v = await _showThemePresetSheet(
+                context,
+                selected: s.themePreset,
+              );
               if (v != null) s.setThemePreset(v);
             },
           ),
         ],
       ),
     ];
+  }
+
+  /// 테마 스타일 선택 시트. 미니 프리뷰와 한 줄 설명을 함께 보여 준다.
+  ///
+  /// 미리보기는 현재 밝기(라이트/다크)로 그려 실제로 보게 될 모습과
+  /// 일치시킨다.
+  Future<AppThemePreset?> _showThemePresetSheet(
+    BuildContext context, {
+    required AppThemePreset selected,
+  }) {
+    final Brightness brightness = Theme.of(context).brightness;
+    return showModalBottomSheet<AppThemePreset>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext sheet) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  tr('테마 스타일'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            for (final AppThemePreset p in AppThemePreset.values)
+              ListTile(
+                leading: _ThemePresetPreview(preset: p, brightness: brightness),
+                title: Text(themePresetLabel(p)),
+                subtitle: Text(themePresetDescription(p)),
+                trailing: p == selected ? const Icon(Icons.check) : null,
+                onTap: () => Navigator.of(sheet).pop(p),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 
   List<Widget> _tabConfig(BuildContext context, SettingsStore s) {
@@ -855,4 +891,62 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
     'video' => Icons.movie_outlined,
     _ => Icons.preview_outlined,
   };
+}
+
+/// 테마 선택 시트에서 프리셋의 배경·카드·포인트 색을 작게 그려 보여 주는
+/// 미리보기. 실제 프리셋 빌더로 테마를 만들어 색을 얻는다.
+class _ThemePresetPreview extends StatelessWidget {
+  final AppThemePreset preset;
+  final Brightness brightness;
+
+  const _ThemePresetPreview({required this.preset, required this.brightness});
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = brightness == Brightness.light
+        ? buildLightTheme(preset)
+        : buildDarkTheme(preset);
+    final ColorScheme scheme = theme.colorScheme;
+    // 카드 반경은 프리셋 반경을 미리보기 크기에 맞게 축소해 담는다.
+    final double cardRadius = switch (preset) {
+      AppThemePreset.soft => 11,
+      AppThemePreset.compact => 5,
+      AppThemePreset.vivid => 7,
+      AppThemePreset.highContrast => 8,
+      AppThemePreset.classic => 8,
+    };
+    return Container(
+      key: Key('theme_preset_preview_${preset.name}'),
+      width: 48,
+      height: 32,
+      decoration: BoxDecoration(
+        color: theme.scaffoldBackgroundColor,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.6)),
+      ),
+      child: Center(
+        child: Container(
+          width: 30,
+          height: 16,
+          decoration: BoxDecoration(
+            color: theme.cardTheme.color,
+            borderRadius: BorderRadius.circular(cardRadius),
+            border: preset == AppThemePreset.highContrast
+                ? Border.all(color: scheme.outline)
+                : null,
+          ),
+          child: Center(
+            child: Container(
+              width: 10,
+              height: 6,
+              decoration: BoxDecoration(
+                color: scheme.primary,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

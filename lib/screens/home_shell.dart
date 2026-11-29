@@ -465,7 +465,6 @@ class _TopTabBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
     return ListenableBuilder(
       listenable: chrome,
       builder: (BuildContext context, Widget? child) => ClipRect(
@@ -477,7 +476,8 @@ class _TopTabBar extends StatelessWidget {
         ),
       ),
       child: Material(
-        color: scheme.surface,
+        // 프리셋 배경(틴트·최밝 등)이 탭 바에도 적용되게 스캐폴드 색을 따른다.
+        color: Theme.of(context).scaffoldBackgroundColor,
         child: SafeArea(
           bottom: false,
           child: SizedBox(
