@@ -119,6 +119,13 @@ const Map<String, String> _en = <String, String>{
       'Return to Home when there is nowhere left to go back.',
   '가장자리에서 바깥으로 감도가 열리는 방식입니다.': 'How scrub sensitivity opens from the edge.',
   '표시': 'Show',
+  '기본': 'Default',
+  '부드러움': 'Soft',
+  '컴팩트': 'Compact',
+  '선명': 'Vivid',
+  '테마 스타일': 'Theme style',
+  '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
+      'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',
   '화면·테마': 'Display & theme',
   '테마, 탭, 갤러리 기본': 'Theme, tabs, gallery defaults',
   '순서, 숨김, 시작 탭': 'Order, visibility, start tab',

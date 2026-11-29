@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../data/app_text.dart';
 import '../data/folder_prefs_store.dart';
 import '../data/settings_store.dart';
+import '../theme.dart';
 import '../widgets/breakpoints.dart';
 import '../widgets/settings_controls.dart';
 import '../widgets/shell_insets.dart';
@@ -130,6 +131,25 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
                 ],
               );
               if (v != null) s.setThemeMode(v);
+            },
+          ),
+          SettingsQuickChoice(
+            icon: Icons.style_outlined,
+            title: tr('테마 스타일'),
+            value: themePresetLabel(s.themePreset),
+            info: tr('색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.'),
+            onTap: () async {
+              final AppThemePreset? v =
+                  await showSettingsChoiceSheet<AppThemePreset>(
+                    context,
+                    title: tr('테마 스타일'),
+                    selected: s.themePreset,
+                    options: <(AppThemePreset, String)>[
+                      for (final AppThemePreset p in AppThemePreset.values)
+                        (p, themePresetLabel(p)),
+                    ],
+                  );
+              if (v != null) s.setThemePreset(v);
             },
           ),
         ],

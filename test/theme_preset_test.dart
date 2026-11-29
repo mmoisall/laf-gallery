@@ -1,0 +1,210 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:laf_gallery/app.dart';
+import 'package:laf_gallery/data/custom_tab_store.dart';
+import 'package:laf_gallery/data/favorites_store.dart';
+import 'package:laf_gallery/data/history_store.dart';
+import 'package:laf_gallery/data/library_store.dart';
+import 'package:laf_gallery/data/network_store.dart';
+import 'package:laf_gallery/data/settings_store.dart';
+import 'package:laf_gallery/screens/display_settings_screen.dart';
+import 'package:laf_gallery/theme.dart';
+import 'package:laf_gallery/widgets/settings_controls.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Future<void> _initStores([Map<String, Object> prefs = const <String, Object>{}]) async {
+  SharedPreferences.setMockInitialValues(prefs);
+  await LibraryStore.init();
+  await SettingsStore.init();
+  await NetworkStore.init();
+  await HistoryStore.init();
+  await FavoritesStore.init();
+  await CustomTabStore.init();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUp(() {
+    TestWidgetsFlutterBinding.ensureInitialized()
+        .platformDispatcher
+        .localeTestValue = const Locale('ko');
+  });
+
+  test('기본 프리셋은 기존 라이트/다크 테마 모습을 그대로 쓴다', () {
+    final ColorScheme light = ColorScheme.fromSeed(
+      seedColor: kSeed,
+      brightness: Brightness.light,
+    );
+    final ColorScheme dark = ColorScheme.fromSeed(
+      seedColor: kSeed,
+      brightness: Brightness.dark,
+    );
+    final ThemeData l = buildLightTheme();
+    final ThemeData d = buildDarkTheme();
+
+    expect(l.colorScheme.primary, light.primary);
+    expect(l.scaffoldBackgroundColor, light.surface);
+    expect(d.colorScheme.primary, dark.primary);
+    expect(d.scaffoldBackgroundColor, dark.surface);
+    expect(
+      l.cardTheme.color,
+      light.surfaceContainerHighest.withValues(alpha: 0.5),
+    );
+    expect(d.appBarTheme.backgroundColor, dark.surface);
+  });
+
+  test('프리셋을 명시해도 기본 프리셋과 같은 테마가 나온다', () {
+    expect(
+      buildLightTheme(AppThemePreset.classic).colorScheme.primary,
+      buildLightTheme().colorScheme.primary,
+    );
+    expect(
+      buildDarkTheme(AppThemePreset.classic).scaffoldBackgroundColor,
+      buildDarkTheme().scaffoldBackgroundColor,
+    );
+  });
+
+  double cardRadius(CardThemeData t) =>
+      ((t.shape! as RoundedRectangleBorder).borderRadius as BorderRadius)
+          .topLeft
+          .x;
+
+  test('부드러움 프리셋은 배경 틴트·둥근 카드·알약 표시를 쓴다', () {
+    final ColorScheme scheme = buildLightTheme().colorScheme;
+    final ColorScheme darkScheme = buildDarkTheme().colorScheme;
+    final ThemeData soft = buildLightTheme(AppThemePreset.soft);
+    final ThemeData softDark = buildDarkTheme(AppThemePreset.soft);
+
+    expect(soft.scaffoldBackgroundColor, scheme.surfaceContainerLow);
+    expect(softDark.scaffoldBackgroundColor, darkScheme.surfaceContainerLow);
+    expect(cardRadius(soft.cardTheme), 28);
+    expect(cardRadius(buildLightTheme().cardTheme), 20);
+    expect(soft.navigationBarTheme.indicatorShape, isA<StadiumBorder>());
+    expect(soft.appBarTheme.backgroundColor, scheme.surfaceContainerLow);
+  });
+
+  test('컴팩트 프리셋은 밀도·글자 크기를 조이고 카드를 각지게 한다', () {
+    final ThemeData compact = buildLightTheme(AppThemePreset.compact);
+
+    expect(compact.visualDensity, VisualDensity.compact);
+    expect(cardRadius(compact.cardTheme), 12);
+    expect(compact.appBarTheme.titleTextStyle!.fontSize, 19);
+    expect(compact.navigationBarTheme.height, 64);
+    expect(
+      (compact.navigationBarTheme.labelTextStyle!
+              .resolve(const <WidgetState>{})!
+              .fontSize ??
+          12) <
+          12,
+      isTrue,
+      reason: '내비 라벨 글자가 작아야 한다',
+    );
+  });
+
+  test('선명 프리셋은 가장 밝은 배경·진한 포인트·진한 제목 글자를 쓴다', () {
+    final ThemeData vivid = buildLightTheme(AppThemePreset.vivid);
+    final ColorScheme scheme = vivid.colorScheme;
+
+    expect(vivid.scaffoldBackgroundColor, scheme.surfaceContainerLowest);
+    expect(vivid.appBarTheme.backgroundColor, scheme.surfaceContainerLowest);
+    expect(vivid.appBarTheme.titleTextStyle!.fontWeight, FontWeight.w800);
+    expect(vivid.navigationBarTheme.indicatorColor!.a, greaterThan(0.25));
+    expect(cardRadius(vivid.cardTheme), 16);
+  });
+
+  test('모든 프리셋이 라이트·다크 모두에서 서로 다른 모습을 가진다', () {
+    for (final Brightness b in Brightness.values) {
+      final ThemeData Function(AppThemePreset) build =
+          b == Brightness.light ? buildLightTheme : buildDarkTheme;
+      final Set<(Color, double)> looks = <(Color, double)>{
+        for (final AppThemePreset p in AppThemePreset.values)
+          (build(p).scaffoldBackgroundColor, cardRadius(build(p).cardTheme)),
+      };
+      expect(
+        looks.length,
+        AppThemePreset.values.length,
+        reason: '$b 프리셋들이 서로 달라야 한다',
+      );
+    }
+  });
+
+  test('저장된 프리셋을 복원하고 범위 밖 인덱스는 기본으로 돌아간다', () async {
+    await _initStores(<String, Object>{'themePreset': 99});
+    expect(SettingsStore.instance.themePreset, AppThemePreset.classic);
+
+    // 값이 바뀌지 않으면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setThemePreset(AppThemePreset.classic);
+    expect(notified, 0, reason: '같은 프리셋은 알림 없음');
+
+    // 저장은 다른 설정 변경 시 함께 이루어진다.
+    SettingsStore.instance.setThemeMode(ThemeMode.dark);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('themePreset'), AppThemePreset.classic.index);
+
+    await _initStores(<String, Object>{
+      'themePreset': AppThemePreset.classic.index,
+      'themeMode': ThemeMode.dark.index,
+    });
+    expect(SettingsStore.instance.themePreset, AppThemePreset.classic);
+
+    // 저장된 프리셋 인덱스도 정확히 복원된다.
+    await _initStores(<String, Object>{
+      'themePreset': AppThemePreset.vivid.index,
+    });
+    expect(SettingsStore.instance.themePreset, AppThemePreset.vivid);
+    await _initStores(<String, Object>{'themePreset': -1});
+    expect(SettingsStore.instance.themePreset, AppThemePreset.classic);
+  });
+
+  testWidgets('앱은 선택한 프리셋의 라이트/다크 테마를 쓴다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'themePreset': AppThemePreset.soft.index,
+    });
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    expect(
+      app().theme!.scaffoldBackgroundColor,
+      buildLightTheme(AppThemePreset.soft).scaffoldBackgroundColor,
+    );
+    expect(
+      app().darkTheme!.scaffoldBackgroundColor,
+      buildDarkTheme(AppThemePreset.soft).scaffoldBackgroundColor,
+    );
+    expect(app().themeMode, ThemeMode.system);
+  });
+
+  testWidgets('설정 화면에서 테마 스타일을 고른다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    expect(find.text('테마 스타일'), findsOneWidget);
+    await tester.tap(find.text('테마 스타일'));
+    await tester.pumpAndSettle();
+
+    // 선택 시트에 모든 프리셋이 있고 현재 값에 표시가 붙는다.
+    for (final AppThemePreset p in AppThemePreset.values) {
+      expect(find.text(themePresetLabel(p)), findsWidgets);
+    }
+    await tester.tap(find.text(themePresetLabel(AppThemePreset.soft)).last);
+    await tester.pumpAndSettle();
+    expect(SettingsStore.instance.themePreset, AppThemePreset.soft);
+    // 퀵 카드 값도 바뀐 프리셋을 보여준다.
+    final Finder card = find.ancestor(
+      of: find.text(themePresetLabel(AppThemePreset.soft)),
+      matching: find.byType(SettingsQuickChoice),
+    );
+    expect(card, findsOneWidget);
+  });
+}

@@ -5,6 +5,8 @@ import 'app_text.dart';
 import 'home_cards.dart';
 import 'local_sort.dart';
 
+import '../theme.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// How photos are ordered and grouped in the gallery timeline.
@@ -115,6 +117,9 @@ class SettingsStore extends ChangeNotifier {
   static SettingsStore? get instanceOrNull => _instance;
 
   ThemeMode _themeMode = ThemeMode.system;
+
+  /// 테마 프리셋(색·글자·컴포넌트 모양 묶음). 기본은 현재 모습 보존.
+  AppThemePreset _themePreset = AppThemePreset.classic;
 
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
@@ -283,6 +288,9 @@ class SettingsStore extends ChangeNotifier {
   Set<String> _homeHidden = <String>{};
 
   ThemeMode get themeMode => _themeMode;
+
+  /// 테마 프리셋.
+  AppThemePreset get themePreset => _themePreset;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -507,6 +515,11 @@ class SettingsStore extends ChangeNotifier {
     final SharedPreferences p = await SharedPreferences.getInstance();
     final SettingsStore s = SettingsStore._();
     s._themeMode = ThemeMode.values[(p.getInt('themeMode') ?? 0).clamp(0, 2)];
+    final int savedThemePreset = p.getInt('themePreset') ?? 0;
+    s._themePreset =
+        savedThemePreset >= 0 && savedThemePreset < AppThemePreset.values.length
+        ? AppThemePreset.values[savedThemePreset]
+        : AppThemePreset.classic;
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -932,6 +945,14 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 테마 프리셋을 바꾼다(즉시 적용·저장).
+  void setThemePreset(AppThemePreset v) {
+    if (_themePreset == v) return;
+    _themePreset = v;
+    _persist();
+    notifyListeners();
+  }
+
   void setGalleryColumns(int v) {
     final int c = snapColumns(v);
     if (_galleryColumns == c) return;
@@ -1353,6 +1374,7 @@ class SettingsStore extends ChangeNotifier {
   void _persist() {
     SharedPreferences.getInstance().then((SharedPreferences p) {
       p.setInt('themeMode', _themeMode.index);
+      p.setInt('themePreset', _themePreset.index);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);
