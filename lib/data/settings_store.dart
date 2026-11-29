@@ -127,6 +127,9 @@ class SettingsStore extends ChangeNotifier {
   /// 앱 전체 글자 크기 배율(1.0 = 기본). 시스템 글자 크기에 곱해 적용한다.
   double _uiTextScale = 1;
 
+  /// 테마 전환 애니메이션(밝기·스타일·강조 색 변경을 부드럽게 보간). 기본 꺼짐.
+  bool _themeAnimation = false;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -303,6 +306,9 @@ class SettingsStore extends ChangeNotifier {
 
   /// 앱 전체 글자 크기 배율([setUiTextScale]로 조절).
   double get uiTextScale => _uiTextScale;
+
+  /// 테마 전환 애니메이션 사용 여부.
+  bool get themeAnimation => _themeAnimation;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -538,6 +544,7 @@ class SettingsStore extends ChangeNotifier {
         ? savedThemeSeed
         : 0;
     s._uiTextScale = _uiScale(p.getDouble('uiTextScale'));
+    s._themeAnimation = p.getBool('themeAnimation') ?? false;
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -994,6 +1001,14 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 테마 전환 애니메이션을 켜고 끈다(즉시 적용·저장).
+  void setThemeAnimation(bool v) {
+    if (_themeAnimation == v) return;
+    _themeAnimation = v;
+    _persist();
+    notifyListeners();
+  }
+
   void setGalleryColumns(int v) {
     final int c = snapColumns(v);
     if (_galleryColumns == c) return;
@@ -1418,6 +1433,7 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('themePreset', _themePreset.index);
       p.setInt('themeSeed', _themeSeed);
       p.setDouble('uiTextScale', _uiTextScale);
+      p.setBool('themeAnimation', _themeAnimation);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

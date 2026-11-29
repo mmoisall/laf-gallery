@@ -29,19 +29,26 @@ class LafGalleryApp extends StatelessWidget {
         // 글자를 그리는 함수가 전역 값을 읽으므로, 언어가 바뀌면 트리를 새로 만든다.
         setAppTextEnglish(english);
         final Locale locale = Locale(english ? 'en' : 'ko');
+        final ThemeData lightTheme = buildLightTheme(
+          SettingsStore.instance.themePreset,
+          seedColorAt(SettingsStore.instance.themeSeed),
+        );
+        final ThemeData darkTheme = buildDarkTheme(
+          SettingsStore.instance.themePreset,
+          seedColorAt(SettingsStore.instance.themeSeed),
+        );
+        final ThemeMode themeMode = SettingsStore.instance.themeMode;
+        final bool themeAnimation = SettingsStore.instance.themeAnimation;
         return MaterialApp(
           title: 'LAF Gallery',
           debugShowCheckedModeBanner: false,
           navigatorKey: lafNavigatorKey,
-          theme: buildLightTheme(
-            SettingsStore.instance.themePreset,
-            seedColorAt(SettingsStore.instance.themeSeed),
-          ),
-          darkTheme: buildDarkTheme(
-            SettingsStore.instance.themePreset,
-            seedColorAt(SettingsStore.instance.themeSeed),
-          ),
-          themeMode: SettingsStore.instance.themeMode,
+          theme: lightTheme,
+          darkTheme: darkTheme,
+          themeMode: themeMode,
+          // 테마 전환은 builder 안의 AnimatedTheme가 처리하므로 MaterialApp
+          // 자체 애니메이션은 끈다(꺼짐=즉시 적용, 켜짐=250ms 보간).
+          themeAnimationDuration: Duration.zero,
           locale: locale,
           supportedLocales: const <Locale>[Locale('ko'), Locale('en')],
           // 시스템 글자 크기는 1.0~1.15로 제한한다. 1.3배에서 라벨/행이
@@ -49,11 +56,25 @@ class LafGalleryApp extends StatelessWidget {
           // 앱 전체 글자 배율(기본 1.0)을 범위에 곱해 함께 적용한다.
           builder: (BuildContext context, Widget? child) {
             final double scale = SettingsStore.instance.uiTextScale;
-            return MediaQuery.withClampedTextScaling(
+            Widget result = MediaQuery.withClampedTextScaling(
               minScaleFactor: 1.0 * scale,
               maxScaleFactor: 1.15 * scale,
               child: child ?? const SizedBox.shrink(),
             );
+            // 켜져 있으면 목표 테마를 250ms로 부드럽게 보간한다(꺼짐은 즉시 적용).
+            if (themeAnimation) {
+              final Brightness brightness = themeMode == ThemeMode.dark
+                  ? Brightness.dark
+                  : themeMode == ThemeMode.light
+                      ? Brightness.light
+                      : MediaQuery.platformBrightnessOf(context);
+              result = AnimatedTheme(
+                data: brightness == Brightness.dark ? darkTheme : lightTheme,
+                duration: const Duration(milliseconds: 250),
+                child: result,
+              );
+            }
+            return result;
           },
           localizationsDelegates: const <LocalizationsDelegate<Object>>[
             GlobalMaterialLocalizations.delegate,

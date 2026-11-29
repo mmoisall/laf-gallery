@@ -430,4 +430,90 @@ void main() {
     await tester.pump();
     expect(effectiveScale(), closeTo(1.3, 0.001));
   });
+
+  test('테마 전환 애니메이션 설정을 저장·복원한다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.themeAnimation, isFalse);
+
+    SettingsStore.instance.setThemeAnimation(true);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('themeAnimation'), isTrue);
+
+    await _initStores(<String, Object>{'themeAnimation': true});
+    expect(SettingsStore.instance.themeAnimation, isTrue);
+    await _initStores(<String, Object>{'themeAnimation': false});
+    expect(SettingsStore.instance.themeAnimation, isFalse);
+  });
+
+  testWidgets('설정 화면에서 테마 전환 애니메이션을 켠다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('theme_animation_toggle')), findsOneWidget);
+    expect(find.text('테마 전환 애니메이션'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('theme_animation_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.themeAnimation, isTrue);
+  });
+
+  testWidgets('애니메이션이 켜져 있으면 테마 전환 도중 색이 양 끝과 다르다', (
+    WidgetTester tester,
+  ) async {
+    // 라이트로 고정하고 애니메이션을 켠 상태로 시작한다.
+    await _initStores(<String, Object>{
+      'themeAnimation': true,
+      'themeMode': ThemeMode.light.index,
+    });
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    Color primary() => Theme.of(
+      tester.element(find.byType(HomeShell)),
+    ).colorScheme.primary;
+
+    final Color lightPrimary = primary();
+    expect(lightPrimary, buildLightTheme().colorScheme.primary);
+    final Color darkPrimary = buildDarkTheme().colorScheme.primary;
+    expect(lightPrimary, isNot(darkPrimary));
+
+    // 다크로 바꾸면 250ms 애니메이션 도중에는 양 끝 색과 모두 다르다.
+    SettingsStore.instance.setThemeMode(ThemeMode.dark);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    final Color mid = primary();
+    expect(mid, isNot(lightPrimary));
+    expect(mid, isNot(darkPrimary));
+
+    // 애니메이션이 끝나면 다크 테마 색과 같다.
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(primary(), darkPrimary);
+  });
+
+  testWidgets('애니메이션이 꺼져 있으면 테마 변경이 즉시 적용된다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'themeAnimation': false,
+      'themeMode': ThemeMode.light.index,
+    });
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    SettingsStore.instance.setThemeMode(ThemeMode.dark);
+    await tester.pump();
+    expect(
+      Theme.of(tester.element(find.byType(HomeShell))).colorScheme.primary,
+      buildDarkTheme().colorScheme.primary,
+    );
+  });
 }

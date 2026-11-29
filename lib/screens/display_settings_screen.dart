@@ -160,6 +160,15 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
               if (v != null) s.setThemeSeed(v);
             },
           ),
+          SettingsQuickToggle(
+            key: const Key('theme_animation_toggle'),
+            icon: Icons.animation_outlined,
+            title: tr('테마 전환 애니메이션'),
+            value: s.themeAnimation ? tr('켜짐') : tr('꺼짐'),
+            on: s.themeAnimation,
+            info: tr('밝기·스타일·강조 색을 바꿀 때 색이 부드럽게 이어집니다.'),
+            onTap: () => s.setThemeAnimation(!s.themeAnimation),
+          ),
         ],
       ),
       SettingsSliderRow(
