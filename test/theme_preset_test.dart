@@ -114,12 +114,18 @@ void main() {
   });
 
   test('모든 프리셋이 라이트·다크 모두에서 서로 다른 모습을 가진다', () {
+    bool hasCardOutline(CardThemeData t) =>
+        (t.shape! as RoundedRectangleBorder).side != BorderSide.none;
     for (final Brightness b in Brightness.values) {
       final ThemeData Function(AppThemePreset) build =
           b == Brightness.light ? buildLightTheme : buildDarkTheme;
-      final Set<(Color, double)> looks = <(Color, double)>{
+      final Set<(Color, double, bool)> looks = <(Color, double, bool)>{
         for (final AppThemePreset p in AppThemePreset.values)
-          (build(p).scaffoldBackgroundColor, cardRadius(build(p).cardTheme)),
+          (
+            build(p).scaffoldBackgroundColor,
+            cardRadius(build(p).cardTheme),
+            hasCardOutline(build(p).cardTheme),
+          ),
       };
       expect(
         looks.length,
@@ -127,6 +133,66 @@ void main() {
         reason: '$b 프리셋들이 서로 달라야 한다',
       );
     }
+  });
+
+  bool hasCardOutline(CardThemeData t) =>
+      (t.shape! as RoundedRectangleBorder).side != BorderSide.none;
+
+  test('고대비 프리셋은 대비 높은 스킴과 카드 테두리를 쓴다', () {
+    final ThemeData hc = buildLightTheme(AppThemePreset.highContrast);    final ThemeData classic = buildLightTheme();
+    final ThemeData hcDark = buildDarkTheme(AppThemePreset.highContrast);
+
+    expect(hasCardOutline(hc.cardTheme), isTrue);
+    expect(hasCardOutline(classic.cardTheme), isFalse);
+    expect(hc.colorScheme.onSurface, isNot(classic.colorScheme.onSurface));
+    expect(hc.dividerTheme.color, hc.colorScheme.outline);
+    expect(hc.navigationBarTheme.indicatorColor!.a, greaterThan(0.4));
+    expect(hcDark.colorScheme.brightness, Brightness.dark);
+    // 대화 상자·바텀시트에도 테두리가 붙는다.
+    final ShapeBorder hcDialog =
+        hc.dialogTheme.shape ?? const RoundedRectangleBorder();
+    expect((hcDialog as RoundedRectangleBorder).side, isNot(BorderSide.none));
+    expect(
+      hc.dialogTheme.shape,
+      isNot(buildLightTheme(AppThemePreset.soft).dialogTheme.shape),
+    );
+  });
+
+  test('프리셋마다 대화 상자·바텀시트·스낵바·슬라이더·레일이 다르다', () {
+    double? sheetRadius(AppThemePreset p) {
+      final ShapeBorder? s = buildLightTheme(p).bottomSheetTheme.shape;
+      if (s == null) return null;
+      return ((s as RoundedRectangleBorder).borderRadius as BorderRadius)
+          .topRight
+          .x;
+    }
+
+    expect(sheetRadius(AppThemePreset.classic), isNull);
+    expect(sheetRadius(AppThemePreset.soft), 28);
+    expect(sheetRadius(AppThemePreset.compact), 16);
+    expect(sheetRadius(AppThemePreset.vivid), 20);
+
+    expect(
+      buildLightTheme(AppThemePreset.soft).snackBarTheme.behavior,
+      SnackBarBehavior.floating,
+    );
+    expect(
+      buildLightTheme(AppThemePreset.compact).sliderTheme.trackHeight,
+      3,
+    );
+    expect(
+      buildLightTheme(AppThemePreset.vivid).sliderTheme.trackHeight,
+      4,
+    );
+    expect(
+      buildLightTheme(AppThemePreset.soft).navigationRailTheme.backgroundColor,
+      buildLightTheme().colorScheme.surfaceContainerLow,
+    );
+    expect(
+      buildLightTheme(AppThemePreset.classic).dialogTheme.shape,
+      isNull,
+      reason: '기본 프리셋은 기본 다이얼로그 모양을 유지한다',
+    );
   });
 
   test('저장된 프리셋을 복원하고 범위 밖 인덱스는 기본으로 돌아간다', () async {
@@ -156,6 +222,10 @@ void main() {
       'themePreset': AppThemePreset.vivid.index,
     });
     expect(SettingsStore.instance.themePreset, AppThemePreset.vivid);
+    await _initStores(<String, Object>{
+      'themePreset': AppThemePreset.highContrast.index,
+    });
+    expect(SettingsStore.instance.themePreset, AppThemePreset.highContrast);
     await _initStores(<String, Object>{'themePreset': -1});
     expect(SettingsStore.instance.themePreset, AppThemePreset.classic);
   });

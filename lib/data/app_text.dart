@@ -123,6 +123,7 @@ const Map<String, String> _en = <String, String>{
   '부드러움': 'Soft',
   '컴팩트': 'Compact',
   '선명': 'Vivid',
+  '고대비': 'High contrast',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

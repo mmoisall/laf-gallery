@@ -370,17 +370,18 @@ class _TabRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
+    // 프리셋 배경(라이트/다크·색 틴트)을 따라간다. 기본 프리셋은 surface와 같다.
+    final Color background = Theme.of(context).scaffoldBackgroundColor;
     return SafeArea(
       right: false,
       child: Material(
-        color: scheme.surface,
+        color: background,
         child: SizedBox(
           width: kNavigationRailWidth,
           child: NavigationRail(
             selectedIndex: index,
             labelType: NavigationRailLabelType.all,
-            backgroundColor: scheme.surface,
+            backgroundColor: background,
             onDestinationSelected: onSelect,
             destinations: <NavigationRailDestination>[
               for (final String id in tabs)

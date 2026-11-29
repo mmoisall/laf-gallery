@@ -36,6 +36,9 @@ enum AppThemePreset {
 
   /// 선명: 가장 밝은 배경·진한 포인트 색·각진 카드.
   vivid,
+
+  /// 고대비: 대비 높은 색 스킴과 카드 테두리로 접근성을 높인다.
+  highContrast,
 }
 
 /// 프리셋 표시 이름(설정 화면·선택 시트에서 쓴다).
@@ -44,6 +47,7 @@ String themePresetLabel(AppThemePreset p) => switch (p) {
   AppThemePreset.soft => tr('부드러움'),
   AppThemePreset.compact => tr('컴팩트'),
   AppThemePreset.vivid => tr('선명'),
+  AppThemePreset.highContrast => tr('고대비'),
 };
 
 /// 라이트 테마. [preset]을 생략하면 기본 프리셋(기존 호출 호환).
@@ -64,6 +68,8 @@ ThemeData _presetTheme(AppThemePreset preset, Brightness brightness) {
       return _compactTheme(brightness);
     case AppThemePreset.vivid:
       return _vividTheme(brightness);
+    case AppThemePreset.highContrast:
+      return _highContrastTheme(brightness);
   }
 }
 
@@ -101,6 +107,21 @@ ThemeData _softTheme(Brightness brightness) {
       color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
     ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: background,
+      indicatorColor: scheme.primary.withValues(alpha: 0.22),
+      indicatorShape: const StadiumBorder(),
+    ),
+    dialogTheme: DialogThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
   );
 }
 
@@ -122,6 +143,23 @@ ThemeData _compactTheme(Brightness brightness) {
       labelTextStyle: WidgetStateProperty.all(
         const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
       ),
+    ),
+    navigationRailTheme: base.navigationRailTheme.copyWith(
+      backgroundColor: base.scaffoldBackgroundColor,
+    ),
+    dialogTheme: DialogThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    ),
+    sliderTheme: SliderThemeData(
+      trackHeight: 3,
+      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 8),
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 16),
     ),
   );
 }
@@ -156,6 +194,83 @@ ThemeData _vividTheme(Brightness brightness) {
       color: scheme.secondaryContainer.withValues(alpha: 0.45),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: background,
+      indicatorColor: scheme.primary.withValues(alpha: 0.32),
+    ),
+    dialogTheme: DialogThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    ),
+    sliderTheme: SliderThemeData(trackHeight: 4),
+    dividerTheme: DividerThemeData(color: scheme.outlineVariant),
+  );
+}
+
+/// 고대비: 대비 높은 색 스킴·카드/대화 상자 테두리·뚜렷한 구분선.
+ThemeData _highContrastTheme(Brightness brightness) {
+  final ColorScheme scheme = ColorScheme.fromSeed(
+    seedColor: kSeed,
+    brightness: brightness,
+    contrastLevel: 1.0,
+  );
+  final Color background = scheme.surface;
+  return _base(
+    scheme,
+    scaffold: background,
+    appBarTheme: AppBarTheme(
+      backgroundColor: background,
+      surfaceTintColor: Colors.transparent,
+      centerTitle: false,
+      elevation: 0,
+      titleTextStyle: TextStyle(
+        color: scheme.onSurface,
+        fontSize: 22,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: background,
+      indicatorColor: scheme.primary.withValues(alpha: 0.5),
+      labelTextStyle: WidgetStateProperty.all(
+        const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+      ),
+    ),
+    cardTheme: CardThemeData(
+      elevation: 0,
+      color: scheme.surfaceContainerHigh.withValues(alpha: 0.6),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: scheme.outline),
+      ),
+    ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: background,
+      indicatorColor: scheme.primary.withValues(alpha: 0.5),
+      indicatorShape: const StadiumBorder(),
+    ),
+    dialogTheme: DialogThemeData(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: scheme.outlineVariant),
+      ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: scheme.inverseSurface,
+    ),
+    dividerTheme: DividerThemeData(color: scheme.outline),
   );
 }
 
@@ -166,14 +281,24 @@ ThemeData _base(
   AppBarTheme? appBarTheme,
   NavigationBarThemeData? navigationBarTheme,
   CardThemeData? cardTheme,
-  TextTheme? textTheme,
+  NavigationRailThemeData? navigationRailTheme,
+  DialogThemeData? dialogTheme,
+  BottomSheetThemeData? bottomSheetTheme,
+  SnackBarThemeData? snackBarTheme,
+  SliderThemeData? sliderTheme,
+  DividerThemeData? dividerTheme,
 }) {
   final Color background = scaffold ?? scheme.surface;
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: background,
-    textTheme: textTheme,
+    navigationRailTheme: navigationRailTheme,
+    dialogTheme: dialogTheme,
+    bottomSheetTheme: bottomSheetTheme,
+    snackBarTheme: snackBarTheme,
+    sliderTheme: sliderTheme,
+    dividerTheme: dividerTheme,
     appBarTheme:
         appBarTheme ??
         AppBarTheme(
