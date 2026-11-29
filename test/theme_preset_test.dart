@@ -8,6 +8,7 @@ import 'package:laf_gallery/data/library_store.dart';
 import 'package:laf_gallery/data/network_store.dart';
 import 'package:laf_gallery/data/settings_store.dart';
 import 'package:laf_gallery/screens/display_settings_screen.dart';
+import 'package:laf_gallery/screens/home_shell.dart';
 import 'package:laf_gallery/theme.dart';
 import 'package:laf_gallery/widgets/settings_controls.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -360,5 +361,73 @@ void main() {
       matching: find.byType(SettingsQuickChoice),
     );
     expect(card, findsOneWidget);
+  });
+
+  test('UI 글자 배율을 저장·복원하고 범위 밖 값은 제한한다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.uiTextScale, 1);
+
+    SettingsStore.instance.setUiTextScale(1.2);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('uiTextScale'), 1.2);
+
+    await _initStores(<String, Object>{'uiTextScale': 1.3});
+    expect(SettingsStore.instance.uiTextScale, 1.3);
+    await _initStores(<String, Object>{'uiTextScale': 2.5});
+    expect(SettingsStore.instance.uiTextScale, 1.3);
+    await _initStores(<String, Object>{'uiTextScale': 0.1});
+    expect(SettingsStore.instance.uiTextScale, 0.8);
+    await _initStores(<String, Object>{'uiTextScale': -1.0});
+    expect(SettingsStore.instance.uiTextScale, 1);
+  });
+
+  testWidgets('설정 화면에서 UI 글자 크기를 조절한다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('ui_text_scale_slider')), findsOneWidget);
+    expect(find.text('100%'), findsOneWidget);
+    final Slider slider = tester.widget<Slider>(
+      find.descendant(
+        of: find.byKey(const Key('ui_text_scale_slider')),
+        matching: find.byType(Slider),
+      ),
+    );
+    slider.onChanged!(1.25);
+    await tester.pump();
+    expect(SettingsStore.instance.uiTextScale, 1.25);
+    expect(find.text('125%'), findsOneWidget);
+  });
+
+  testWidgets('앱 전체 글자 배율이 시스템 글자 크기 제한에 곱해진다', (
+    WidgetTester tester,
+  ) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    tester.view.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.view.platformDispatcher.clearAllTestValues);
+
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    double effectiveScale() => MediaQuery.of(
+      tester.element(find.byType(HomeShell)),
+    ).textScaler.scale(10) / 10;
+
+    // 기본 배율 1.0이면 기존처럼 시스템 1.3이 1.15로 제한된다.
+    expect(effectiveScale(), closeTo(1.15, 0.001));
+
+    // 배율 1.3이면 시스템 1.3이 그대로 적용된다(제한 범위 1.3~1.495).
+    SettingsStore.instance.setUiTextScale(1.3);
+    await tester.pump();
+    expect(effectiveScale(), closeTo(1.3, 0.001));
   });
 }

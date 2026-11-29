@@ -162,6 +162,19 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
           ),
         ],
       ),
+      SettingsSliderRow(
+        key: const Key('ui_text_scale_slider'),
+        icon: Icons.text_fields,
+        title: tr('UI 글자 크기'),
+        valueText: '${(s.uiTextScale * 100).round()}%',
+        value: s.uiTextScale,
+        min: 0.8,
+        max: 1.3,
+        divisions: 10,
+        sliderLabel: tr('UI 글자 크기'),
+        hint: tr('앱 안의 모든 글자 크기를 키우거나 줄입니다.'),
+        onChanged: s.setUiTextScale,
+      ),
     ];
   }
 

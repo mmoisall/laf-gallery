@@ -140,6 +140,8 @@ const Map<String, String> _en = <String, String>{
   '청록': 'Teal',
   '빨강': 'Red',
   '회색': 'Gray',
+  'UI 글자 크기': 'UI text size',
+  '앱 안의 모든 글자 크기를 키우거나 줄입니다.': 'Scales all text in the app.',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

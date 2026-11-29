@@ -124,6 +124,9 @@ class SettingsStore extends ChangeNotifier {
   /// 강조 색(시드) 인덱스. 0이 기본이며 현재 모습 보존.
   int _themeSeed = 0;
 
+  /// 앱 전체 글자 크기 배율(1.0 = 기본). 시스템 글자 크기에 곱해 적용한다.
+  double _uiTextScale = 1;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -297,6 +300,9 @@ class SettingsStore extends ChangeNotifier {
 
   /// 강조 색(시드) 인덱스([kSeedColors] 기준).
   int get themeSeed => _themeSeed;
+
+  /// 앱 전체 글자 크기 배율([setUiTextScale]로 조절).
+  double get uiTextScale => _uiTextScale;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -531,6 +537,7 @@ class SettingsStore extends ChangeNotifier {
         savedThemeSeed >= 0 && savedThemeSeed < kSeedColors.length
         ? savedThemeSeed
         : 0;
+    s._uiTextScale = _uiScale(p.getDouble('uiTextScale'));
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -731,6 +738,12 @@ class SettingsStore extends ChangeNotifier {
   static double _scale(double? v) {
     if (v == null || !v.isFinite || v <= 0) return 1;
     return v.clamp(0.7, 1.8);
+  }
+
+  /// 앱 전체 글자 배율을 0.8~1.3으로 자른다(비정상 값은 1).
+  static double _uiScale(double? v) {
+    if (v == null || !v.isFinite || v <= 0) return 1;
+    return v.clamp(0.8, 1.3);
   }
 
   /// 전체(모든 탭) 라벨 글자 배율.
@@ -968,6 +981,15 @@ class SettingsStore extends ChangeNotifier {
   void setThemeSeed(int v) {
     if (_themeSeed == v) return;
     _themeSeed = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 앱 전체 글자 크기 배율을 바꾼다(즉시 적용·저장).
+  void setUiTextScale(double v) {
+    final double next = _uiScale(v);
+    if (_uiTextScale == next) return;
+    _uiTextScale = next;
     _persist();
     notifyListeners();
   }
@@ -1395,6 +1417,7 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('themeMode', _themeMode.index);
       p.setInt('themePreset', _themePreset.index);
       p.setInt('themeSeed', _themeSeed);
+      p.setDouble('uiTextScale', _uiTextScale);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);
