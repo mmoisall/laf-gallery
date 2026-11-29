@@ -130,6 +130,16 @@ const Map<String, String> _en = <String, String>{
   '밝은 배경과 진한 포인트 색': 'Bright surfaces with bold accent colors',
   '높은 대비와 굵은 글자로 가독성 향상':
       'Stronger contrast and heavier type for readability',
+  '강조 색': 'Accent color',
+  '포인트 색과 아이콘 색이 바뀝니다. 모든 테마 스타일과 함께 적용됩니다.':
+      'Changes accent and icon colors. Applies with every theme style.',
+  '보라': 'Violet',
+  '초록': 'Green',
+  '주황': 'Orange',
+  '분홍': 'Pink',
+  '청록': 'Teal',
+  '빨강': 'Red',
+  '회색': 'Gray',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

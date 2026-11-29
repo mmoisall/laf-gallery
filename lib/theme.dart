@@ -19,6 +19,36 @@ const List<List<Color>> kPalettes = <List<Color>>[
 
 List<Color> paletteAt(int i) => kPalettes[i % kPalettes.length];
 
+/// 선택 가능한 시드(강조) 색 목록. 첫 항목이 기본값이며 현재 모습을 유지한다.
+const List<Color> kSeedColors = <Color>[
+  Color(0xFF3D6BFF),
+  Color(0xFF7C3AED),
+  Color(0xFF059669),
+  Color(0xFFD97706),
+  Color(0xFFDB2777),
+  Color(0xFF0D9488),
+  Color(0xFFDC2626),
+  Color(0xFF475569),
+];
+
+/// 시드 색 인덱스로 실제 색을 돌려준다(범위 밖은 순환).
+Color seedColorAt(int i) => kSeedColors[i % kSeedColors.length];
+
+/// 시드 색 표시 이름(설정 화면·선택 시트에서 쓴다).
+String seedColorLabel(int i) {
+  const List<String> names = <String>[
+    '기본',
+    '보라',
+    '초록',
+    '주황',
+    '분홍',
+    '청록',
+    '빨강',
+    '회색',
+  ];
+  return tr(names[i % names.length]);
+}
+
 /// 앱 테마 프리셋.
 ///
 /// [classic]은 지금까지의 기본 모습 그대로다(호환 보존). 변형 프리셋은
@@ -59,26 +89,34 @@ String themePresetDescription(AppThemePreset p) => switch (p) {
   AppThemePreset.highContrast => tr('높은 대비와 굵은 글자로 가독성 향상'),
 };
 
-/// 라이트 테마. [preset]을 생략하면 기본 프리셋(기존 호출 호환).
-ThemeData buildLightTheme([AppThemePreset preset = AppThemePreset.classic]) =>
-    _presetTheme(preset, Brightness.light);
+/// 라이트 테마. [preset]/[seed]를 생략하면 기본 프리셋·기본 시드(기존 호출 호환).
+ThemeData buildLightTheme([
+  AppThemePreset preset = AppThemePreset.classic,
+  Color seed = kSeed,
+]) => _presetTheme(preset, Brightness.light, seed);
 
-/// 다크 테마. [preset]을 생략하면 기본 프리셋(기존 호출 호환).
-ThemeData buildDarkTheme([AppThemePreset preset = AppThemePreset.classic]) =>
-    _presetTheme(preset, Brightness.dark);
+/// 다크 테마. [preset]/[seed]를 생략하면 기본 프리셋·기본 시드(기존 호출 호환).
+ThemeData buildDarkTheme([
+  AppThemePreset preset = AppThemePreset.classic,
+  Color seed = kSeed,
+]) => _presetTheme(preset, Brightness.dark, seed);
 
-ThemeData _presetTheme(AppThemePreset preset, Brightness brightness) {
+ThemeData _presetTheme(
+  AppThemePreset preset,
+  Brightness brightness,
+  Color seed,
+) {
   switch (preset) {
     case AppThemePreset.classic:
-      return _base(_seedScheme(kSeed, brightness));
+      return _base(_seedScheme(seed, brightness));
     case AppThemePreset.soft:
-      return _softTheme(brightness);
+      return _softTheme(brightness, seed);
     case AppThemePreset.compact:
-      return _compactTheme(brightness);
+      return _compactTheme(brightness, seed);
     case AppThemePreset.vivid:
-      return _vividTheme(brightness);
+      return _vividTheme(brightness, seed);
     case AppThemePreset.highContrast:
-      return _highContrastTheme(brightness);
+      return _highContrastTheme(brightness, seed);
   }
 }
 
@@ -86,8 +124,8 @@ ColorScheme _seedScheme(Color seed, Brightness brightness) =>
     ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
 
 /// 부드러움: 배경을 한 단계 틴트하고 카드·알약 표시를 더 둥글게 한다.
-ThemeData _softTheme(Brightness brightness) {
-  final ColorScheme scheme = _seedScheme(kSeed, brightness);
+ThemeData _softTheme(Brightness brightness, Color seed) {
+  final ColorScheme scheme = _seedScheme(seed, brightness);
   final Color background = scheme.surfaceContainerLow;
   return _base(
     scheme,
@@ -135,8 +173,8 @@ ThemeData _softTheme(Brightness brightness) {
 }
 
 /// 컴팩트: 밀도를 조이고 카드를 각지게 해 한 화면에 더 많이 담는다.
-ThemeData _compactTheme(Brightness brightness) {
-  final ThemeData base = _base(_seedScheme(kSeed, brightness));
+ThemeData _compactTheme(Brightness brightness, Color seed) {
+  final ThemeData base = _base(_seedScheme(seed, brightness));
   final TextStyle? title = base.appBarTheme.titleTextStyle;
   return base.copyWith(
     visualDensity: VisualDensity.compact,
@@ -174,8 +212,8 @@ ThemeData _compactTheme(Brightness brightness) {
 }
 
 /// 선명: 가장 밝은 배경 대비를 주고 카드 색을 포인트톤으로 채운다.
-ThemeData _vividTheme(Brightness brightness) {
-  final ColorScheme scheme = _seedScheme(kSeed, brightness);
+ThemeData _vividTheme(Brightness brightness, Color seed) {
+  final ColorScheme scheme = _seedScheme(seed, brightness);
   final Color background = scheme.surfaceContainerLowest;
   return _base(
     scheme,
@@ -223,9 +261,9 @@ ThemeData _vividTheme(Brightness brightness) {
 }
 
 /// 고대비: 대비 높은 색 스킴·카드/대화 상자 테두리·뚜렷한 구분선.
-ThemeData _highContrastTheme(Brightness brightness) {
+ThemeData _highContrastTheme(Brightness brightness, Color seed) {
   final ColorScheme scheme = ColorScheme.fromSeed(
-    seedColor: kSeed,
+    seedColor: seed,
     brightness: brightness,
     contrastLevel: 1.0,
   );

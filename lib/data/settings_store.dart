@@ -121,6 +121,9 @@ class SettingsStore extends ChangeNotifier {
   /// 테마 프리셋(색·글자·컴포넌트 모양 묶음). 기본은 현재 모습 보존.
   AppThemePreset _themePreset = AppThemePreset.classic;
 
+  /// 강조 색(시드) 인덱스. 0이 기본이며 현재 모습 보존.
+  int _themeSeed = 0;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -291,6 +294,9 @@ class SettingsStore extends ChangeNotifier {
 
   /// 테마 프리셋.
   AppThemePreset get themePreset => _themePreset;
+
+  /// 강조 색(시드) 인덱스([kSeedColors] 기준).
+  int get themeSeed => _themeSeed;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -520,6 +526,11 @@ class SettingsStore extends ChangeNotifier {
         savedThemePreset >= 0 && savedThemePreset < AppThemePreset.values.length
         ? AppThemePreset.values[savedThemePreset]
         : AppThemePreset.classic;
+    final int savedThemeSeed = p.getInt('themeSeed') ?? 0;
+    s._themeSeed =
+        savedThemeSeed >= 0 && savedThemeSeed < kSeedColors.length
+        ? savedThemeSeed
+        : 0;
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -953,6 +964,14 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 강조 색(시드)을 바꾼다(즉시 적용·저장).
+  void setThemeSeed(int v) {
+    if (_themeSeed == v) return;
+    _themeSeed = v;
+    _persist();
+    notifyListeners();
+  }
+
   void setGalleryColumns(int v) {
     final int c = snapColumns(v);
     if (_galleryColumns == c) return;
@@ -1375,6 +1394,7 @@ class SettingsStore extends ChangeNotifier {
     SharedPreferences.getInstance().then((SharedPreferences p) {
       p.setInt('themeMode', _themeMode.index);
       p.setInt('themePreset', _themePreset.index);
+      p.setInt('themeSeed', _themeSeed);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

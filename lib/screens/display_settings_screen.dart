@@ -142,13 +142,103 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
               final AppThemePreset? v = await _showThemePresetSheet(
                 context,
                 selected: s.themePreset,
+                seed: seedColorAt(s.themeSeed),
               );
               if (v != null) s.setThemePreset(v);
+            },
+          ),
+          SettingsQuickChoice(
+            icon: Icons.palette_outlined,
+            title: tr('강조 색'),
+            value: seedColorLabel(s.themeSeed),
+            info: tr('포인트 색과 아이콘 색이 바뀝니다. 모든 테마 스타일과 함께 적용됩니다.'),
+            onTap: () async {
+              final int? v = await _showSeedColorSheet(
+                context,
+                selected: s.themeSeed,
+              );
+              if (v != null) s.setThemeSeed(v);
             },
           ),
         ],
       ),
     ];
+  }
+
+  /// 강조 색(시드) 선택 시트. 색 견본을 격자로 보여 준다.
+  Future<int?> _showSeedColorSheet(
+    BuildContext context, {
+    required int selected,
+  }) {
+    return showModalBottomSheet<int>(
+      context: context,
+      showDragHandle: true,
+      builder: (BuildContext sheet) => SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  tr('강조 색'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: <Widget>[
+                  for (int i = 0; i < kSeedColors.length; i++)
+                    GestureDetector(
+                      key: Key('theme_seed_swatch_$i'),
+                      onTap: () => Navigator.of(sheet).pop(i),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Container(
+                            width: 40,
+                            height: 40,
+                            decoration: BoxDecoration(
+                              color: kSeedColors[i],
+                              shape: BoxShape.circle,
+                              border: i == selected
+                                  ? Border.all(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurface,
+                                      width: 2.5,
+                                    )
+                                  : null,
+                            ),
+                            child: i == selected
+                                ? const Icon(
+                                    Icons.check,
+                                    color: Colors.white,
+                                    size: 22,
+                                  )
+                                : null,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            seedColorLabel(i),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   /// 테마 스타일 선택 시트. 미니 프리뷰와 한 줄 설명을 함께 보여 준다.
@@ -158,6 +248,7 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
   Future<AppThemePreset?> _showThemePresetSheet(
     BuildContext context, {
     required AppThemePreset selected,
+    required Color seed,
   }) {
     final Brightness brightness = Theme.of(context).brightness;
     return showModalBottomSheet<AppThemePreset>(
@@ -180,7 +271,11 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             ),
             for (final AppThemePreset p in AppThemePreset.values)
               ListTile(
-                leading: _ThemePresetPreview(preset: p, brightness: brightness),
+                leading: _ThemePresetPreview(
+                  preset: p,
+                  brightness: brightness,
+                  seed: seed,
+                ),
                 title: Text(themePresetLabel(p)),
                 subtitle: Text(themePresetDescription(p)),
                 trailing: p == selected ? const Icon(Icons.check) : null,
@@ -898,14 +993,19 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
 class _ThemePresetPreview extends StatelessWidget {
   final AppThemePreset preset;
   final Brightness brightness;
+  final Color seed;
 
-  const _ThemePresetPreview({required this.preset, required this.brightness});
+  const _ThemePresetPreview({
+    required this.preset,
+    required this.brightness,
+    required this.seed,
+  });
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = brightness == Brightness.light
-        ? buildLightTheme(preset)
-        : buildDarkTheme(preset);
+        ? buildLightTheme(preset, seed)
+        : buildDarkTheme(preset, seed);
     final ColorScheme scheme = theme.colorScheme;
     // 카드 반경은 프리셋 반경을 미리보기 크기에 맞게 축소해 담는다.
     final double cardRadius = switch (preset) {

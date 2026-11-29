@@ -33,8 +33,14 @@ class LafGalleryApp extends StatelessWidget {
           title: 'LAF Gallery',
           debugShowCheckedModeBanner: false,
           navigatorKey: lafNavigatorKey,
-          theme: buildLightTheme(SettingsStore.instance.themePreset),
-          darkTheme: buildDarkTheme(SettingsStore.instance.themePreset),
+          theme: buildLightTheme(
+            SettingsStore.instance.themePreset,
+            seedColorAt(SettingsStore.instance.themeSeed),
+          ),
+          darkTheme: buildDarkTheme(
+            SettingsStore.instance.themePreset,
+            seedColorAt(SettingsStore.instance.themeSeed),
+          ),
           themeMode: SettingsStore.instance.themeMode,
           locale: locale,
           supportedLocales: const <Locale>[Locale('ko'), Locale('en')],

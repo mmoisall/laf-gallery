@@ -266,6 +266,71 @@ void main() {
     expect(app().themeMode, ThemeMode.system);
   });
 
+  test('시드 색을 바꾸면 포인트 색이 바뀌고 기본 시드는 모습을 유지한다', () {
+    // 기본 시드(인덱스 0)는 기존 모습 그대로다.
+    expect(
+      buildLightTheme(AppThemePreset.classic, seedColorAt(0)).colorScheme.primary,
+      buildLightTheme().colorScheme.primary,
+    );
+    expect(
+      buildDarkTheme(AppThemePreset.classic, seedColorAt(0)).colorScheme.primary,
+      buildDarkTheme().colorScheme.primary,
+    );
+    // 다른 시드는 모든 프리셋의 포인트 색을 바꾼다.
+    for (final AppThemePreset p in AppThemePreset.values) {
+      expect(
+        buildLightTheme(p, seedColorAt(3)).colorScheme.primary,
+        isNot(buildLightTheme(p).colorScheme.primary),
+        reason: '$p 라이트',
+      );
+      expect(
+        buildDarkTheme(p, seedColorAt(4)).colorScheme.primary,
+        isNot(buildDarkTheme(p).colorScheme.primary),
+        reason: '$p 다크',
+      );
+    }
+    // 범위 밖 인덱스도 순환한다.
+    expect(seedColorAt(-1), kSeedColors[kSeedColors.length - 1]);
+    expect(seedColorAt(99), kSeedColors[99 % kSeedColors.length]);
+  });
+
+  test('저장된 강조 색을 복원하고 범위 밖 인덱스는 기본으로 돌아간다', () async {
+    await _initStores(<String, Object>{'themeSeed': 99});
+    expect(SettingsStore.instance.themeSeed, 0);
+
+    SettingsStore.instance.setThemeSeed(2);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('themeSeed'), 2);
+
+    await _initStores(<String, Object>{'themeSeed': 5});
+    expect(SettingsStore.instance.themeSeed, 5);
+    await _initStores(<String, Object>{'themeSeed': -1});
+    expect(SettingsStore.instance.themeSeed, 0);
+  });
+
+  testWidgets('설정 화면에서 강조 색을 고른다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    expect(find.text('강조 색'), findsOneWidget);
+    await tester.tap(find.text('강조 색'));
+    await tester.pumpAndSettle();
+
+    for (int i = 0; i < kSeedColors.length; i++) {
+      expect(find.byKey(Key('theme_seed_swatch_$i')), findsOneWidget);
+      expect(find.text(seedColorLabel(i)), findsWidgets);
+    }
+    await tester.tap(find.byKey(Key('theme_seed_swatch_2')));
+    await tester.pumpAndSettle();
+    expect(SettingsStore.instance.themeSeed, 2);
+  });
+
   testWidgets('설정 화면에서 테마 스타일을 고른다', (WidgetTester tester) async {
     await _initStores();
     tester.view.physicalSize = const Size(700, 9000);
