@@ -1,5 +1,11 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-30 09:23 테마 버전 작업 (1.134.0+164, 커밋 496dc66)
+
+- **다크 모드 완전한 검정(AMOLED)**: 설정에 `darkAmoled` 추가. 켜면 다크 테마의 배경 계열만 완전한 검정으로 바뀌고 카드·대화 상자 표면 색은 유지(프리셋/강조 색/모서리와 곂쳐 적용). 라이트 테마에는 영향 없음. `amoledDarkTheme()` 헬퍼를 `app.dart`에서 다크 테마에만 적용.
+- 화면 설정 퀵 그리드에 `다크 모드 완전한 검정` 토글 추가(ko/en 문구 포함).
+- 검증: `flutter test --concurrency=1` **666/666 통과**, `flutter analyze` 15건(기존 경고와 동일). MuMu 11 실기 미실시(에뮬레이터는 점검용으로만 기동, APK 설치·화면 확인 없음).
+
 ## 2026-11-13 19:18 MediaStore 원본 삭제 버그 수정 (1.126.3+156)
 
 - **원인**: `_localPathOf`가 MediaStore 경로(`kind=media`)를 `ThumbDiskCache.put`으로 넘겼고, 캐시가 `readToCache`가 돌려준 **실제 사진 경로를 캐시로 rename/delete**. 메인갤러리·미디어탐색기에서 사진이 사라진 원인.
