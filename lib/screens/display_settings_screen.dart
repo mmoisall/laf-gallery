@@ -147,6 +147,7 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
                   s.seedSaturation,
                 ),
                 cardRadius: s.cardRadius >= 0 ? s.cardRadius : null,
+                cardElevation: s.cardElevation >= 0 ? s.cardElevation : null,
               );
               if (v != null) s.setThemePreset(v);
             },
@@ -183,6 +184,18 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             onTap: () => s.setCardRadius(
               // 꺼질 때는 현재 프리셋의 기본 모서리로 시작해 모습이 뛰지 않게 한다.
               s.cardRadius < 0 ? presetCardRadius(s.themePreset) : -1,
+            ),
+          ),
+          SettingsQuickToggle(
+            key: const Key('card_elevation_preset_toggle'),
+            icon: Icons.layers_outlined,
+            title: tr('카드 그림자 프리셋 기본값'),
+            value: s.cardElevation < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.cardElevation < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 기본 그림자를 따릅니다.'),
+            onTap: () => s.setCardElevation(
+              // 꺼질 때는 현재 프리셋의 기본 그림자로 시작해 모습이 뛰지 않게 한다.
+              s.cardElevation < 0 ? presetCardElevation(s.themePreset) : -1,
             ),
           ),
           SettingsQuickToggle(
@@ -257,6 +270,24 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         sliderLabel: tr('강조 색 채도'),
         hint: tr('강조 색의 선명도를 조절합니다. 100%가 원래 색입니다.'),
         onChanged: s.setSeedSaturation,
+      ),
+      SettingsSliderRow(
+        key: const Key('card_elevation_slider'),
+        icon: Icons.filter_none_outlined,
+        title: tr('카드 그림자'),
+        valueText: s.cardElevation < 0
+            ? tr('프리셋 기본')
+            : '${s.cardElevation.round()}',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.cardElevation < 0
+            ? presetCardElevation(s.themePreset)
+            : s.cardElevation,
+        min: 0,
+        max: 8,
+        divisions: 8,
+        sliderLabel: tr('카드 그림자'),
+        hint: tr('카드·대화 상자의 입체감(그림자 크기)을 조절합니다.'),
+        onChanged: s.cardElevation < 0 ? null : s.setCardElevation,
       ),
     ];
   }
@@ -346,6 +377,7 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
     required AppThemePreset selected,
     required Color seed,
     double? cardRadius,
+    double? cardElevation,
   }) {
     final Brightness brightness = Theme.of(context).brightness;
     return showModalBottomSheet<AppThemePreset>(
@@ -373,6 +405,7 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
                   brightness: brightness,
                   seed: seed,
                   customRadius: cardRadius,
+                  customElevation: cardElevation,
                 ),
                 title: Text(themePresetLabel(p)),
                 subtitle: Text(themePresetDescription(p)),
@@ -1096,11 +1129,15 @@ class _ThemePresetPreview extends StatelessWidget {
   /// 직접 지정한 카드 모서리(없으면 null). 있으면 프리셋 기본 대신 이 값을 축소해 보여 준다.
   final double? customRadius;
 
+  /// 직접 지정한 카드 그림자(없으면 null). 있으면 프리셋 기본 대신 이 값을 축소해 보여 준다.
+  final double? customElevation;
+
   const _ThemePresetPreview({
     required this.preset,
     required this.brightness,
     required this.seed,
     this.customRadius,
+    this.customElevation,
   });
 
   @override
@@ -1122,6 +1159,11 @@ class _ThemePresetPreview extends StatelessWidget {
                 AppThemePreset.highContrast => 8,
                 AppThemePreset.classic => 8,
               };
+    // 그림자도 직접 지정한 값이 있으면 그 값을, 없으면 프리셋 기본값을 쓴다.
+    final double? customElev = customElevation;
+    final double previewElevation = customElev != null && customElev >= 0
+        ? customElev
+        : theme.cardTheme.elevation ?? 0;
     return Container(
       key: Key('theme_preset_preview_${preset.name}'),
       width: 48,
@@ -1140,6 +1182,16 @@ class _ThemePresetPreview extends StatelessWidget {
             borderRadius: BorderRadius.circular(cardRadius),
             border: preset == AppThemePreset.highContrast
                 ? Border.all(color: scheme.outline)
+                : null,
+            // 그림자가 있으면 미리보기 카드에도 미세한 그림자를 그린다.
+            boxShadow: previewElevation > 0
+                ? <BoxShadow>[
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.35),
+                      blurRadius: previewElevation * 1.5,
+                      offset: Offset(0, previewElevation * 0.6),
+                    ),
+                  ]
                 : null,
           ),
           child: Center(

@@ -139,29 +139,42 @@ double presetCardRadius(AppThemePreset p) => switch (p) {
   AppThemePreset.highContrast => 20,
 };
 
-/// 라이트 테마. [preset]/[seed]/[cardRadius]를 생략하면 기본 프리셋·기본 시드·
-/// 프리셋 기본 모서리(기존 호출 호환).
+/// 프리셋이 기본으로 쓰는 카드·대화 상자 그림자 크기(설정 화면에서 프리셋 기본값 표시에 쓴다).
+/// 기본 프리셋은 0이라 현재 모습 그대로다.
+double presetCardElevation(AppThemePreset p) => switch (p) {
+  AppThemePreset.classic => 0,
+  AppThemePreset.soft => 2,
+  AppThemePreset.compact => 0,
+  AppThemePreset.vivid => 4,
+  AppThemePreset.highContrast => 0,
+};
+
+/// 라이트 테마. [preset]/[seed]/[cardRadius]/[cardElevation]를 생략하면
+/// 기본 프리셋·기본 시드·프리셋 기본 모서리·그림자(기존 호출 호환).
 ThemeData buildLightTheme([
   AppThemePreset preset = AppThemePreset.classic,
   Color seed = kSeed,
   double? cardRadius,
-]) => _presetTheme(preset, Brightness.light, seed, cardRadius);
+  double? cardElevation,
+]) => _presetTheme(preset, Brightness.light, seed, cardRadius, cardElevation);
 
-/// 다크 테마. [preset]/[seed]/[cardRadius]를 생략하면 기본 프리셋·기본 시드·
-/// 프리셋 기본 모서리(기존 호출 호환).
+/// 다크 테마. [preset]/[seed]/[cardRadius]/[cardElevation]를 생략하면
+/// 기본 프리셋·기본 시드·프리셋 기본 모서리·그림자(기존 호출 호환).
 ThemeData buildDarkTheme([
   AppThemePreset preset = AppThemePreset.classic,
   Color seed = kSeed,
   double? cardRadius,
-]) => _presetTheme(preset, Brightness.dark, seed, cardRadius);
+  double? cardElevation,
+]) => _presetTheme(preset, Brightness.dark, seed, cardRadius, cardElevation);
 
 ThemeData _presetTheme(
   AppThemePreset preset,
   Brightness brightness,
   Color seed, [
   double? cardRadius,
+  double? cardElevation,
 ]) {
-  final ThemeData t = switch (preset) {
+  ThemeData t = switch (preset) {
     AppThemePreset.classic => _base(_seedScheme(seed, brightness)),
     AppThemePreset.soft => _softTheme(brightness, seed),
     AppThemePreset.compact => _compactTheme(brightness, seed),
@@ -169,8 +182,14 @@ ThemeData _presetTheme(
     AppThemePreset.highContrast => _highContrastTheme(brightness, seed),
   };
   // cardRadius가 null이거나 음수면 프리셋 기본 모서리를 그대로 쓴다.
-  if (cardRadius == null || cardRadius < 0) return t;
-  return _withCornerRadius(t, cardRadius);
+  if (cardRadius != null && cardRadius >= 0) {
+    t = _withCornerRadius(t, cardRadius);
+  }
+  // cardElevation이 null이거나 음수면 프리셋 기본 그림자를 그대로 쓴다.
+  if (cardElevation != null && cardElevation >= 0) {
+    t = _withCardElevation(t, cardElevation);
+  }
+  return t;
 }
 
 /// 다크 테마의 배경 계열을 완전한 검정(AMOLED)으로 바꾼다.
@@ -184,6 +203,12 @@ ThemeData amoledDarkTheme(ThemeData t) => t.copyWith(
   navigationRailTheme: t.navigationRailTheme.copyWith(
     backgroundColor: Colors.black,
   ),
+);
+
+/// 카드·대화 상자의 그림자 크기(입체감)를 [e]로 맞춘다(모양·테두리 선은 유지).
+ThemeData _withCardElevation(ThemeData t, double e) => t.copyWith(
+  cardTheme: t.cardTheme.copyWith(elevation: e),
+  dialogTheme: t.dialogTheme.copyWith(elevation: e),
 );
 
 /// 카드·대화 상자·바텀시트 모서리를 [r]로 통일한다(테두리 선은 유지).
@@ -233,7 +258,7 @@ ThemeData _softTheme(Brightness brightness, Color seed) {
       ),
     ),
     cardTheme: CardThemeData(
-      elevation: 0,
+      elevation: 2,
       color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
     ),
@@ -243,6 +268,7 @@ ThemeData _softTheme(Brightness brightness, Color seed) {
       indicatorShape: const StadiumBorder(),
     ),
     dialogTheme: DialogThemeData(
+      elevation: 2,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
     ),
     bottomSheetTheme: BottomSheetThemeData(
@@ -320,7 +346,7 @@ ThemeData _vividTheme(Brightness brightness, Color seed) {
       ),
     ),
     cardTheme: CardThemeData(
-      elevation: 0,
+      elevation: 4,
       color: scheme.secondaryContainer.withValues(alpha: 0.45),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
     ),
@@ -329,6 +355,7 @@ ThemeData _vividTheme(Brightness brightness, Color seed) {
       indicatorColor: scheme.primary.withValues(alpha: 0.32),
     ),
     dialogTheme: DialogThemeData(
+      elevation: 4,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
     ),
     bottomSheetTheme: BottomSheetThemeData(

@@ -33,6 +33,10 @@ class LafGalleryApp extends StatelessWidget {
         final double? cardRadius = SettingsStore.instance.cardRadius >= 0
             ? SettingsStore.instance.cardRadius
             : null;
+        // 카드 그림자 -1(프리셋 기본값)도 null로 넘겨 프리셋 값을 쓰게 한다.
+        final double? cardElevation = SettingsStore.instance.cardElevation >= 0
+            ? SettingsStore.instance.cardElevation
+            : null;
         // 강조 색에 채도 배율을 곱한다(1.0이면 원래 색 그대로).
         final Color seed = scaleSeedSaturation(
           seedColorAt(SettingsStore.instance.themeSeed),
@@ -42,11 +46,13 @@ class LafGalleryApp extends StatelessWidget {
           SettingsStore.instance.themePreset,
           seed,
           cardRadius,
+          cardElevation,
         );
         ThemeData darkTheme = buildDarkTheme(
           SettingsStore.instance.themePreset,
           seed,
           cardRadius,
+          cardElevation,
         );
         // 완전한 검정(AMOLED) 설정이 켜져 있으면 다크 테마 배경만 검정으로 바꾼다.
         if (SettingsStore.instance.darkAmoled) {

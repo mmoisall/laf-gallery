@@ -164,6 +164,12 @@ const Map<String, String> _en = <String, String>{
   '알약': 'Pill',
   '둥근 사각형': 'Rounded',
   '사각형': 'Square',
+  '카드 그림자': 'Card shadow',
+  '카드·대화 상자의 입체감(그림자 크기)을 조절합니다.':
+      'Adjusts the shadow depth of cards and dialogs.',
+  '카드 그림자 프리셋 기본값': 'Preset card shadow',
+  '켜져 있으면 선택한 테마 스타일의 기본 그림자를 따릅니다.':
+      'When on, follows the default shadow of the selected theme style.',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

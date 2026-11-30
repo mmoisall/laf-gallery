@@ -861,4 +861,122 @@ void main() {
     await tester.pumpAndSettle();
     expect(SettingsStore.instance.navIndicatorShape, NavIndicatorShape.square);
   });
+
+  test('카드 그림자를 저장·복원하고 범위 밖 값은 프리셋 기본값으로 돌아간다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.cardElevation, -1);
+
+    // 같은 값이면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setCardElevation(-1);
+    expect(notified, 0, reason: '같은 값은 알림 없음');
+
+    SettingsStore.instance.setCardElevation(5);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('cardElevation'), 5);
+
+    await _initStores(<String, Object>{'cardElevation': 3.0});
+    expect(SettingsStore.instance.cardElevation, 3);
+    await _initStores(<String, Object>{'cardElevation': 99.0});
+    expect(SettingsStore.instance.cardElevation, 8);
+    await _initStores(<String, Object>{'cardElevation': -5.0});
+    expect(SettingsStore.instance.cardElevation, -1);
+    await _initStores(<String, Object>{'cardElevation': 0.0});
+    expect(SettingsStore.instance.cardElevation, 0);
+  });
+
+  test('직접 지정한 카드 그림자가 카드·대화 상자에 적용되고 모양은 유지된다', () {
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData t = buildLightTheme(p, kSeed, null, 6);
+      final ThemeData td = buildDarkTheme(p, kSeed, null, 6);
+      expect(t.cardTheme.elevation, 6, reason: '$p 라이트 카드');
+      expect(td.cardTheme.elevation, 6, reason: '$p 다크 카드');
+      expect(t.dialogTheme.elevation, 6, reason: '$p 라이트 대화 상자');
+      expect(td.dialogTheme.elevation, 6, reason: '$p 다크 대화 상자');
+      // 모양·테두리 선은 그대로다.
+      expect(
+        cardRadius(t.cardTheme),
+        cardRadius(buildLightTheme(p).cardTheme),
+        reason: '$p 카드 모양 유지',
+      );
+      // null이나 음수면 프리셋 기본 그림자를 그대로 쓴다.
+      expect(
+        buildLightTheme(p, kSeed, null, null).cardTheme.elevation,
+        presetCardElevation(p),
+        reason: '$p null',
+      );
+      expect(
+        buildDarkTheme(p, kSeed, null, -1).cardTheme.elevation,
+        presetCardElevation(p),
+        reason: '$p 음수',
+      );
+    }
+    // 프리셋 기본 카드 그림자와 presetCardElevation()가 일치한다.
+    for (final AppThemePreset p in AppThemePreset.values) {
+      expect(buildLightTheme(p).cardTheme.elevation, presetCardElevation(p));
+      expect(buildDarkTheme(p).cardTheme.elevation, presetCardElevation(p));
+    }
+  });
+
+  testWidgets('앱은 직접 지정한 카드 그림자를 라이트/다크 테마에 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{'cardElevation': 5.0});
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    expect(app().theme!.cardTheme.elevation, 5);
+    expect(app().darkTheme!.cardTheme.elevation, 5);
+    expect(app().theme!.dialogTheme.elevation, 5);
+    expect(app().darkTheme!.dialogTheme.elevation, 5);
+  });
+
+  testWidgets('설정 화면에서 카드 그림자 프리셋 기본값을 끄고 크기를 조절한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'themePreset': AppThemePreset.soft.index,
+    });
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    Slider slider() => tester.widget<Slider>(
+      find.descendant(
+        of: find.byKey(const Key('card_elevation_slider')),
+        matching: find.byType(Slider),
+      ),
+    );
+    Finder sliderText(String t) => find.descendant(
+      of: find.byKey(const Key('card_elevation_slider')),
+      matching: find.text(t),
+    );
+
+    // 기본은 프리셋 기본값(켜짐), 슬라이더는 비활성화된다.
+    expect(find.byKey(const Key('card_elevation_preset_toggle')), findsOneWidget);
+    expect(sliderText('프리셋 기본'), findsOneWidget);
+    expect(slider().onChanged, isNull);
+
+    // 끄면 현재 프리셋(부드러움=2)의 기본 그림자가 들어가고 슬라이더가 활성화된다.
+    await tester.tap(find.byKey(const Key('card_elevation_preset_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.cardElevation, 2);
+    expect(slider().onChanged, isNotNull);
+    expect(sliderText('2'), findsOneWidget);
+
+    slider().onChanged!(6);
+    await tester.pump();
+    expect(SettingsStore.instance.cardElevation, 6);
+    expect(sliderText('6'), findsOneWidget);
+
+    // 다시 켜면 프리셋 기본값(-1)으로 돌아간다.
+    await tester.tap(find.byKey(const Key('card_elevation_preset_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.cardElevation, -1);
+    expect(sliderText('프리셋 기본'), findsOneWidget);
+    expect(slider().onChanged, isNull);
+  });
 }

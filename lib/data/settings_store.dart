@@ -133,6 +133,9 @@ class SettingsStore extends ChangeNotifier {
   /// 카드·대화 상자·바텀시트 모서리 둥글기(0~28). -1이면 테마 프리셋 기본값을 따른다.
   double _cardRadius = -1;
 
+  /// 카드·대화 상자 그림자 크기(0~8). -1이면 테마 프리셋 기본값을 따른다.
+  double _cardElevation = -1;
+
   /// 다크 모드에서 배경을 완전한 검정(AMOLED)으로 쓸지 여부. 기본 꺼짐.
   bool _darkAmoled = false;
 
@@ -324,6 +327,9 @@ class SettingsStore extends ChangeNotifier {
 
   /// 카드 모서리 둥글기([setCardRadius]로 조절). -1이면 프리셋 기본값.
   double get cardRadius => _cardRadius;
+
+  /// 카드·대화 상자 그림자 크기([setCardElevation]로 조절). -1이면 프리셋 기본값.
+  double get cardElevation => _cardElevation;
 
   /// 다크 모드 완전한 검정(AMOLED) 배경 사용 여부.
   bool get darkAmoled => _darkAmoled;
@@ -575,6 +581,7 @@ class SettingsStore extends ChangeNotifier {
     s._uiTextScale = _uiScale(p.getDouble('uiTextScale'));
     s._themeAnimation = p.getBool('themeAnimation') ?? false;
     s._cardRadius = _cardRadiusVal(p.getDouble('cardRadius'));
+    s._cardElevation = _cardElevationVal(p.getDouble('cardElevation'));
     s._darkAmoled = p.getBool('darkAmoled') ?? false;
     s._seedSaturation = _seedSatVal(p.getDouble('seedSaturation'));
     final int savedNavIndicator = p.getInt('navIndicator') ?? 0;
@@ -801,6 +808,12 @@ class SettingsStore extends ChangeNotifier {
   static double _seedSatVal(double? v) {
     if (v == null || !v.isFinite || v <= 0) return 1;
     return v.clamp(0.4, 1.6);
+  }
+
+  /// 카드 그림자 크기를 0~8로 자른다(음수·비정상 값은 -1 = 프리셋 기본값).
+  static double _cardElevationVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(0, 8);
   }
 
   /// 전체(모든 탭) 라벨 글자 배율.
@@ -1089,6 +1102,15 @@ class SettingsStore extends ChangeNotifier {
     final double next = _cardRadiusVal(v);
     if (_cardRadius == next) return;
     _cardRadius = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 카드·대화 상자 그림자 크기를 정한다(-1 = 프리셋 기본값, 0~8로 제한·즉시 적용·저장).
+  void setCardElevation(double v) {
+    final double next = _cardElevationVal(v);
+    if (_cardElevation == next) return;
+    _cardElevation = next;
     _persist();
     notifyListeners();
   }
@@ -1519,6 +1541,7 @@ class SettingsStore extends ChangeNotifier {
       p.setDouble('uiTextScale', _uiTextScale);
       p.setBool('themeAnimation', _themeAnimation);
       p.setDouble('cardRadius', _cardRadius);
+      p.setDouble('cardElevation', _cardElevation);
       p.setBool('darkAmoled', _darkAmoled);
       p.setDouble('seedSaturation', _seedSaturation);
       p.setInt('navIndicator', _navIndicator);
