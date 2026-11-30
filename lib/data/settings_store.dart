@@ -190,6 +190,15 @@ class SettingsStore extends ChangeNotifier {
   /// 카드 바깥 여백 배율(0.8~1.3). 1.0이 기본(현재 모습).
   double _cardMarginScale = 1;
 
+  /// 스낵바 모서리 둥글기(0~28). -1이면 프리셋 기본값(현재 모습).
+  double _snackBarRadius = -1;
+
+  /// FAB 모서리 둥글기(0~28). -1이면 프리셋 기본값(현재 모습).
+  double _fabRadius = -1;
+
+  /// 앱바 스크롤 시 그림자(0~8dp). -1이면 프리셋 기본값(현재 모습).
+  double _appBarScrolledElevation = -1;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -439,6 +448,15 @@ class SettingsStore extends ChangeNotifier {
 
   /// 카드 여백 배율([setCardMarginScale]로 조절). 1.0이면 원래 여백.
   double get cardMarginScale => _cardMarginScale;
+
+  /// 스낵바 모서리 둥글기(-1=프리셋 기본값).
+  double get snackBarRadius => _snackBarRadius;
+
+  /// FAB 모서리 둥글기(-1=프리셋 기본값).
+  double get fabRadius => _fabRadius;
+
+  /// 앱바 스크롤 시 그림자(-1=프리셋 기본값).
+  double get appBarScrolledElevation => _appBarScrolledElevation;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -706,6 +724,11 @@ class SettingsStore extends ChangeNotifier {
       p.getDouble('sliderTrackHeight'),
     );
     s._cardMarginScale = _cardMarginScaleVal(p.getDouble('cardMarginScale'));
+    s._snackBarRadius = _snackBarRadiusVal(p.getDouble('snackBarRadius'));
+    s._fabRadius = _fabRadiusVal(p.getDouble('fabRadius'));
+    s._appBarScrolledElevation = _appBarScrolledElevationVal(
+      p.getDouble('appBarScrolledElevation'),
+    );
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -996,6 +1019,24 @@ class SettingsStore extends ChangeNotifier {
   static double _cardMarginScaleVal(double? v) {
     if (v == null || !v.isFinite) return 1;
     return v.clamp(0.8, 1.3);
+  }
+
+  /// 스낵바 모서리 둥글기를 -1 또는 0~28로 자른다(비정상 값은 -1 = 프리셋 기본값).
+  static double _snackBarRadiusVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(0, 28);
+  }
+
+  /// FAB 모서리 둥글기를 -1 또는 0~28로 자른다(비정상 값은 -1 = 프리셋 기본값).
+  static double _fabRadiusVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(0, 28);
+  }
+
+  /// 앱바 스크롤 그림자를 -1 또는 0~8로 자른다(비정상 값은 -1 = 프리셋 기본값).
+  static double _appBarScrolledElevationVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(0, 8);
   }
 
   /// 전체(모든 탭) 라벨 글자 배율.
@@ -1406,6 +1447,33 @@ class SettingsStore extends ChangeNotifier {
     final double next = _cardMarginScaleVal(v);
     if (_cardMarginScale == next) return;
     _cardMarginScale = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 스낵바 모서리 둥글기를 정한다(-1 = 프리셋 기본값, 0~28로 제한·즉시 적용·저장).
+  void setSnackBarRadius(double v) {
+    final double next = _snackBarRadiusVal(v);
+    if (_snackBarRadius == next) return;
+    _snackBarRadius = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// FAB 모서리 둥글기를 정한다(-1 = 프리셋 기본값, 0~28로 제한·즉시 적용·저장).
+  void setFabRadius(double v) {
+    final double next = _fabRadiusVal(v);
+    if (_fabRadius == next) return;
+    _fabRadius = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 앱바 스크롤 시 그림자를 정한다(-1 = 프리셋 기본값, 0~8로 제한·즉시 적용·저장).
+  void setAppBarScrolledElevation(double v) {
+    final double next = _appBarScrolledElevationVal(v);
+    if (_appBarScrolledElevation == next) return;
+    _appBarScrolledElevation = next;
     _persist();
     notifyListeners();
   }
@@ -1873,6 +1941,9 @@ class SettingsStore extends ChangeNotifier {
       p.setDouble('navLabelScale', _navLabelScale);
       p.setDouble('sliderTrackHeight', _sliderTrackHeight);
       p.setDouble('cardMarginScale', _cardMarginScale);
+      p.setDouble('snackBarRadius', _snackBarRadius);
+      p.setDouble('fabRadius', _fabRadius);
+      p.setDouble('appBarScrolledElevation', _appBarScrolledElevation);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

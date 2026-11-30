@@ -358,6 +358,73 @@ ThemeData withCardMarginScale(ThemeData t, double scale) {
   );
 }
 
+/// 모서리 둥글기 [r]의 RoundedRectangleBorder를 만든다(기존 테두리 선은 유지).
+RoundedRectangleBorder _roundedShape(ShapeBorder? s, double r) =>
+    s is RoundedRectangleBorder
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(r),
+            side: s.side,
+          )
+        : RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
+
+/// [s]의 모서리 둥글기를 읽는다. RoundedRectangleBorder가 아니면 [fallback].
+double _shapeRadius(ShapeBorder? s, double fallback) {
+  if (s is RoundedRectangleBorder && s.borderRadius is BorderRadius) {
+    return (s.borderRadius as BorderRadius).topLeft.x;
+  }
+  return fallback;
+}
+
+/// Material 3 기본 FAB 모서리 둥글기(프리셋이 FAB 모양을 건드리지 않아 공통 기본값).
+const double defaultFabRadius = 16;
+
+/// Material 3 기본 앱바 스크롤 그림자(프리셋이 건드리지 않아 공통 기본값).
+const double defaultAppBarScrolledElevation = 3;
+
+/// 프리셋이 기본으로 쓰는 스낵바 모서리 둥글기(설정 화면 표시용). classic은 Material 기본 4.
+double presetSnackBarRadius(AppThemePreset p) =>
+    _shapeRadius(buildLightTheme(p).snackBarTheme.shape, 4);
+
+/// 프리셋이 기본으로 쓰는 FAB 모서리 둥글기(설정 화면 표시용).
+double presetFabRadius(AppThemePreset p) => _shapeRadius(
+  buildLightTheme(p).floatingActionButtonTheme.shape,
+  defaultFabRadius,
+);
+
+/// 프리셋이 기본으로 쓰는 앱바 스크롤 시 그림자(설정 화면 표시용).
+double presetAppBarScrolledElevation(AppThemePreset p) =>
+    buildLightTheme(p).appBarTheme.scrolledUnderElevation ??
+    defaultAppBarScrolledElevation;
+
+/// 스낵바 모서리를 [r]로 맞춘다(테두리 선은 유지). 음수면 프리셋 기본값 유지(현재 모습).
+ThemeData withSnackBarRadius(ThemeData t, double r) {
+  if (r < 0) return t;
+  return t.copyWith(
+    snackBarTheme: t.snackBarTheme.copyWith(
+      shape: _roundedShape(t.snackBarTheme.shape, r),
+    ),
+  );
+}
+
+/// FAB 모서리를 [r]로 맞춘다(테두리 선은 유지). 음수면 프리셋 기본값 유지(현재 모습).
+ThemeData withFabRadius(ThemeData t, double r) {
+  if (r < 0) return t;
+  return t.copyWith(
+    floatingActionButtonTheme: t.floatingActionButtonTheme.copyWith(
+      shape: _roundedShape(t.floatingActionButtonTheme.shape, r),
+    ),
+  );
+}
+
+/// 앱바 아래 내용이 스크롤되어 가려질 때의 그림자를 [e]로 맞춘다.
+/// 음수면 프리셋 기본값 유지(현재 모습).
+ThemeData withAppBarScrolledElevation(ThemeData t, double e) {
+  if (e < 0) return t;
+  return t.copyWith(
+    appBarTheme: t.appBarTheme.copyWith(scrolledUnderElevation: e),
+  );
+}
+
 /// 앱 테마 프리셋.
 ///
 /// [classic]은 지금까지의 기본 모습 그대로다(호환 보존). 변형 프리셋은

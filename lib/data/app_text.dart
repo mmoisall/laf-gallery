@@ -223,6 +223,24 @@ const Map<String, String> _en = <String, String>{
   '카드 여백': 'Card margin',
   '카드 바깥 여백(간격)을 키우거나 줄입니다. 100%가 원래 여백입니다.':
       'Scales the outer margin around cards. 100% is the original margin.',
+  '스낵바 모서리 프리셋 기본값': 'Snackbar preset corners',
+  '켜져 있으면 선택한 테마 스타일의 스낵바 기본 모서리를 따릅니다.':
+      'When on, follows the snackbar default corners of the selected theme style.',
+  '스낵바 모서리 둥글기': 'Snackbar corner radius',
+  '하단 알림 바(스낵바)의 모서리 둥글기를 조절합니다.':
+      'Adjusts the corner roundness of the snackbar shown at the bottom.',
+  'FAB 모서리 프리셋 기본값': 'FAB preset corners',
+  '켜져 있으면 선택한 테마 스타일의 FAB 기본 모서리를 따릅니다.':
+      'When on, follows the FAB default corners of the selected theme style.',
+  'FAB 모서리 둥글기': 'FAB corner radius',
+  '플로팅 액션 버튼의 모서리 둥글기를 조절합니다.':
+      'Adjusts the corner roundness of the floating action button.',
+  '앱바 스크롤 그림자 프리셋 기본값': 'App bar scrolled shadow preset',
+  '켜져 있으면 선택한 테마 스타일의 기본 스크롤 그림자를 따릅니다.':
+      'When on, follows the default scrolled shadow of the selected theme style.',
+  '앱바 스크롤 그림자': 'App bar scrolled shadow',
+  '스크롤 시 앱바 아래로 내용이 비칠 때의 그림자 크기입니다.':
+      'Shadow size on the app bar when content scrolls beneath it.',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

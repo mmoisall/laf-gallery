@@ -1823,4 +1823,149 @@ void main() {
     await tester.pump();
     expect(SettingsStore.instance.cardMarginScale, 1.1);
   });
+
+  test('스낵바·FAB 모서리와 앱바 스크롤 그림자 설정을 저장·복원하고 범위를 자른다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.snackBarRadius, -1);
+    expect(SettingsStore.instance.fabRadius, -1);
+    expect(SettingsStore.instance.appBarScrolledElevation, -1);
+
+    // 같은 값이면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setSnackBarRadius(-1);
+    expect(notified, 0, reason: '같은 값은 알림 없음');
+
+    SettingsStore.instance.setSnackBarRadius(24);
+    SettingsStore.instance.setFabRadius(8);
+    SettingsStore.instance.setAppBarScrolledElevation(6);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('snackBarRadius'), 24);
+    expect(prefs.getDouble('fabRadius'), 8);
+    expect(prefs.getDouble('appBarScrolledElevation'), 6);
+
+    await _initStores(<String, Object>{'snackBarRadius': 99.0});
+    expect(SettingsStore.instance.snackBarRadius, 28);
+    await _initStores(<String, Object>{'snackBarRadius': -5.0});
+    expect(SettingsStore.instance.snackBarRadius, -1);
+    await _initStores(<String, Object>{'fabRadius': 100.0});
+    expect(SettingsStore.instance.fabRadius, 28);
+    await _initStores(<String, Object>{'fabRadius': -3.0});
+    expect(SettingsStore.instance.fabRadius, -1);
+    await _initStores(<String, Object>{'appBarScrolledElevation': 42.0});
+    expect(SettingsStore.instance.appBarScrolledElevation, 8);
+    await _initStores(<String, Object>{'appBarScrolledElevation': -2.0});
+    expect(SettingsStore.instance.appBarScrolledElevation, -1);
+  });
+
+  test('withSnackBarRadius·withFabRadius·withAppBarScrolledElevation은 음수면 테마 그대로다', () {
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData base = buildLightTheme(p);
+      expect(withSnackBarRadius(base, -1), base);
+      expect(withFabRadius(base, -1), base);
+      expect(withAppBarScrolledElevation(base, -1), base);
+
+      final ThemeData snack = withSnackBarRadius(base, 24);
+      final ShapeBorder ss = snack.snackBarTheme.shape!;
+      expect(ss, isA<RoundedRectangleBorder>());
+      expect(
+        (ss as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(24),
+      );
+      // 배경색은 그대로다.
+      expect(
+        snack.snackBarTheme.backgroundColor,
+        base.snackBarTheme.backgroundColor,
+      );
+
+      final ShapeBorder fs =
+          withFabRadius(base, 8).floatingActionButtonTheme.shape!;
+      expect(
+        (fs as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(8),
+      );
+
+      final ThemeData scrolled = withAppBarScrolledElevation(base, 6);
+      expect(scrolled.appBarTheme.scrolledUnderElevation, 6);
+      // 앱바 평상시 그림자는 그대로다.
+      expect(scrolled.appBarTheme.elevation, base.appBarTheme.elevation);
+
+      // 프리셋 기본값 읽기가 sane하다.
+      expect(presetSnackBarRadius(p), greaterThanOrEqualTo(0));
+      expect(presetFabRadius(p), greaterThanOrEqualTo(0));
+      expect(presetAppBarScrolledElevation(p), 3);
+    }
+  });
+
+  testWidgets('앱은 스낵바·FAB 모서리와 앱바 스크롤 그림자를 라이트/다크 테마에 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'snackBarRadius': 24.0,
+      'fabRadius': 8.0,
+      'appBarScrolledElevation': 6.0,
+    });
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    for (final ThemeData t in <ThemeData>[app().theme!, app().darkTheme!]) {
+      expect(
+        (t.snackBarTheme.shape! as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(24),
+      );
+      expect(
+        (t.floatingActionButtonTheme.shape! as RoundedRectangleBorder)
+            .borderRadius,
+        BorderRadius.circular(8),
+      );
+      expect(t.appBarTheme.scrolledUnderElevation, 6);
+    }
+  });
+
+  testWidgets('설정 화면에서 스낵바·FAB 모서리와 앱바 스크롤 그림자를 바꾼다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    // 프리셋 기본 토글을 끄면 슬라이더가 활성화된다.
+    await tester.tap(find.byKey(const Key('snackbar_radius_preset_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.snackBarRadius, isNot(-1));
+
+    SettingsSliderRow snack() =>
+        tester.widget(find.byKey(const Key('snackbar_radius_slider')));
+    snack().onChanged!(24);
+    await tester.pump();
+    expect(SettingsStore.instance.snackBarRadius, 24);
+
+    await tester.tap(find.byKey(const Key('fab_radius_preset_toggle')));
+    await tester.pump();
+    SettingsSliderRow fab() =>
+        tester.widget(find.byKey(const Key('fab_radius_slider')));
+    fab().onChanged!(8);
+    await tester.pump();
+    expect(SettingsStore.instance.fabRadius, 8);
+
+    await tester.tap(
+      find.byKey(const Key('appbar_scrolled_elevation_preset_toggle')),
+    );
+    await tester.pump();
+    SettingsSliderRow scrolled() =>
+        tester.widget(find.byKey(const Key('appbar_scrolled_elevation_slider')));
+    scrolled().onChanged!(6);
+    await tester.pump();
+    expect(SettingsStore.instance.appBarScrolledElevation, 6);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('appbar_scrolled_elevation_slider')),
+        matching: find.text('6dp'),
+      ),
+      findsOneWidget,
+    );
+  });
 }

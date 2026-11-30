@@ -128,6 +128,26 @@ class LafGalleryApp extends StatelessWidget {
         lightTheme = withCardMarginScale(lightTheme, cardMarginScale);
         darkTheme = withCardMarginScale(darkTheme, cardMarginScale);
 
+        // 스낵바·FAB 모서리 둥글기와 앱바 스크롤 그림자를 맞춘다(-1이면 프리셋 기본값 = 현재 모습).
+        final double snackBarRadius = SettingsStore.instance.snackBarRadius;
+        lightTheme = withSnackBarRadius(lightTheme, snackBarRadius);
+        darkTheme = withSnackBarRadius(darkTheme, snackBarRadius);
+
+        final double fabRadius = SettingsStore.instance.fabRadius;
+        lightTheme = withFabRadius(lightTheme, fabRadius);
+        darkTheme = withFabRadius(darkTheme, fabRadius);
+
+        final double appBarScrolledElevation =
+            SettingsStore.instance.appBarScrolledElevation;
+        lightTheme = withAppBarScrolledElevation(
+          lightTheme,
+          appBarScrolledElevation,
+        );
+        darkTheme = withAppBarScrolledElevation(
+          darkTheme,
+          appBarScrolledElevation,
+        );
+
         final ThemeMode themeMode = SettingsStore.instance.themeMode;
         final bool themeAnimation = SettingsStore.instance.themeAnimation;
         return MaterialApp(

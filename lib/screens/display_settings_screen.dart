@@ -260,6 +260,44 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             ),
           ),
           SettingsQuickToggle(
+            key: const Key('snackbar_radius_preset_toggle'),
+            icon: Icons.chat_bubble_outline,
+            title: tr('스낵바 모서리 프리셋 기본값'),
+            value: s.snackBarRadius < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.snackBarRadius < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 스낵바 기본 모서리를 따릅니다.'),
+            onTap: () => s.setSnackBarRadius(
+              // 꺼질 때는 현재 프리셋의 기본 모서리로 시작해 모습이 뛰지 않게 한다.
+              s.snackBarRadius < 0 ? presetSnackBarRadius(s.themePreset) : -1,
+            ),
+          ),
+          SettingsQuickToggle(
+            key: const Key('fab_radius_preset_toggle'),
+            icon: Icons.add_circle_outline,
+            title: tr('FAB 모서리 프리셋 기본값'),
+            value: s.fabRadius < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.fabRadius < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 FAB 기본 모서리를 따릅니다.'),
+            onTap: () => s.setFabRadius(
+              // 꺼질 때는 현재 프리셋의 기본 모서리로 시작해 모습이 뛰지 않게 한다.
+              s.fabRadius < 0 ? presetFabRadius(s.themePreset) : -1,
+            ),
+          ),
+          SettingsQuickToggle(
+            key: const Key('appbar_scrolled_elevation_preset_toggle'),
+            icon: Icons.layers_outlined,
+            title: tr('앱바 스크롤 그림자 프리셋 기본값'),
+            value: s.appBarScrolledElevation < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.appBarScrolledElevation < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 기본 스크롤 그림자를 따릅니다.'),
+            onTap: () => s.setAppBarScrolledElevation(
+              // 꺼질 때는 현재 프리셋의 기본 그림자로 시작해 모습이 뛰지 않게 한다.
+              s.appBarScrolledElevation < 0
+                  ? presetAppBarScrolledElevation(s.themePreset)
+                  : -1,
+            ),
+          ),
+          SettingsQuickToggle(
             key: const Key('card_border_toggle'),
             icon: Icons.check_box_outline_blank,
             title: tr('카드 테두리 표시'),
@@ -550,6 +588,60 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         sliderLabel: tr('카드 여백'),
         hint: tr('카드 바깥 여백(간격)을 키우거나 줄입니다. 100%가 원래 여백입니다.'),
         onChanged: s.setCardMarginScale,
+      ),
+      SettingsSliderRow(
+        key: const Key('snackbar_radius_slider'),
+        icon: Icons.chat_bubble_outline,
+        title: tr('스낵바 모서리 둥글기'),
+        valueText: s.snackBarRadius < 0
+            ? tr('프리셋 기본')
+            : '${s.snackBarRadius.round()}',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.snackBarRadius < 0
+            ? presetSnackBarRadius(s.themePreset)
+            : s.snackBarRadius,
+        min: 0,
+        max: 28,
+        divisions: 28,
+        sliderLabel: tr('스낵바 모서리 둥글기'),
+        hint: tr('하단 알림 바(스낵바)의 모서리 둥글기를 조절합니다.'),
+        onChanged: s.snackBarRadius < 0 ? null : s.setSnackBarRadius,
+      ),
+      SettingsSliderRow(
+        key: const Key('fab_radius_slider'),
+        icon: Icons.add_circle_outline,
+        title: tr('FAB 모서리 둥글기'),
+        valueText: s.fabRadius < 0
+            ? tr('프리셋 기본')
+            : '${s.fabRadius.round()}',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.fabRadius < 0 ? presetFabRadius(s.themePreset) : s.fabRadius,
+        min: 0,
+        max: 28,
+        divisions: 28,
+        sliderLabel: tr('FAB 모서리 둥글기'),
+        hint: tr('플로팅 액션 버튼의 모서리 둥글기를 조절합니다.'),
+        onChanged: s.fabRadius < 0 ? null : s.setFabRadius,
+      ),
+      SettingsSliderRow(
+        key: const Key('appbar_scrolled_elevation_slider'),
+        icon: Icons.layers_outlined,
+        title: tr('앱바 스크롤 그림자'),
+        valueText: s.appBarScrolledElevation < 0
+            ? tr('프리셋 기본')
+            : '${s.appBarScrolledElevation.round()}dp',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.appBarScrolledElevation < 0
+            ? presetAppBarScrolledElevation(s.themePreset)
+            : s.appBarScrolledElevation,
+        min: 0,
+        max: 8,
+        divisions: 8,
+        sliderLabel: tr('앱바 스크롤 그림자'),
+        hint: tr('스크롤 시 앱바 아래로 내용이 비칠 때의 그림자 크기입니다.'),
+        onChanged: s.appBarScrolledElevation < 0
+            ? null
+            : s.setAppBarScrolledElevation,
       ),
     ];
   }
