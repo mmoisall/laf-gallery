@@ -187,6 +187,71 @@ ThemeData withDensity(ThemeData t, double d) {
   );
 }
 
+/// Material 3 기본 버튼 모서리 둥글기(프리셋이 버튼을 건드리지 않아 공통 기본값).
+const double defaultButtonRadius = 20;
+
+/// 프리셋이 기본으로 쓰는 내비게이션 바 높이(설정 화면에서 프리셋 기본값 표시에 쓴다).
+/// 컴팩트만 64로 낮추고 나머지는 Material 기본(80)을 쓴다.
+double presetNavBarHeight(AppThemePreset p) =>
+    p == AppThemePreset.compact ? 64 : 80;
+
+/// 내비게이션 바 높이를 [h]로 맞춘다. 음수면 프리셋 기본값을 그대로 쓴다(현재 모습).
+ThemeData withNavBarHeight(ThemeData t, double h) {
+  if (h < 0) return t;
+  return t.copyWith(
+    navigationBarTheme: t.navigationBarTheme.copyWith(height: h),
+  );
+}
+
+/// 버튼(채움·외곽선·텍스트·엘리베이티드) 모서리를 [r]로 통일한다(외곽선 테두리 선은 유지).
+/// 음수면 기본 모양을 그대로 쓴다(현재 모습).
+ThemeData withButtonRadius(ThemeData t, double r) {
+  if (r < 0) return t;
+  RoundedRectangleBorder border(ShapeBorder? s, {BorderSide? fallbackSide}) {
+    if (s is RoundedRectangleBorder) {
+      return RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(r),
+        side: s.side,
+      );
+    }
+    return RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(r),
+      side: fallbackSide ?? BorderSide.none,
+    );
+  }
+
+  ButtonStyle style(ButtonStyle? s, {BorderSide? fallbackSide}) =>
+      (s ?? const ButtonStyle()).copyWith(
+        shape: WidgetStateProperty.all(
+          border(s?.shape?.resolve(<WidgetState>{}), fallbackSide: fallbackSide),
+        ),
+      );
+  return t.copyWith(
+    filledButtonTheme: FilledButtonThemeData(
+      style: style(t.filledButtonTheme.style),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: style(
+        t.outlinedButtonTheme.style,
+        // 테마가 직접 정하지 않은 외곽선 버튼은 M3 기본 테두리 색을 유지한다.
+        fallbackSide: BorderSide(color: t.colorScheme.primary),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(style: style(t.textButtonTheme.style)),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: style(t.elevatedButtonTheme.style),
+    ),
+  );
+}
+
+/// 구분선을 표시할지 정한다. 켜짐(기본)이면 테마를 그대로 돌려 현재 모습을 유지한다.
+ThemeData withDividers(ThemeData t, bool show) => show
+    ? t
+    : t.copyWith(
+        dividerColor: Colors.transparent,
+        dividerTheme: t.dividerTheme.copyWith(color: Colors.transparent),
+      );
+
 /// 앱 테마 프리셋.
 ///
 /// [classic]은 지금까지의 기본 모습 그대로다(호환 보존). 변형 프리셋은

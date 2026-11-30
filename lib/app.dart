@@ -85,6 +85,18 @@ class LafGalleryApp extends StatelessWidget {
         final double density = SettingsStore.instance.density;
         lightTheme = withDensity(lightTheme, density);
         darkTheme = withDensity(darkTheme, density);
+        // 내비게이션 바 높이를 맞춘다(-1이면 프리셋 기본 = 현재 모습).
+        final double navBarHeight = SettingsStore.instance.navBarHeight;
+        lightTheme = withNavBarHeight(lightTheme, navBarHeight);
+        darkTheme = withNavBarHeight(darkTheme, navBarHeight);
+        // 버튼 모서리를 맞춘다(-1이면 기본 = 현재 모습).
+        final double buttonRadius = SettingsStore.instance.buttonRadius;
+        lightTheme = withButtonRadius(lightTheme, buttonRadius);
+        darkTheme = withButtonRadius(darkTheme, buttonRadius);
+        // 구분선 표시를 끈다(기본 켜짐 = 현재 모습).
+        final bool showDividers = SettingsStore.instance.showDividers;
+        lightTheme = withDividers(lightTheme, showDividers);
+        darkTheme = withDividers(darkTheme, showDividers);
         final ThemeMode themeMode = SettingsStore.instance.themeMode;
         final bool themeAnimation = SettingsStore.instance.themeAnimation;
         return MaterialApp(

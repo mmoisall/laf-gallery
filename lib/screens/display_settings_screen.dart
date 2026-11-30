@@ -203,6 +203,39 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             ),
           ),
           SettingsQuickToggle(
+            key: const Key('nav_height_preset_toggle'),
+            icon: Icons.height_outlined,
+            title: tr('내비게이션 바 높이 프리셋 기본값'),
+            value: s.navBarHeight < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.navBarHeight < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 기본 높이를 따릅니다.'),
+            onTap: () => s.setNavBarHeight(
+              // 꺼질 때는 현재 프리셋의 기본 높이로 시작해 모습이 뛰지 않게 한다.
+              s.navBarHeight < 0 ? presetNavBarHeight(s.themePreset) : -1,
+            ),
+          ),
+          SettingsQuickToggle(
+            key: const Key('button_radius_default_toggle'),
+            icon: Icons.smart_button_outlined,
+            title: tr('버튼 모서리 기본값'),
+            value: s.buttonRadius < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.buttonRadius < 0,
+            info: tr('켜져 있으면 버튼의 기본 모서리를 따릅니다.'),
+            onTap: () => s.setButtonRadius(
+              // 꺼질 때는 기본 모서리로 시작해 모습이 뛰지 않게 한다.
+              s.buttonRadius < 0 ? defaultButtonRadius : -1,
+            ),
+          ),
+          SettingsQuickToggle(
+            key: const Key('dividers_toggle'),
+            icon: Icons.horizontal_rule_outlined,
+            title: tr('구분선 표시'),
+            value: s.showDividers ? tr('켜짐') : tr('꺼짐'),
+            on: s.showDividers,
+            info: tr('목록과 설정 항목 사이의 가로 선을 표시합니다.'),
+            onTap: () => s.setShowDividers(!s.showDividers),
+          ),
+          SettingsQuickToggle(
             key: const Key('dark_amoled_toggle'),
             icon: Icons.contrast_outlined,
             title: tr('다크 모드 완전한 검정'),
@@ -375,6 +408,40 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         sliderLabel: tr('UI 밀도'),
         hint: tr('목록과 버튼의 여백을 조밀하게(-) 또는 여유롭게(+) 합니다. 0이 현재 모습입니다.'),
         onChanged: s.setDensity,
+      ),
+      SettingsSliderRow(
+        key: const Key('nav_height_slider'),
+        icon: Icons.height_outlined,
+        title: tr('내비게이션 바 높이'),
+        valueText: s.navBarHeight < 0
+            ? tr('프리셋 기본')
+            : '${s.navBarHeight.round()}dp',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.navBarHeight < 0
+            ? presetNavBarHeight(s.themePreset)
+            : s.navBarHeight,
+        min: 56,
+        max: 96,
+        divisions: 8,
+        sliderLabel: tr('내비게이션 바 높이'),
+        hint: tr('아래 탭 바의 높이를 조절합니다.'),
+        onChanged: s.navBarHeight < 0 ? null : s.setNavBarHeight,
+      ),
+      SettingsSliderRow(
+        key: const Key('button_radius_slider'),
+        icon: Icons.smart_button_outlined,
+        title: tr('버튼 모서리 둥글기'),
+        valueText: s.buttonRadius < 0
+            ? tr('기본')
+            : '${s.buttonRadius.round()}',
+        // 기본 모드에서는 기본값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.buttonRadius < 0 ? defaultButtonRadius : s.buttonRadius,
+        min: 0,
+        max: 28,
+        divisions: 28,
+        sliderLabel: tr('버튼 모서리 둥글기'),
+        hint: tr('버튼의 모서리 둥글기를 조절합니다.'),
+        onChanged: s.buttonRadius < 0 ? null : s.setButtonRadius,
       ),
     ];
   }

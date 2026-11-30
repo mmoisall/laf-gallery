@@ -191,6 +191,18 @@ const Map<String, String> _en = <String, String>{
   'UI 밀도': 'UI density',
   '목록과 버튼의 여백을 조밀하게(-) 또는 여유롭게(+) 합니다. 0이 현재 모습입니다.':
       'Makes list and button spacing tighter (-) or roomier (+). 0 is the current look.',
+  '내비게이션 바 높이 프리셋 기본값': 'Preset nav bar height',
+  '켜져 있으면 선택한 테마 스타일의 기본 높이를 따릅니다.':
+      'When on, follows the default height of the selected theme style.',
+  '내비게이션 바 높이': 'Nav bar height',
+  '아래 탭 바의 높이를 조절합니다.': 'Adjusts the height of the bottom tab bar.',
+  '버튼 모서리 기본값': 'Default button corners',
+  '켜져 있으면 버튼의 기본 모서리를 따릅니다.': 'When on, buttons keep their default corners.',
+  '버튼 모서리 둥글기': 'Button corner roundness',
+  '버튼의 모서리 둥글기를 조절합니다.': 'Adjusts how rounded the buttons are.',
+  '구분선 표시': 'Show dividers',
+  '목록과 설정 항목 사이의 가로 선을 표시합니다.':
+      'Shows horizontal lines between list and settings items.',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

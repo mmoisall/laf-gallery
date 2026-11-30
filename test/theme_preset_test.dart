@@ -1344,4 +1344,172 @@ void main() {
       findsOneWidget,
     );
   });
+
+  test('내비 바 높이·버튼 모서리·구분선 설정을 저장·복원하고 범위를 자른다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.navBarHeight, -1);
+    expect(SettingsStore.instance.buttonRadius, -1);
+    expect(SettingsStore.instance.showDividers, isTrue);
+
+    // 같은 값이면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setNavBarHeight(-1);
+    expect(notified, 0, reason: '같은 값은 알림 없음');
+
+    SettingsStore.instance.setNavBarHeight(72);
+    SettingsStore.instance.setButtonRadius(12);
+    SettingsStore.instance.setShowDividers(false);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('navBarHeight'), 72);
+    expect(prefs.getDouble('buttonRadius'), 12);
+    expect(prefs.getBool('showDividers'), isFalse);
+
+    await _initStores(<String, Object>{'navBarHeight': 70.0});
+    expect(SettingsStore.instance.navBarHeight, 70);
+    await _initStores(<String, Object>{'navBarHeight': 999.0});
+    expect(SettingsStore.instance.navBarHeight, 96);
+    await _initStores(<String, Object>{'navBarHeight': 1.0});
+    expect(SettingsStore.instance.navBarHeight, 56);
+    await _initStores(<String, Object>{'navBarHeight': -5.0});
+    expect(SettingsStore.instance.navBarHeight, -1);
+    await _initStores(<String, Object>{'buttonRadius': 10.0});
+    expect(SettingsStore.instance.buttonRadius, 10);
+    await _initStores(<String, Object>{'buttonRadius': 99.0});
+    expect(SettingsStore.instance.buttonRadius, 28);
+    await _initStores(<String, Object>{'buttonRadius': -3.0});
+    expect(SettingsStore.instance.buttonRadius, -1);
+    await _initStores(<String, Object>{'showDividers': false});
+    expect(SettingsStore.instance.showDividers, isFalse);
+  });
+
+  test('withNavBarHeight·withButtonRadius·withDividers는 기본값이면 테마 그대로다', () {
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData base = buildLightTheme(p);
+      // 음수(-1)는 프리셋 기본값을 그대로 쓴다.
+      expect(withNavBarHeight(base, -1), base);
+      expect(withButtonRadius(base, -1), base);
+      expect(withDividers(base, true), base);
+
+      final ThemeData taller = withNavBarHeight(base, 72);
+      expect(taller.navigationBarTheme.height, 72);
+      expect(taller.scaffoldBackgroundColor, base.scaffoldBackgroundColor);
+
+      final ThemeData btn = withButtonRadius(base, 12);
+      ShapeBorder? shapeOf(ButtonStyle? s) =>
+          s?.shape?.resolve(<WidgetState>{});
+      final ShapeBorder? filled = shapeOf(btn.filledButtonTheme.style);
+      expect(filled, isA<RoundedRectangleBorder>());
+      expect(
+        (filled as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(12),
+      );
+      final ShapeBorder? outlined = shapeOf(btn.outlinedButtonTheme.style);
+      expect(outlined, isA<RoundedRectangleBorder>());
+      expect(
+        (outlined as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(12),
+      );
+      // 외곽선 버튼의 기본 테두리 색(강조 색)은 유지한다.
+      expect(outlined.side, BorderSide(color: base.colorScheme.primary));
+      final ShapeBorder? text = shapeOf(btn.textButtonTheme.style);
+      expect(
+        (text as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(12),
+      );
+      // 배경·강조 색은 그대로다.
+      expect(btn.scaffoldBackgroundColor, base.scaffoldBackgroundColor);
+      expect(btn.colorScheme.primary, base.colorScheme.primary);
+
+      final ThemeData noDiv = withDividers(base, false);
+      expect(noDiv.dividerColor, Colors.transparent);
+      expect(noDiv.dividerTheme.color, Colors.transparent);
+      expect(noDiv.scaffoldBackgroundColor, base.scaffoldBackgroundColor);
+    }
+  });
+
+  test('presetNavBarHeight는 컴팩트만 64, 나머지 프리셋은 Material 기본 80이다', () {
+    expect(presetNavBarHeight(AppThemePreset.compact), 64);
+    for (final AppThemePreset p in AppThemePreset.values) {
+      if (p == AppThemePreset.compact) continue;
+      expect(presetNavBarHeight(p), 80);
+    }
+  });
+
+  testWidgets('앱은 내비 바 높이·버튼 모서리·구분선 설정을 라이트/다크 테마에 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'navBarHeight': 72.0,
+      'buttonRadius': 12.0,
+      'showDividers': false,
+    });
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    expect(app().theme!.navigationBarTheme.height, 72);
+    expect(app().darkTheme!.navigationBarTheme.height, 72);
+    ShapeBorder? shapeOf(ButtonStyle? s) =>
+        s?.shape?.resolve(<WidgetState>{});
+    final ShapeBorder? filled =
+        shapeOf(app().theme!.filledButtonTheme.style);
+    expect(
+      (filled as RoundedRectangleBorder).borderRadius,
+      BorderRadius.circular(12),
+    );
+    expect(
+      (shapeOf(app().darkTheme!.elevatedButtonTheme.style)
+              as RoundedRectangleBorder)
+          .borderRadius,
+      BorderRadius.circular(12),
+    );
+    expect(app().theme!.dividerColor, Colors.transparent);
+    expect(app().darkTheme!.dividerTheme.color, Colors.transparent);
+  });
+
+  testWidgets('설정 화면에서 내비 바 높이·버튼 모서리·구분선을 바꾼다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    // 프리셋 기본 토글을 껐다가 켠다.
+    expect(find.byKey(const Key('nav_height_preset_toggle')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('nav_height_preset_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.navBarHeight, presetNavBarHeight(AppThemePreset.classic));
+    expect(find.byKey(const Key('nav_height_slider')), findsOneWidget);
+    SettingsSliderRow navH() =>
+        tester.widget(find.byKey(const Key('nav_height_slider')));
+    navH().onChanged!(72);
+    await tester.pump();
+    expect(SettingsStore.instance.navBarHeight, 72);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('nav_height_slider')),
+        matching: find.text('72dp'),
+      ),
+      findsOneWidget,
+    );
+
+    // 버튼 모서리: 기본 토글을 끄고 슬라이더로 바꾼다.
+    await tester.tap(find.byKey(const Key('button_radius_default_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.buttonRadius, defaultButtonRadius);
+    SettingsSliderRow btnR() =>
+        tester.widget(find.byKey(const Key('button_radius_slider')));
+    btnR().onChanged!(12);
+    await tester.pump();
+    expect(SettingsStore.instance.buttonRadius, 12);
+
+    // 구분선 토글을 끈다.
+    expect(find.byKey(const Key('dividers_toggle')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('dividers_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.showDividers, isFalse);
+  });
 }

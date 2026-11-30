@@ -163,6 +163,15 @@ class SettingsStore extends ChangeNotifier {
   /// UI 밀도(VisualDensity 수평·수직, -2~2). 0이 기본(현재 모습).
   double _density = 0;
 
+  /// 내비게이션 바 높이(-1 = 프리셋 기본값, 56~96).
+  double _navBarHeight = -1;
+
+  /// 버튼 모서리 둥글기(-1 = 기본값, 0~28).
+  double _buttonRadius = -1;
+
+  /// 구분선 표시 여부. 기본 켜짐(현재 모습).
+  bool _showDividers = true;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -385,6 +394,15 @@ class SettingsStore extends ChangeNotifier {
 
   /// UI 밀도(-2~2, [setDensity]로 조절). 0이면 현재 모습.
   double get density => _density;
+
+  /// 내비게이션 바 높이(-1이면 프리셋 기본값).
+  double get navBarHeight => _navBarHeight;
+
+  /// 버튼 모서리 둥글기(-1이면 기본값).
+  double get buttonRadius => _buttonRadius;
+
+  /// 구분선 표시 여부.
+  bool get showDividers => _showDividers;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -641,6 +659,9 @@ class SettingsStore extends ChangeNotifier {
     s._seedLightness = _seedLightnessVal(p.getDouble('seedLightness'));
     s._iconScale = _iconScaleVal(p.getDouble('iconScale'));
     s._density = _densityVal(p.getDouble('density'));
+    s._navBarHeight = _navBarHeightVal(p.getDouble('navBarHeight'));
+    s._buttonRadius = _buttonRadiusVal(p.getDouble('buttonRadius'));
+    s._showDividers = p.getBool('showDividers') ?? true;
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -889,6 +910,18 @@ class SettingsStore extends ChangeNotifier {
   static double _densityVal(double? v) {
     if (v == null || !v.isFinite) return 0;
     return v.clamp(-2.0, 2.0);
+  }
+
+  /// 내비게이션 바 높이를 -1 또는 56~96으로 자른다(비정상 값은 -1 = 프리셋 기본값).
+  static double _navBarHeightVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(56, 96);
+  }
+
+  /// 버튼 모서리를 -1 또는 0~28로 자른다(비정상 값은 -1 = 기본값).
+  static double _buttonRadiusVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(0, 28);
   }
 
   /// 전체(모든 탭) 라벨 글자 배율.
@@ -1220,6 +1253,32 @@ class SettingsStore extends ChangeNotifier {
     final double next = _densityVal(v);
     if (_density == next) return;
     _density = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 내비게이션 바 높이를 정한다(-1 = 프리셋 기본값, 56~96·즉시 적용·저장).
+  void setNavBarHeight(double v) {
+    final double next = _navBarHeightVal(v);
+    if (_navBarHeight == next) return;
+    _navBarHeight = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 버튼 모서리 둥글기를 정한다(-1 = 기본값, 0~28·즉시 적용·저장).
+  void setButtonRadius(double v) {
+    final double next = _buttonRadiusVal(v);
+    if (_buttonRadius == next) return;
+    _buttonRadius = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 구분선 표시를 켜고 끈다(즉시 적용·저장).
+  void setShowDividers(bool v) {
+    if (_showDividers == v) return;
+    _showDividers = v;
     _persist();
     notifyListeners();
   }
@@ -1678,6 +1737,9 @@ class SettingsStore extends ChangeNotifier {
       p.setDouble('seedLightness', _seedLightness);
       p.setDouble('iconScale', _iconScale);
       p.setDouble('density', _density);
+      p.setDouble('navBarHeight', _navBarHeight);
+      p.setDouble('buttonRadius', _buttonRadius);
+      p.setBool('showDividers', _showDividers);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);
