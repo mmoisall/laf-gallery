@@ -154,6 +154,15 @@ class SettingsStore extends ChangeNotifier {
   /// 터치 스플래시(리플) 효과 사용 여부. 기본 켜짐(현재 모습).
   bool _ripple = true;
 
+  /// 강조 색의 명도(밝기) 배율(0.7~1.3). 1.0이 기본(현재 모습).
+  double _seedLightness = 1;
+
+  /// 아이콘 크기 배율(0.8~1.3). 1.0이 기본(현재 모습).
+  double _iconScale = 1;
+
+  /// UI 밀도(VisualDensity 수평·수직, -2~2). 0이 기본(현재 모습).
+  double _density = 0;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -367,6 +376,15 @@ class SettingsStore extends ChangeNotifier {
 
   /// 터치 스플래시(리플) 효과 사용 여부.
   bool get ripple => _ripple;
+
+  /// 강조 색 명도(밝기) 배율([setSeedLightness]로 조절). 1.0이면 원래 색.
+  double get seedLightness => _seedLightness;
+
+  /// 아이콘 크기 배율([setIconScale]로 조절). 1.0이면 원래 크기.
+  double get iconScale => _iconScale;
+
+  /// UI 밀도(-2~2, [setDensity]로 조절). 0이면 현재 모습.
+  double get density => _density;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -620,6 +638,9 @@ class SettingsStore extends ChangeNotifier {
         : 0;
     s._bgTint = _bgTintVal(p.getDouble('bgTint'));
     s._ripple = p.getBool('ripple') ?? true;
+    s._seedLightness = _seedLightnessVal(p.getDouble('seedLightness'));
+    s._iconScale = _iconScaleVal(p.getDouble('iconScale'));
+    s._density = _densityVal(p.getDouble('density'));
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -850,6 +871,24 @@ class SettingsStore extends ChangeNotifier {
   static double _bgTintVal(double? v) {
     if (v == null || !v.isFinite || v <= 0) return 0;
     return v.clamp(0, 0.12);
+  }
+
+  /// 강조 색 명도를 0.7~1.3으로 자른다(비정상 값은 1 = 원래 색).
+  static double _seedLightnessVal(double? v) {
+    if (v == null || !v.isFinite) return 1;
+    return v.clamp(0.7, 1.3);
+  }
+
+  /// 아이콘 크기 배율을 0.8~1.3으로 자른다(비정상 값은 1 = 원래 크기).
+  static double _iconScaleVal(double? v) {
+    if (v == null || !v.isFinite) return 1;
+    return v.clamp(0.8, 1.3);
+  }
+
+  /// UI 밀도를 -2~2로 자른다(비정상 값은 0 = 현재 모습).
+  static double _densityVal(double? v) {
+    if (v == null || !v.isFinite) return 0;
+    return v.clamp(-2.0, 2.0);
   }
 
   /// 전체(모든 탭) 라벨 글자 배율.
@@ -1154,6 +1193,33 @@ class SettingsStore extends ChangeNotifier {
   void setRipple(bool v) {
     if (_ripple == v) return;
     _ripple = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 강조 색 명도(밝기)를 정한다(0.7~1.3, 1.0=원래 색·즉시 적용·저장).
+  void setSeedLightness(double v) {
+    final double next = _seedLightnessVal(v);
+    if (_seedLightness == next) return;
+    _seedLightness = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 아이콘 크기 배율을 정한다(0.8~1.3, 1.0=원래 크기·즉시 적용·저장).
+  void setIconScale(double v) {
+    final double next = _iconScaleVal(v);
+    if (_iconScale == next) return;
+    _iconScale = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// UI 밀도를 정한다(-2~2, 0=현재 모습·즉시 적용·저장).
+  void setDensity(double v) {
+    final double next = _densityVal(v);
+    if (_density == next) return;
+    _density = next;
     _persist();
     notifyListeners();
   }
@@ -1609,6 +1675,9 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('navLabel', _navLabel);
       p.setDouble('bgTint', _bgTint);
       p.setBool('ripple', _ripple);
+      p.setDouble('seedLightness', _seedLightness);
+      p.setDouble('iconScale', _iconScale);
+      p.setDouble('density', _density);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

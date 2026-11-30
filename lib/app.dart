@@ -37,10 +37,13 @@ class LafGalleryApp extends StatelessWidget {
         final double? cardElevation = SettingsStore.instance.cardElevation >= 0
             ? SettingsStore.instance.cardElevation
             : null;
-        // 강조 색에 채도 배율을 곱한다(1.0이면 원래 색 그대로).
-        final Color seed = scaleSeedSaturation(
-          seedColorAt(SettingsStore.instance.themeSeed),
-          SettingsStore.instance.seedSaturation,
+        // 강조 색에 채도·명도 배율을 곱한다(1.0이면 원래 색 그대로).
+        final Color seed = scaleSeedLightness(
+          scaleSeedSaturation(
+            seedColorAt(SettingsStore.instance.themeSeed),
+            SettingsStore.instance.seedSaturation,
+          ),
+          SettingsStore.instance.seedLightness,
         );
         ThemeData lightTheme = buildLightTheme(
           SettingsStore.instance.themePreset,
@@ -74,6 +77,14 @@ class LafGalleryApp extends StatelessWidget {
         final bool ripple = SettingsStore.instance.ripple;
         lightTheme = withRipple(lightTheme, ripple);
         darkTheme = withRipple(darkTheme, ripple);
+        // 아이콘 크기를 배율로 키운다(1.0이 기본 = 현재 모습).
+        final double iconScale = SettingsStore.instance.iconScale;
+        lightTheme = withIconScale(lightTheme, iconScale);
+        darkTheme = withIconScale(darkTheme, iconScale);
+        // UI 밀도를 맞춘다(0이 기본 = 현재 모습).
+        final double density = SettingsStore.instance.density;
+        lightTheme = withDensity(lightTheme, density);
+        darkTheme = withDensity(darkTheme, density);
         final ThemeMode themeMode = SettingsStore.instance.themeMode;
         final bool themeAnimation = SettingsStore.instance.themeAnimation;
         return MaterialApp(

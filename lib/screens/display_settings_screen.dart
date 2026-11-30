@@ -142,9 +142,12 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
               final AppThemePreset? v = await _showThemePresetSheet(
                 context,
                 selected: s.themePreset,
-                seed: scaleSeedSaturation(
-                  seedColorAt(s.themeSeed),
-                  s.seedSaturation,
+                seed: scaleSeedLightness(
+                  scaleSeedSaturation(
+                    seedColorAt(s.themeSeed),
+                    s.seedSaturation,
+                  ),
+                  s.seedLightness,
                 ),
                 cardRadius: s.cardRadius >= 0 ? s.cardRadius : null,
                 cardElevation: s.cardElevation >= 0 ? s.cardElevation : null,
@@ -331,6 +334,47 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         sliderLabel: tr('배경 틴트'),
         hint: tr('배경을 강조 색으로 살짝 물들입니다. 0%가 원래 배경입니다.'),
         onChanged: s.setBgTint,
+      ),
+      SettingsSliderRow(
+        key: const Key('seed_lightness_slider'),
+        icon: Icons.brightness_6_outlined,
+        title: tr('강조 색 밝기'),
+        valueText: '${(s.seedLightness * 100).round()}%',
+        value: s.seedLightness,
+        min: 0.7,
+        max: 1.3,
+        divisions: 12,
+        sliderLabel: tr('강조 색 밝기'),
+        hint: tr('강조 색의 밝기를 조절합니다. 100%가 원래 색입니다.'),
+        onChanged: s.setSeedLightness,
+      ),
+      SettingsSliderRow(
+        key: const Key('icon_scale_slider'),
+        icon: Icons.photo_size_select_small_outlined,
+        title: tr('아이콘 크기'),
+        valueText: '${(s.iconScale * 100).round()}%',
+        value: s.iconScale,
+        min: 0.8,
+        max: 1.3,
+        divisions: 10,
+        sliderLabel: tr('아이콘 크기'),
+        hint: tr('앱 안의 모든 아이콘 크기를 키우거나 줄입니다. 100%가 원래 크기입니다.'),
+        onChanged: s.setIconScale,
+      ),
+      SettingsSliderRow(
+        key: const Key('density_slider'),
+        icon: Icons.density_medium_outlined,
+        title: tr('UI 밀도'),
+        valueText: s.density == 0
+            ? tr('기본')
+            : (s.density > 0 ? '+${s.density}' : '${s.density}'),
+        value: s.density,
+        min: -2,
+        max: 2,
+        divisions: 8,
+        sliderLabel: tr('UI 밀도'),
+        hint: tr('목록과 버튼의 여백을 조밀하게(-) 또는 여유롭게(+) 합니다. 0이 현재 모습입니다.'),
+        onChanged: s.setDensity,
       ),
     ];
   }

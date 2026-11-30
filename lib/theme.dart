@@ -56,6 +56,14 @@ Color scaleSeedSaturation(Color seed, double sat) {
   return hsl.withSaturation((hsl.saturation * sat).clamp(0.0, 1.0)).toColor();
 }
 
+/// 시드 색의 명도(밝기)를 [light]배로 조절한다(1.0 = 원래 색).
+/// 색조·채도는 그대로 둔다.
+Color scaleSeedLightness(Color seed, double light) {
+  if (light == 1) return seed;
+  final HSLColor hsl = HSLColor.fromColor(seed);
+  return hsl.withLightness((hsl.lightness * light).clamp(0.0, 1.0)).toColor();
+}
+
 /// 내비게이션 바·레일의 선택 표시(인디케이터) 모양.
 enum NavIndicatorShape {
   /// 알약(현재 기본 모습).
@@ -157,6 +165,27 @@ ThemeData withBackgroundTint(ThemeData t, Color seed, double tint) {
 /// 터치 스플래시(리플) 효과를 켜고 끈다. 켜짐(기본)이면 테마를 그대로 돌려 현재 모습을 유지한다.
 ThemeData withRipple(ThemeData t, bool enabled) =>
     enabled ? t : t.copyWith(splashFactory: NoSplash.splashFactory);
+
+/// 아이콘 크기를 [scale]배로 키운다(1.0이 기본 = 현재 모습).
+/// 일반 아이콘 테마와 주요 아이콘 테마에 같은 배율을 적용한다.
+ThemeData withIconScale(ThemeData t, double scale) {
+  if (scale == 1) return t;
+  return t.copyWith(
+    iconTheme: t.iconTheme.copyWith(size: (t.iconTheme.size ?? 24) * scale),
+    primaryIconTheme: t.primaryIconTheme.copyWith(
+      size: (t.primaryIconTheme.size ?? 24) * scale,
+    ),
+  );
+}
+
+/// UI 밀도(VisualDensity)를 [d]로 맞춘다(0이 기본 = 현재 모습).
+/// 수평·수직 축에 같은 값을 적용한다.
+ThemeData withDensity(ThemeData t, double d) {
+  if (d == 0) return t;
+  return t.copyWith(
+    visualDensity: VisualDensity(horizontal: d, vertical: d),
+  );
+}
 
 /// 앱 테마 프리셋.
 ///

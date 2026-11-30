@@ -182,6 +182,15 @@ const Map<String, String> _en = <String, String>{
   '터치 효과(리플)': 'Touch ripple',
   '탭할 때 퍼지는 물결 효과를 켜고 끕니다.':
       'Toggles the spreading ripple effect when tapping.',
+  '강조 색 밝기': 'Accent brightness',
+  '강조 색의 밝기를 조절합니다. 100%가 원래 색입니다.':
+      'Adjusts the brightness of the accent color. 100% is the original color.',
+  '아이콘 크기': 'Icon size',
+  '앱 안의 모든 아이콘 크기를 키우거나 줄입니다. 100%가 원래 크기입니다.':
+      'Scales every icon in the app. 100% is the original size.',
+  'UI 밀도': 'UI density',
+  '목록과 버튼의 여백을 조밀하게(-) 또는 여유롭게(+) 합니다. 0이 현재 모습입니다.':
+      'Makes list and button spacing tighter (-) or roomier (+). 0 is the current look.',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

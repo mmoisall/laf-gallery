@@ -1175,4 +1175,173 @@ void main() {
     await tester.pump();
     expect(SettingsStore.instance.ripple, isFalse);
   });
+
+  test('명도·아이콘 크기·밀도 설정을 저장·복원하고 범위를 자른다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.seedLightness, 1);
+    expect(SettingsStore.instance.iconScale, 1);
+    expect(SettingsStore.instance.density, 0);
+
+    // 같은 값이면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setDensity(0);
+    expect(notified, 0, reason: '같은 값은 알림 없음');
+
+    SettingsStore.instance.setSeedLightness(0.8);
+    SettingsStore.instance.setIconScale(1.2);
+    SettingsStore.instance.setDensity(-1.5);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('seedLightness'), 0.8);
+    expect(prefs.getDouble('iconScale'), 1.2);
+    expect(prefs.getDouble('density'), -1.5);
+
+    await _initStores(<String, Object>{'seedLightness': 0.7});
+    expect(SettingsStore.instance.seedLightness, 0.7);
+    await _initStores(<String, Object>{'seedLightness': 99.0});
+    expect(SettingsStore.instance.seedLightness, 1.3);
+    await _initStores(<String, Object>{'seedLightness': 0.1});
+    expect(SettingsStore.instance.seedLightness, 0.7);
+    await _initStores(<String, Object>{'iconScale': 5.0});
+    expect(SettingsStore.instance.iconScale, 1.3);
+    await _initStores(<String, Object>{'iconScale': 0.1});
+    expect(SettingsStore.instance.iconScale, 0.8);
+    await _initStores(<String, Object>{'density': 9.0});
+    expect(SettingsStore.instance.density, 2);
+    await _initStores(<String, Object>{'density': -9.0});
+    expect(SettingsStore.instance.density, -2);
+  });
+
+  test('scaleSeedLightness는 명도만 배율로 바꾸고 1.0이면 원래 색 그대로다', () {
+    const Color seed = Color(0xFF6750A4);
+    expect(scaleSeedLightness(seed, 1), seed);
+    final HSLColor hsl = HSLColor.fromColor(seed);
+    final HSLColor half = HSLColor.fromColor(scaleSeedLightness(seed, 0.5));
+    expect(half.lightness, closeTo(hsl.lightness * 0.5, 1e-9));
+    // 색조·채도는 8비트 RGB 왕복 오차 안에서만 달라진다.
+    expect(half.hue, closeTo(hsl.hue, 2.0));
+    expect(half.saturation, closeTo(hsl.saturation, 0.01));
+    // 아주 큰 배수는 명도 1.0으로 잘려 흰색이 된다.
+    expect(HSLColor.fromColor(scaleSeedLightness(seed, 2)).lightness,
+        closeTo(hsl.lightness * 2, 1e-9));
+    expect(scaleSeedLightness(seed, 99), const Color(0xFFFFFFFF));
+  });
+
+  test('withIconScale은 1.0이면 테마 그대로, 배율을 아이콘 크기에 반영한다', () {
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData base = buildLightTheme(p);
+      expect(withIconScale(base, 1), base);
+      final ThemeData scaled = withIconScale(base, 1.2);
+      expect(scaled.iconTheme.size, (base.iconTheme.size ?? 24) * 1.2);
+      expect(
+        scaled.primaryIconTheme.size,
+        (base.primaryIconTheme.size ?? 24) * 1.2,
+      );
+      // 색·배경은 그대로다.
+      expect(scaled.scaffoldBackgroundColor, base.scaffoldBackgroundColor);
+      expect(scaled.colorScheme.primary, base.colorScheme.primary);
+    }
+  });
+
+  test('withDensity는 0이면 테마 그대로, 값을 수평·수직 밀도에 반영한다', () {
+    final ThemeData base = buildLightTheme();
+    expect(withDensity(base, 0), base);
+    final ThemeData dense = withDensity(base, -2);
+    expect(dense.visualDensity.horizontal, -2);
+    expect(dense.visualDensity.vertical, -2);
+    expect(withDensity(base, 1.5).visualDensity.horizontal, 1.5);
+    expect(withDensity(base, 1.5).visualDensity.vertical, 1.5);
+    expect(dense.scaffoldBackgroundColor, base.scaffoldBackgroundColor);
+  });
+
+  testWidgets('앱은 명도·아이콘 크기·밀도 설정을 라이트/다크 테마에 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'seedLightness': 0.8,
+      'iconScale': 1.2,
+      'density': -1.5,
+    });
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    final Color expectedSeed = scaleSeedLightness(
+      scaleSeedSaturation(
+        seedColorAt(SettingsStore.instance.themeSeed),
+        SettingsStore.instance.seedSaturation,
+      ),
+      0.8,
+    );
+    final ThemeData baseLight = buildLightTheme(
+      SettingsStore.instance.themePreset,
+      expectedSeed,
+    );
+    final ThemeData baseDark = buildDarkTheme(
+      SettingsStore.instance.themePreset,
+      expectedSeed,
+    );
+    expect(app().theme!.colorScheme.primary, baseLight.colorScheme.primary);
+    expect(app().darkTheme!.colorScheme.primary, baseDark.colorScheme.primary);
+    expect(
+      app().theme!.iconTheme.size,
+      (baseLight.iconTheme.size ?? 24) * 1.2,
+    );
+    expect(
+      app().darkTheme!.primaryIconTheme.size,
+      (baseDark.primaryIconTheme.size ?? 24) * 1.2,
+    );
+    expect(app().theme!.visualDensity.horizontal, -1.5);
+    expect(app().darkTheme!.visualDensity.vertical, -1.5);
+  });
+
+  testWidgets('설정 화면에서 강조 색 밝기·아이콘 크기·밀도를 바꾼다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    // 강조 색 밝기 슬라이더.
+    expect(find.byKey(const Key('seed_lightness_slider')), findsOneWidget);
+    SettingsSliderRow light() =>
+        tester.widget(find.byKey(const Key('seed_lightness_slider')));
+    expect(light().value, 1);
+    light().onChanged!(0.8);
+    await tester.pump();
+    expect(SettingsStore.instance.seedLightness, 0.8);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('seed_lightness_slider')),
+        matching: find.text('80%'),
+      ),
+      findsOneWidget,
+    );
+
+    // 아이콘 크기 슬라이더.
+    expect(find.byKey(const Key('icon_scale_slider')), findsOneWidget);
+    SettingsSliderRow icons() =>
+        tester.widget(find.byKey(const Key('icon_scale_slider')));
+    icons().onChanged!(1.2);
+    await tester.pump();
+    expect(SettingsStore.instance.iconScale, 1.2);
+
+    // 밀도 슬라이더.
+    expect(find.byKey(const Key('density_slider')), findsOneWidget);
+    SettingsSliderRow density() =>
+        tester.widget(find.byKey(const Key('density_slider')));
+    expect(density().value, 0);
+    density().onChanged!(-1.5);
+    await tester.pump();
+    expect(SettingsStore.instance.density, -1.5);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('density_slider')),
+        matching: find.text('-1.5'),
+      ),
+      findsOneWidget,
+    );
+  });
 }
