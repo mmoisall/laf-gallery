@@ -1,5 +1,13 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-30 10:22 테마 버전 작업 (1.140.0+170, 커밋 178be48)
+
+- **앱바 높이 슬라이더(48~96dp, 프리셋 기본값 토글)**: `appBarHeight` 저장(-1=프리셋 기본값). `withAppBarHeight`로 `appBarTheme.toolbarHeight`만 변경. 프리셋 기본값은 Material 기본(`defaultAppBarHeight`). 라이트/다크 모두 적용.
+- **앱바 제목 크기 슬라이더(16~30sp, 프리셋 기본값 토글)**: `appBarTitleSize` 저장(-1=프리셋 기본값). `withAppBarTitleSize`로 `appBarTheme.titleTextStyle.fontSize`만 변경. 프리셋 기본은 컴팩트 19, 나머지 22(`presetAppBarTitleSize`). 라이트/다크 모두 적용.
+- **카드 테두리 표시 토글(기본 꺼짐=현재 모습)**: `cardBorder` 저장. `withCardBorder`가 켜지면 카드·대화 상자 모양에 `outlineVariant` 테두리를 추가(기존 테두리 선은 유지). 라이트/다크 모두 적용.
+- 화면 설정 퀵 그리드에 카드 테두리 토글, 슬라이더에 앱바 높이·앱바 제목 크기 추가(ko/en 문구 포함).
+- 검증: `flutter test --concurrency=1` **698/698 통과**, `flutter analyze` 15건(기존 경고와 동일). MuMu 11 실기 미실시.
+
 ## 2026-11-30 10:09 테마 버전 작업 (1.139.0+169, 커밋 095cdce)
 
 - **내비게이션 바 높이 슬라이더(48~96dp, 프리셋 기본값 토글)**: `navBarHeight` 저장(-1=프리셋 기본값). `withNavBarHeight`로 `navigationBarTheme.height`만 변경. 프리셋 기본 높이는 컴팩트만 64, 나머지 Material 기본 80(`presetNavBarHeight`). 라이트/다크 모두 적용.
