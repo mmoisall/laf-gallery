@@ -1,5 +1,11 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-30 09:40 테마 버전 작업 (1.136.0+166, 커밋 b20411d)
+
+- **카드 그림자(입체감) 설정(0~8, 프리셋 기본값 토글)**: `cardElevation` 저장(-1=프리셋 기본값). `_withCardElevation`으로 카드·대화 상자 `elevation`만 변경(모양·테두리 유지). 프리셋 기본 그림자는 classic/compact/highContrast=0(현재 모습 유지), soft=2, vivid=4. 앱 라이트/다크 테마와 프리셋 선택 시트 미리보기(boxShadow)에 모두 반영.
+- 화면 설정 퀵 그리드에 `카드 그림자 프리셋 기본값` 토글, 슬라이더(0~8) 추가(ko/en 문구 포함). 아이콘은 `Icons.shadow_outlined`가 이 Flutter 버전에 없어 `filter_none_outlined` 사용.
+- 검증: `flutter test --concurrency=1` **676/676 통과**, `flutter analyze` 15건(기존 경고와 동일). MuMu 11 실기 미실시.
+
 ## 2026-11-30 09:41 테마 버전 작업 (1.135.0+165, 커밋 9a8ffd5)
 
 - **강조 색 채도 슬라이더(40~160%, 기본 100%)**: `seedSaturation` 저장. 시드 색을 HSL로 변환해 채도만 배율 조정(`scaleSeedSaturation`, 색조·명도 유지). 앱의 라이트/다크 테마와 프리셋 선택 시트 미리보기에 모두 반영.
