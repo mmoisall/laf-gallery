@@ -1,5 +1,13 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-30 10:40 테마 버전 작업 (1.141.0+171, 커밋 a91baa5)
+
+- **내비게이션 라벨 글자 크기 배율 슬라이더(70~130%, 기본 100%)**: `navLabelScale` 저장. `withNavLabelScale`로 내비게이션 바 `labelTextStyle`과 내비게이션 레일 선택/미선택 라벨 스타일의 `fontSize`만 배율 적용. 라이트/다크 모두 적용.
+- **슬라이더 트랙 높이 슬라이더(2~8dp, 기본 4dp=현재 모습)**: `sliderTrackHeight` 저장. `withSliderTrackHeight`로 `sliderTheme.trackHeight`만 변경(`defaultSliderTrackHeight`=4). 라이트/다크 모두 적용.
+- **카드 바깥 여백 배율 슬라이더(80~130%, 기본 100%)**: `cardMarginScale` 저장. `withCardMarginScale`로 `cardTheme.margin`(EdgeInsets)을 배율 적용, 카드 색·모양 유지(Material 기본 여백 4dp). 라이트/다크 모두 적용.
+- 화면 설정 슬라이더에 세 항목 추가(ko/en 문구 포함).
+- 검증: `flutter test --concurrency=1` **702/702 통과**, `flutter analyze` 15건(기존 경고와 동일). MuMu 11 실기 미실시.
+
 ## 2026-11-30 10:22 테마 버전 작업 (1.140.0+170, 커밋 178be48)
 
 - **앱바 높이 슬라이더(48~96dp, 프리셋 기본값 토글)**: `appBarHeight` 저장(-1=프리셋 기본값). `withAppBarHeight`로 `appBarTheme.toolbarHeight`만 변경. 프리셋 기본값은 Material 기본(`defaultAppBarHeight`). 라이트/다크 모두 적용.
