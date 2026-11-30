@@ -1512,4 +1512,168 @@ void main() {
     await tester.pump();
     expect(SettingsStore.instance.showDividers, isFalse);
   });
+
+  test('앱바 높이·앱바 제목 크기·카드 테두리 설정을 저장·복원하고 범위를 자른다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.appBarHeight, -1);
+    expect(SettingsStore.instance.appBarTitleSize, -1);
+    expect(SettingsStore.instance.cardBorder, isFalse);
+
+    // 같은 값이면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setAppBarHeight(-1);
+    expect(notified, 0, reason: '같은 값은 알림 없음');
+
+    SettingsStore.instance.setAppBarHeight(72);
+    SettingsStore.instance.setAppBarTitleSize(26);
+    SettingsStore.instance.setCardBorder(true);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('appBarHeight'), 72);
+    expect(prefs.getDouble('appBarTitleSize'), 26);
+    expect(prefs.getBool('cardBorder'), isTrue);
+
+    await _initStores(<String, Object>{'appBarHeight': 64.0});
+    expect(SettingsStore.instance.appBarHeight, 64);
+    await _initStores(<String, Object>{'appBarHeight': 999.0});
+    expect(SettingsStore.instance.appBarHeight, 96);
+    await _initStores(<String, Object>{'appBarHeight': 10.0});
+    expect(SettingsStore.instance.appBarHeight, 48);
+    await _initStores(<String, Object>{'appBarHeight': -5.0});
+    expect(SettingsStore.instance.appBarHeight, -1);
+    await _initStores(<String, Object>{'appBarTitleSize': 20.0});
+    expect(SettingsStore.instance.appBarTitleSize, 20);
+    await _initStores(<String, Object>{'appBarTitleSize': 99.0});
+    expect(SettingsStore.instance.appBarTitleSize, 30);
+    await _initStores(<String, Object>{'appBarTitleSize': 1.0});
+    expect(SettingsStore.instance.appBarTitleSize, 16);
+    await _initStores(<String, Object>{'appBarTitleSize': -3.0});
+    expect(SettingsStore.instance.appBarTitleSize, -1);
+    await _initStores(<String, Object>{'cardBorder': true});
+    expect(SettingsStore.instance.cardBorder, isTrue);
+  });
+
+  test('withAppBarHeight·withAppBarTitleSize·withCardBorder는 기본값이면 테마 그대로다', () {
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData base = buildLightTheme(p);
+      // 음수(-1)나 꺼짐(false)은 프리셋 기본을 그대로 쓴다.
+      expect(withAppBarHeight(base, -1), base);
+      expect(withAppBarTitleSize(base, -1), base);
+      expect(withCardBorder(base, false), base);
+
+      final ThemeData taller = withAppBarHeight(base, 72);
+      expect(taller.appBarTheme.toolbarHeight, 72);
+      expect(taller.scaffoldBackgroundColor, base.scaffoldBackgroundColor);
+
+      final ThemeData titled = withAppBarTitleSize(base, 26);
+      expect(titled.appBarTheme.titleTextStyle?.fontSize, 26);
+      // 제목 색은 기존 스타일을 유지한다.
+      expect(
+        titled.appBarTheme.titleTextStyle?.color,
+        base.appBarTheme.titleTextStyle?.color,
+      );
+
+      final ThemeData bordered = withCardBorder(base, true);
+      final ShapeBorder? shape = bordered.cardTheme.shape;
+      expect(shape, isA<RoundedRectangleBorder>());
+      final BorderSide side = (shape! as RoundedRectangleBorder).side;
+      // 이미 테두리가 있던 프리셋(고대비)은 기존 선 색을 유지한다.
+      final BorderSide baseSide =
+          (base.cardTheme.shape! as RoundedRectangleBorder).side;
+      if (baseSide == BorderSide.none) {
+        expect(side.color, base.colorScheme.outlineVariant);
+      } else {
+        expect(side, baseSide);
+      }
+      // 모양(둥글기)과 배경 색은 그대로다.
+      expect(
+        (shape as RoundedRectangleBorder).borderRadius,
+        (base.cardTheme.shape! as RoundedRectangleBorder).borderRadius,
+      );
+      expect(bordered.cardTheme.color, base.cardTheme.color);
+    }
+  });
+
+  test('presetAppBarHeight는 모두 Material 기본 56, presetAppBarTitleSize는 컴팩트만 19다', () {
+    for (final AppThemePreset p in AppThemePreset.values) {
+      expect(presetAppBarHeight(p), 56);
+      expect(presetAppBarTitleSize(p), p == AppThemePreset.compact ? 19 : 22);
+    }
+  });
+
+  testWidgets('앱은 앱바 높이·제목 크기·카드 테두리 설정을 라이트/다크 테마에 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'appBarHeight': 72.0,
+      'appBarTitleSize': 26.0,
+      'cardBorder': true,
+    });
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+
+    expect(app().theme!.appBarTheme.toolbarHeight, 72);
+    expect(app().darkTheme!.appBarTheme.toolbarHeight, 72);
+    expect(app().theme!.appBarTheme.titleTextStyle?.fontSize, 26);
+    expect(app().darkTheme!.appBarTheme.titleTextStyle?.fontSize, 26);
+    final ShapeBorder? shape = app().theme!.cardTheme.shape;
+    expect(shape, isA<RoundedRectangleBorder>());
+    expect(
+      (shape! as RoundedRectangleBorder).side.color,
+      app().theme!.colorScheme.outlineVariant,
+    );
+    expect(
+      (app().darkTheme!.cardTheme.shape! as RoundedRectangleBorder)
+          .side
+          .color,
+      app().darkTheme!.colorScheme.outlineVariant,
+    );
+  });
+
+  testWidgets('설정 화면에서 앱바 높이·제목 크기·카드 테두리를 바꾼다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    // 앱바 높이: 프리셋 기본 토글을 껐다가 켠다.
+    expect(find.byKey(const Key('appbar_height_preset_toggle')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('appbar_height_preset_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.appBarHeight, presetAppBarHeight(AppThemePreset.classic));
+
+    SettingsSliderRow appH() =>
+        tester.widget(find.byKey(const Key('appbar_height_slider')));
+    appH().onChanged!(72);
+    await tester.pump();
+    expect(SettingsStore.instance.appBarHeight, 72);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('appbar_height_slider')),
+        matching: find.text('72dp'),
+      ),
+      findsOneWidget,
+    );
+
+    // 앱바 제목 크기: 기본 토글을 끄고 슬라이더로 바꾼다.
+    await tester.tap(find.byKey(const Key('appbar_title_preset_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.appBarTitleSize, presetAppBarTitleSize(AppThemePreset.classic));
+    SettingsSliderRow appT() =>
+        tester.widget(find.byKey(const Key('appbar_title_slider')));
+    appT().onChanged!(26);
+    await tester.pump();
+    expect(SettingsStore.instance.appBarTitleSize, 26);
+
+    // 카드 테두리 토글을 켠다.
+    expect(find.byKey(const Key('card_border_toggle')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('card_border_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.cardBorder, isTrue);
+  });
 }

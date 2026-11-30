@@ -203,6 +203,17 @@ const Map<String, String> _en = <String, String>{
   '구분선 표시': 'Show dividers',
   '목록과 설정 항목 사이의 가로 선을 표시합니다.':
       'Shows horizontal lines between list and settings items.',
+  '앱바 높이 프리셋 기본값': 'Preset app bar height',
+  '앱바 높이': 'App bar height',
+  '상단 앱 바의 높이를 조절합니다.': 'Adjusts the height of the top app bar.',
+  '앱바 제목 크기 프리셋 기본값': 'Preset app bar title size',
+  '켜져 있으면 선택한 테마 스타일의 기본 제목 크기를 따릅니다.':
+      'When on, follows the default title size of the selected theme style.',
+  '앱바 제목 크기': 'App bar title size',
+  '상단 앱 바 제목 글자 크기를 조절합니다.':
+      'Adjusts the title text size of the top app bar.',
+  '카드 테두리 표시': 'Show card borders',
+  '카드에 옅은 테두리 선을 표시합니다.': 'Shows a subtle outline around cards.',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

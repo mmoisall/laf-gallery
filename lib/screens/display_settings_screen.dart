@@ -236,6 +236,39 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             onTap: () => s.setShowDividers(!s.showDividers),
           ),
           SettingsQuickToggle(
+            key: const Key('appbar_height_preset_toggle'),
+            icon: Icons.vertical_align_top_outlined,
+            title: tr('앱바 높이 프리셋 기본값'),
+            value: s.appBarHeight < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.appBarHeight < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 기본 높이를 따릅니다.'),
+            onTap: () => s.setAppBarHeight(
+              // 꺼질 때는 현재 프리셋의 기본 높이로 시작해 모습이 뛰지 않게 한다.
+              s.appBarHeight < 0 ? presetAppBarHeight(s.themePreset) : -1,
+            ),
+          ),
+          SettingsQuickToggle(
+            key: const Key('appbar_title_preset_toggle'),
+            icon: Icons.title_outlined,
+            title: tr('앱바 제목 크기 프리셋 기본값'),
+            value: s.appBarTitleSize < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.appBarTitleSize < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 기본 제목 크기를 따릅니다.'),
+            onTap: () => s.setAppBarTitleSize(
+              // 꺼질 때는 현재 프리셋의 기본 크기로 시작해 모습이 뛰지 않게 한다.
+              s.appBarTitleSize < 0 ? presetAppBarTitleSize(s.themePreset) : -1,
+            ),
+          ),
+          SettingsQuickToggle(
+            key: const Key('card_border_toggle'),
+            icon: Icons.check_box_outline_blank,
+            title: tr('카드 테두리 표시'),
+            value: s.cardBorder ? tr('켜짐') : tr('꺼짐'),
+            on: s.cardBorder,
+            info: tr('카드에 옅은 테두리 선을 표시합니다.'),
+            onTap: () => s.setCardBorder(!s.cardBorder),
+          ),
+          SettingsQuickToggle(
             key: const Key('dark_amoled_toggle'),
             icon: Icons.contrast_outlined,
             title: tr('다크 모드 완전한 검정'),
@@ -442,6 +475,42 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         sliderLabel: tr('버튼 모서리 둥글기'),
         hint: tr('버튼의 모서리 둥글기를 조절합니다.'),
         onChanged: s.buttonRadius < 0 ? null : s.setButtonRadius,
+      ),
+      SettingsSliderRow(
+        key: const Key('appbar_height_slider'),
+        icon: Icons.vertical_align_top_outlined,
+        title: tr('앱바 높이'),
+        valueText: s.appBarHeight < 0
+            ? tr('프리셋 기본')
+            : '${s.appBarHeight.round()}dp',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.appBarHeight < 0
+            ? presetAppBarHeight(s.themePreset)
+            : s.appBarHeight,
+        min: 48,
+        max: 96,
+        divisions: 12,
+        sliderLabel: tr('앱바 높이'),
+        hint: tr('상단 앱 바의 높이를 조절합니다.'),
+        onChanged: s.appBarHeight < 0 ? null : s.setAppBarHeight,
+      ),
+      SettingsSliderRow(
+        key: const Key('appbar_title_slider'),
+        icon: Icons.title_outlined,
+        title: tr('앱바 제목 크기'),
+        valueText: s.appBarTitleSize < 0
+            ? tr('프리셋 기본')
+            : '${s.appBarTitleSize.round()}',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.appBarTitleSize < 0
+            ? presetAppBarTitleSize(s.themePreset)
+            : s.appBarTitleSize,
+        min: 16,
+        max: 30,
+        divisions: 14,
+        sliderLabel: tr('앱바 제목 크기'),
+        hint: tr('상단 앱 바 제목 글자 크기를 조절합니다.'),
+        onChanged: s.appBarTitleSize < 0 ? null : s.setAppBarTitleSize,
       ),
     ];
   }

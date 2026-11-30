@@ -97,6 +97,21 @@ class LafGalleryApp extends StatelessWidget {
         final bool showDividers = SettingsStore.instance.showDividers;
         lightTheme = withDividers(lightTheme, showDividers);
         darkTheme = withDividers(darkTheme, showDividers);
+
+        // 앱 바 높이를 맞춘다(-1이면 프리셋 기본 = 현재 모습).
+        final double appBarHeight = SettingsStore.instance.appBarHeight;
+        lightTheme = withAppBarHeight(lightTheme, appBarHeight);
+        darkTheme = withAppBarHeight(darkTheme, appBarHeight);
+
+        // 앱 바 제목 글자 크기를 맞춘다(-1이면 프리셋 기본 = 현재 모습).
+        final double appBarTitleSize = SettingsStore.instance.appBarTitleSize;
+        lightTheme = withAppBarTitleSize(lightTheme, appBarTitleSize);
+        darkTheme = withAppBarTitleSize(darkTheme, appBarTitleSize);
+
+        // 카드 테두리 표시를 켠다(기본 꺼짐 = 현재 모습).
+        final bool cardBorder = SettingsStore.instance.cardBorder;
+        lightTheme = withCardBorder(lightTheme, cardBorder);
+        darkTheme = withCardBorder(darkTheme, cardBorder);
         final ThemeMode themeMode = SettingsStore.instance.themeMode;
         final bool themeAnimation = SettingsStore.instance.themeAnimation;
         return MaterialApp(

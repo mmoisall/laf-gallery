@@ -172,6 +172,15 @@ class SettingsStore extends ChangeNotifier {
   /// 구분선 표시 여부. 기본 켜짐(현재 모습).
   bool _showDividers = true;
 
+  /// 앱 바 높이(-1 = 프리셋 기본값, 48~96).
+  double _appBarHeight = -1;
+
+  /// 앱 바 제목 글자 크기(-1 = 프리셋 기본값, 16~30).
+  double _appBarTitleSize = -1;
+
+  /// 카드 테두리 표시 여부. 기본 꺼짐(현재 모습).
+  bool _cardBorder = false;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -403,6 +412,15 @@ class SettingsStore extends ChangeNotifier {
 
   /// 구분선 표시 여부.
   bool get showDividers => _showDividers;
+
+  /// 앱 바 높이(-1이면 프리셋 기본값).
+  double get appBarHeight => _appBarHeight;
+
+  /// 앱 바 제목 글자 크기(-1이면 프리셋 기본값).
+  double get appBarTitleSize => _appBarTitleSize;
+
+  /// 카드 테두리 표시 여부.
+  bool get cardBorder => _cardBorder;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -662,6 +680,9 @@ class SettingsStore extends ChangeNotifier {
     s._navBarHeight = _navBarHeightVal(p.getDouble('navBarHeight'));
     s._buttonRadius = _buttonRadiusVal(p.getDouble('buttonRadius'));
     s._showDividers = p.getBool('showDividers') ?? true;
+    s._appBarHeight = _appBarHeightVal(p.getDouble('appBarHeight'));
+    s._appBarTitleSize = _appBarTitleSizeVal(p.getDouble('appBarTitleSize'));
+    s._cardBorder = p.getBool('cardBorder') ?? false;
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -922,6 +943,18 @@ class SettingsStore extends ChangeNotifier {
   static double _buttonRadiusVal(double? v) {
     if (v == null || !v.isFinite || v < 0) return -1;
     return v.clamp(0, 28);
+  }
+
+  /// 앱 바 높이를 -1 또는 48~96으로 자른다(비정상 값은 -1 = 프리셋 기본값).
+  static double _appBarHeightVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(48, 96);
+  }
+
+  /// 앱 바 제목 크기를 -1 또는 16~30으로 자른다(비정상 값은 -1 = 프리셋 기본값).
+  static double _appBarTitleSizeVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(16, 30);
   }
 
   /// 전체(모든 탭) 라벨 글자 배율.
@@ -1279,6 +1312,32 @@ class SettingsStore extends ChangeNotifier {
   void setShowDividers(bool v) {
     if (_showDividers == v) return;
     _showDividers = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 앱 바 높이를 정한다(-1 = 프리셋 기본값, 48~96·즉시 적용·저장).
+  void setAppBarHeight(double v) {
+    final double next = _appBarHeightVal(v);
+    if (_appBarHeight == next) return;
+    _appBarHeight = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 앱 바 제목 글자 크기를 정한다(-1 = 프리셋 기본값, 16~30·즉시 적용·저장).
+  void setAppBarTitleSize(double v) {
+    final double next = _appBarTitleSizeVal(v);
+    if (_appBarTitleSize == next) return;
+    _appBarTitleSize = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 카드 테두리 표시를 켜고 끈다(즉시 적용·저장).
+  void setCardBorder(bool v) {
+    if (_cardBorder == v) return;
+    _cardBorder = v;
     _persist();
     notifyListeners();
   }
@@ -1740,6 +1799,9 @@ class SettingsStore extends ChangeNotifier {
       p.setDouble('navBarHeight', _navBarHeight);
       p.setDouble('buttonRadius', _buttonRadius);
       p.setBool('showDividers', _showDividers);
+      p.setDouble('appBarHeight', _appBarHeight);
+      p.setDouble('appBarTitleSize', _appBarTitleSize);
+      p.setBool('cardBorder', _cardBorder);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

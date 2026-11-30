@@ -252,6 +252,58 @@ ThemeData withDividers(ThemeData t, bool show) => show
         dividerTheme: t.dividerTheme.copyWith(color: Colors.transparent),
       );
 
+/// Material 3 기본 앱 바 높이(프리셋이 앱 바 높이를 건드리지 않아 공통 기본값).
+const double defaultAppBarHeight = 56;
+
+/// 내비게이션 바 높이와 달리 모든 프리셋이 Material 기본(56)을 쓰므로 프리셋별 기본값은 같다.
+double presetAppBarHeight(AppThemePreset p) => defaultAppBarHeight;
+
+/// 앱 바(툴바) 높이를 [h]로 맞춘다. 음수면 프리셋 기본값을 그대로 쓴다(현재 모습).
+ThemeData withAppBarHeight(ThemeData t, double h) {
+  if (h < 0) return t;
+  return t.copyWith(appBarTheme: t.appBarTheme.copyWith(toolbarHeight: h));
+}
+
+/// 프리셋이 기본으로 쓰는 앱 바 제목 글자 크기(설정 화면에서 프리셋 기본값 표시에 쓴다).
+/// 컴팩트만 19로 줄이고 나머지는 22를 쓴다.
+double presetAppBarTitleSize(AppThemePreset p) =>
+    p == AppThemePreset.compact ? 19 : 22;
+
+/// 앱 바 제목 글자 크기를 [s]로 맞춘다. 음수면 프리셋 기본값을 그대로 쓴다(현재 모습).
+ThemeData withAppBarTitleSize(ThemeData t, double s) {
+  if (s < 0) return t;
+  final TextStyle? title = t.appBarTheme.titleTextStyle;
+  return t.copyWith(
+    appBarTheme: t.appBarTheme.copyWith(
+      titleTextStyle: (title ?? TextStyle(color: t.colorScheme.onSurface))
+          .copyWith(fontSize: s),
+    ),
+  );
+}
+
+/// 카드에 옅은 테두리 선을 표시한다. 꺼짐(기본)이면 테마를 그대로 돌려 현재 모습을 유지한다.
+/// 이미 테두리가 있는 모양(고대비 프리셋 등)은 기존 선 색을 그대로 쓴다.
+ThemeData withCardBorder(ThemeData t, bool show) {
+  if (!show) return t;
+  ShapeBorder bordered(ShapeBorder? s) {
+    if (s is RoundedRectangleBorder) {
+      return RoundedRectangleBorder(
+        borderRadius: s.borderRadius,
+        side: s.side == BorderSide.none
+            ? BorderSide(color: t.colorScheme.outlineVariant)
+            : s.side,
+      );
+    }
+    return RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(presetCardRadius(AppThemePreset.classic)),
+      side: BorderSide(color: t.colorScheme.outlineVariant),
+    );
+  }
+  return t.copyWith(
+    cardTheme: t.cardTheme.copyWith(shape: bordered(t.cardTheme.shape)),
+  );
+}
+
 /// 앱 테마 프리셋.
 ///
 /// [classic]은 지금까지의 기본 모습 그대로다(호환 보존). 변형 프리셋은
