@@ -136,6 +136,12 @@ class SettingsStore extends ChangeNotifier {
   /// 다크 모드에서 배경을 완전한 검정(AMOLED)으로 쓸지 여부. 기본 꺼짐.
   bool _darkAmoled = false;
 
+  /// 강조 색(시드) 채도 배율(0.4~1.6). 1.0이 기본(원래 색).
+  double _seedSaturation = 1;
+
+  /// 내비게이션 바·레일 인디케이터 모양([NavIndicatorShape] 인덱스). 0=알약.
+  int _navIndicator = 0;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -321,6 +327,17 @@ class SettingsStore extends ChangeNotifier {
 
   /// 다크 모드 완전한 검정(AMOLED) 배경 사용 여부.
   bool get darkAmoled => _darkAmoled;
+
+  /// 강조 색 채도 배율([setSeedSaturation]로 조절). 1.0이면 원래 색.
+  double get seedSaturation => _seedSaturation;
+
+  /// 내비게이션 바·레일 인디케이터 모양.
+  NavIndicatorShape get navIndicatorShape {
+    final int len = NavIndicatorShape.values.length;
+    return NavIndicatorShape.values[(_navIndicator < 0 || _navIndicator >= len)
+        ? 0
+        : _navIndicator];
+  }
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -559,6 +576,13 @@ class SettingsStore extends ChangeNotifier {
     s._themeAnimation = p.getBool('themeAnimation') ?? false;
     s._cardRadius = _cardRadiusVal(p.getDouble('cardRadius'));
     s._darkAmoled = p.getBool('darkAmoled') ?? false;
+    s._seedSaturation = _seedSatVal(p.getDouble('seedSaturation'));
+    final int savedNavIndicator = p.getInt('navIndicator') ?? 0;
+    s._navIndicator =
+        savedNavIndicator >= 0 &&
+            savedNavIndicator < NavIndicatorShape.values.length
+        ? savedNavIndicator
+        : 0;
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -771,6 +795,12 @@ class SettingsStore extends ChangeNotifier {
   static double _cardRadiusVal(double? v) {
     if (v == null || !v.isFinite || v < 0) return -1;
     return v.clamp(0, 28);
+  }
+
+  /// 강조 색 채도 배율을 0.4~1.6으로 자른다(비정상 값은 1 = 원래 색).
+  static double _seedSatVal(double? v) {
+    if (v == null || !v.isFinite || v <= 0) return 1;
+    return v.clamp(0.4, 1.6);
   }
 
   /// 전체(모든 탭) 라벨 글자 배율.
@@ -1033,6 +1063,23 @@ class SettingsStore extends ChangeNotifier {
   void setDarkAmoled(bool v) {
     if (_darkAmoled == v) return;
     _darkAmoled = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 강조 색(시드) 채도를 정한다(0.4~1.6배, 1.0=원래 색·즉시 적용·저장).
+  void setSeedSaturation(double v) {
+    final double next = _seedSatVal(v);
+    if (_seedSaturation == next) return;
+    _seedSaturation = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 내비게이션 바·레일 인디케이터 모양을 바꾼다(즉시 적용·저장).
+  void setNavIndicatorShape(NavIndicatorShape v) {
+    if (_navIndicator == v.index) return;
+    _navIndicator = v.index;
     _persist();
     notifyListeners();
   }
@@ -1473,6 +1520,8 @@ class SettingsStore extends ChangeNotifier {
       p.setBool('themeAnimation', _themeAnimation);
       p.setDouble('cardRadius', _cardRadius);
       p.setBool('darkAmoled', _darkAmoled);
+      p.setDouble('seedSaturation', _seedSaturation);
+      p.setInt('navIndicator', _navIndicator);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

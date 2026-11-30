@@ -33,20 +33,29 @@ class LafGalleryApp extends StatelessWidget {
         final double? cardRadius = SettingsStore.instance.cardRadius >= 0
             ? SettingsStore.instance.cardRadius
             : null;
-        final ThemeData lightTheme = buildLightTheme(
-          SettingsStore.instance.themePreset,
+        // 강조 색에 채도 배율을 곱한다(1.0이면 원래 색 그대로).
+        final Color seed = scaleSeedSaturation(
           seedColorAt(SettingsStore.instance.themeSeed),
+          SettingsStore.instance.seedSaturation,
+        );
+        ThemeData lightTheme = buildLightTheme(
+          SettingsStore.instance.themePreset,
+          seed,
           cardRadius,
         );
         ThemeData darkTheme = buildDarkTheme(
           SettingsStore.instance.themePreset,
-          seedColorAt(SettingsStore.instance.themeSeed),
+          seed,
           cardRadius,
         );
         // 완전한 검정(AMOLED) 설정이 켜져 있으면 다크 테마 배경만 검정으로 바꾼다.
         if (SettingsStore.instance.darkAmoled) {
           darkTheme = amoledDarkTheme(darkTheme);
         }
+        // 내비게이션 바·레일 인디케이터 모양을 적용한다(알약이 기본 = 현재 모습).
+        final NavIndicatorShape navShape = SettingsStore.instance.navIndicatorShape;
+        lightTheme = withNavIndicatorShape(lightTheme, navShape);
+        darkTheme = withNavIndicatorShape(darkTheme, navShape);
         final ThemeMode themeMode = SettingsStore.instance.themeMode;
         final bool themeAnimation = SettingsStore.instance.themeAnimation;
         return MaterialApp(

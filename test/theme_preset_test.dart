@@ -392,7 +392,11 @@ void main() {
     await tester.pump();
 
     expect(find.byKey(const Key('ui_text_scale_slider')), findsOneWidget);
-    expect(find.text('100%'), findsOneWidget);
+    Finder pct(String t) => find.descendant(
+      of: find.byKey(const Key('ui_text_scale_slider')),
+      matching: find.text(t),
+    );
+    expect(pct('100%'), findsOneWidget);
     final Slider slider = tester.widget<Slider>(
       find.descendant(
         of: find.byKey(const Key('ui_text_scale_slider')),
@@ -402,7 +406,7 @@ void main() {
     slider.onChanged!(1.25);
     await tester.pump();
     expect(SettingsStore.instance.uiTextScale, 1.25);
-    expect(find.text('125%'), findsOneWidget);
+    expect(pct('125%'), findsOneWidget);
   });
 
   testWidgets('앱 전체 글자 배율이 시스템 글자 크기 제한에 곱해진다', (
@@ -707,5 +711,154 @@ void main() {
     await tester.tap(find.byKey(const Key('dark_amoled_toggle')));
     await tester.pump();
     expect(SettingsStore.instance.darkAmoled, isTrue);
+  });
+
+  test('강조 색 채도 설정을 저장·복원하고 범위를 자른다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.seedSaturation, 1);
+
+    // 같은 값이면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setSeedSaturation(1);
+    expect(notified, 0, reason: '같은 값은 알림 없음');
+
+    SettingsStore.instance.setSeedSaturation(1.2);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('seedSaturation'), 1.2);
+
+    await _initStores(<String, Object>{'seedSaturation': 0.1});
+    expect(SettingsStore.instance.seedSaturation, 0.4);
+    await _initStores(<String, Object>{'seedSaturation': 99.0});
+    expect(SettingsStore.instance.seedSaturation, 1.6);
+    await _initStores(<String, Object>{'seedSaturation': 0.8});
+    expect(SettingsStore.instance.seedSaturation, 0.8);
+  });
+
+  test('scaleSeedSaturation은 채도만 바꾸고 색조는 유지한다', () {
+    const Color seed = Color(0xFF3D6BFF);
+    // 1.0이면 원래 색 그대로다.
+    expect(scaleSeedSaturation(seed, 1), seed);
+    // 0이면 무채색, 2배 이상은 1로 클램프된다.
+    expect(HSLColor.fromColor(scaleSeedSaturation(seed, 0)).saturation, 0);
+    expect(HSLColor.fromColor(scaleSeedSaturation(seed, 2)).saturation, 1);
+    // 색조·명도는 유지된다.
+    final HSLColor base = HSLColor.fromColor(seed);
+    final HSLColor half = HSLColor.fromColor(scaleSeedSaturation(seed, 0.5));
+    expect(half.hue, moreOrLessEquals(base.hue, epsilon: 0.5));
+    // RGB 양자화 때문에 명도는 소폭만 달라진다.
+    expect(half.lightness, moreOrLessEquals(base.lightness, epsilon: 0.01));
+    expect(half.saturation, moreOrLessEquals(base.saturation * 0.5, epsilon: 0.01));
+  });
+
+  test('내비게이션 인디케이터 모양 설정을 저장·복원한다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.navIndicatorShape, NavIndicatorShape.pill);
+
+    SettingsStore.instance.setNavIndicatorShape(NavIndicatorShape.square);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getInt('navIndicator'), NavIndicatorShape.square.index);
+
+    await _initStores(<String, Object>{'navIndicator': 1});
+    expect(SettingsStore.instance.navIndicatorShape, NavIndicatorShape.rounded);
+    await _initStores(<String, Object>{'navIndicator': 99});
+    expect(SettingsStore.instance.navIndicatorShape, NavIndicatorShape.pill);
+    await _initStores(<String, Object>{'navIndicator': -1});
+    expect(SettingsStore.instance.navIndicatorShape, NavIndicatorShape.pill);
+  });
+
+  test('withNavIndicatorShape은 내비바·레일 인디케이터만 바꾼다', () {
+    double radiusOf(ShapeBorder? s) =>
+        ((s! as RoundedRectangleBorder).borderRadius as BorderRadius).topLeft.x;
+
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData base = buildDarkTheme(p);
+      final ThemeData sq = withNavIndicatorShape(base, NavIndicatorShape.square);
+      expect(sq.navigationBarTheme.indicatorShape, isA<RoundedRectangleBorder>());
+      expect(radiusOf(sq.navigationBarTheme.indicatorShape), 0);
+      expect(radiusOf(sq.navigationRailTheme.indicatorShape), 0);
+      expect(sq.cardTheme.color, base.cardTheme.color);
+      expect(sq.scaffoldBackgroundColor, base.scaffoldBackgroundColor);
+      final ThemeData pill = withNavIndicatorShape(base, NavIndicatorShape.pill);
+      expect(pill.navigationBarTheme.indicatorShape, isA<StadiumBorder>());
+      final ThemeData rounded = withNavIndicatorShape(
+        base,
+        NavIndicatorShape.rounded,
+      );
+      expect(
+        rounded.navigationBarTheme.indicatorShape,
+        isA<RoundedRectangleBorder>(),
+      );
+      expect(radiusOf(rounded.navigationBarTheme.indicatorShape), 12);
+    }
+  });
+
+  testWidgets('앱은 채도와 인디케이터 모양을 라이트/다크 테마에 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'seedSaturation': 0.5,
+      'navIndicator': NavIndicatorShape.square.index,
+      'themeMode': ThemeMode.dark.index,
+    });
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    final Color baseSeed = seedColorAt(SettingsStore.instance.themeSeed);
+    final Color expectedSeed = scaleSeedSaturation(baseSeed, 0.5);
+    expect(app().theme!.colorScheme.primary, ColorScheme.fromSeed(
+      seedColor: expectedSeed,
+      brightness: Brightness.light,
+    ).primary);
+    expect(app().darkTheme!.colorScheme.primary, ColorScheme.fromSeed(
+      seedColor: expectedSeed,
+      brightness: Brightness.dark,
+    ).primary);
+    expect(
+      app().theme!.navigationBarTheme.indicatorShape,
+      isA<RoundedRectangleBorder>(),
+    );
+    expect(
+      ((app().theme!.navigationBarTheme.indicatorShape!
+              as RoundedRectangleBorder)
+          .borderRadius as BorderRadius)
+          .topLeft
+          .x,
+      0,
+    );
+    expect(
+      app().darkTheme!.navigationRailTheme.indicatorShape,
+      isA<RoundedRectangleBorder>(),
+    );
+  });
+
+  testWidgets('설정 화면에서 강조 색 채도와 내비게이션 표시 모양을 바꾼다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    // 채도 슬라이더로 값을 바꾼다.
+    expect(find.byKey(const Key('seed_saturation_slider')), findsOneWidget);
+    SettingsSliderRow slider() =>
+        tester.widget(find.byKey(const Key('seed_saturation_slider')));
+    expect(slider().value, 1);
+    slider().onChanged!(0.8);
+    await tester.pump();
+    expect(SettingsStore.instance.seedSaturation, 0.8);
+
+    // 내비게이션 표시 모양 선택 시트를 연다.
+    expect(find.byKey(const Key('nav_indicator_choice')), findsOneWidget);
+    expect(find.text('내비게이션 표시 모양'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('nav_indicator_choice')));
+    await tester.pumpAndSettle();
+    expect(find.text('알약'), findsWidgets);
+    await tester.tap(find.text('사각형').last);
+    await tester.pumpAndSettle();
+    expect(SettingsStore.instance.navIndicatorShape, NavIndicatorShape.square);
   });
 }

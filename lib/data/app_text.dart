@@ -155,6 +155,15 @@ const Map<String, String> _en = <String, String>{
   '다크 모드 완전한 검정': 'Pure black in dark mode',
   '다크 모드에서 배경을 완전한 검정으로 바꿔 OLED 화면의 배터리를 아낍니다.':
       'Uses a pure black background in dark mode to save battery on OLED screens.',
+  '강조 색 채도': 'Accent saturation',
+  '강조 색의 선명도를 조절합니다. 100%가 원래 색입니다.':
+      'Adjusts how vivid the accent color is. 100% is the original color.',
+  '내비게이션 표시 모양': 'Navigation indicator shape',
+  '아래 탭 바와 옆 레일의 선택 표시 모양입니다.':
+      'Shape of the selected indicator on the bottom tab bar and side rail.',
+  '알약': 'Pill',
+  '둥근 사각형': 'Rounded',
+  '사각형': 'Square',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

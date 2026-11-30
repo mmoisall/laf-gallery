@@ -142,7 +142,10 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
               final AppThemePreset? v = await _showThemePresetSheet(
                 context,
                 selected: s.themePreset,
-                seed: seedColorAt(s.themeSeed),
+                seed: scaleSeedSaturation(
+                  seedColorAt(s.themeSeed),
+                  s.seedSaturation,
+                ),
                 cardRadius: s.cardRadius >= 0 ? s.cardRadius : null,
               );
               if (v != null) s.setThemePreset(v);
@@ -191,6 +194,26 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             info: tr('다크 모드에서 배경을 완전한 검정으로 바꿔 OLED 화면의 배터리를 아낍니다.'),
             onTap: () => s.setDarkAmoled(!s.darkAmoled),
           ),
+          SettingsQuickChoice(
+            key: const Key('nav_indicator_choice'),
+            icon: Icons.navigation_outlined,
+            title: tr('내비게이션 표시 모양'),
+            value: navIndicatorShapeLabel(s.navIndicatorShape),
+            info: tr('아래 탭 바와 옆 레일의 선택 표시 모양입니다.'),
+            onTap: () async {
+              final NavIndicatorShape? v =
+                  await showSettingsChoiceSheet<NavIndicatorShape>(
+                    context,
+                    title: tr('내비게이션 표시 모양'),
+                    selected: s.navIndicatorShape,
+                    options: <(NavIndicatorShape, String)>[
+                      for (final NavIndicatorShape v in NavIndicatorShape.values)
+                        (v, navIndicatorShapeLabel(v)),
+                    ],
+                  );
+              if (v != null) s.setNavIndicatorShape(v);
+            },
+          ),
         ],
       ),
       SettingsSliderRow(
@@ -221,6 +244,19 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         sliderLabel: tr('카드 모서리 둥글기'),
         hint: tr('카드·대화 상자·바텀시트 모서리의 둥글기를 조절합니다.'),
         onChanged: s.cardRadius < 0 ? null : s.setCardRadius,
+      ),
+      SettingsSliderRow(
+        key: const Key('seed_saturation_slider'),
+        icon: Icons.water_drop_outlined,
+        title: tr('강조 색 채도'),
+        valueText: '${(s.seedSaturation * 100).round()}%',
+        value: s.seedSaturation,
+        min: 0.4,
+        max: 1.6,
+        divisions: 12,
+        sliderLabel: tr('강조 색 채도'),
+        hint: tr('강조 색의 선명도를 조절합니다. 100%가 원래 색입니다.'),
+        onChanged: s.setSeedSaturation,
       ),
     ];
   }

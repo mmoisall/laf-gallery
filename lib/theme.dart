@@ -49,6 +49,47 @@ String seedColorLabel(int i) {
   return tr(names[i % names.length]);
 }
 
+/// 시드 색의 채도를 [sat]배로 조절한다(1.0 = 원래 색, 0에 가까울수록 무채색).
+/// 색조·명도는 그대로 둔다.
+Color scaleSeedSaturation(Color seed, double sat) {
+  final HSLColor hsl = HSLColor.fromColor(seed);
+  return hsl.withSaturation((hsl.saturation * sat).clamp(0.0, 1.0)).toColor();
+}
+
+/// 내비게이션 바·레일의 선택 표시(인디케이터) 모양.
+enum NavIndicatorShape {
+  /// 알약(현재 기본 모습).
+  pill,
+
+  /// 둥근 사각형.
+  rounded,
+
+  /// 각진 사각형.
+  square,
+}
+
+/// 인디케이터 모양 표시 이름(설정 화면·선택 시트에서 쓴다).
+String navIndicatorShapeLabel(NavIndicatorShape v) => switch (v) {
+  NavIndicatorShape.pill => tr('알약'),
+  NavIndicatorShape.rounded => tr('둥근 사각형'),
+  NavIndicatorShape.square => tr('사각형'),
+};
+
+/// 내비게이션 바·레일의 인디케이터 모양을 바꾼다(알약이 기본 = 현재 모습).
+ThemeData withNavIndicatorShape(ThemeData t, NavIndicatorShape shape) {
+  final ShapeBorder border = switch (shape) {
+    NavIndicatorShape.pill => const StadiumBorder(),
+    NavIndicatorShape.rounded => RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    ),
+    NavIndicatorShape.square => const RoundedRectangleBorder(),
+  };
+  return t.copyWith(
+    navigationBarTheme: t.navigationBarTheme.copyWith(indicatorShape: border),
+    navigationRailTheme: t.navigationRailTheme.copyWith(indicatorShape: border),
+  );
+}
+
 /// 앱 테마 프리셋.
 ///
 /// [classic]은 지금까지의 기본 모습 그대로다(호환 보존). 변형 프리셋은
