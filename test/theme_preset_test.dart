@@ -2104,4 +2104,112 @@ void main() {
       findsOneWidget,
     );
   });
+
+  test('다이얼로그 모서리·스낵바 그림자·탭 라벨 배율을 저장·복원하고 범위를 자른다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.dialogRadius, -1);
+    expect(SettingsStore.instance.snackBarElevation, -1);
+    expect(SettingsStore.instance.tabLabelScale, 1);
+
+    // 같은 값이면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setDialogRadius(-1);
+    expect(notified, 0, reason: '같은 값은 알림 없음');
+
+    SettingsStore.instance.setDialogRadius(24);
+    SettingsStore.instance.setSnackBarElevation(8);
+    SettingsStore.instance.setTabLabelScale(1.2);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('dialogRadius'), 24);
+    expect(prefs.getDouble('snackBarElevation'), 8);
+    expect(prefs.getDouble('tabLabelScale'), 1.2);
+
+    await _initStores(<String, Object>{'dialogRadius': 99.0});
+    expect(SettingsStore.instance.dialogRadius, 36);
+    await _initStores(<String, Object>{'dialogRadius': -5.0});
+    expect(SettingsStore.instance.dialogRadius, -1);
+    await _initStores(<String, Object>{'snackBarElevation': 42.0});
+    expect(SettingsStore.instance.snackBarElevation, 12);
+    await _initStores(<String, Object>{'snackBarElevation': -2.0});
+    expect(SettingsStore.instance.snackBarElevation, -1);
+    await _initStores(<String, Object>{'tabLabelScale': 9.0});
+    expect(SettingsStore.instance.tabLabelScale, 1.3);
+    await _initStores(<String, Object>{'tabLabelScale': 0.1});
+    expect(SettingsStore.instance.tabLabelScale, 0.7);
+  });
+
+  test('withDialogRadius·withSnackBarElevation·withTabLabelScale은 기본값이면 테마 그대로다', () {
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData base = buildLightTheme(p);
+      expect(withDialogRadius(base, -1), base);
+      expect(withSnackBarElevation(base, -1), base);
+      expect(withTabLabelScale(base, 1), base);
+
+      final ShapeBorder ds = withDialogRadius(base, 20).dialogTheme.shape!;
+      expect(ds, isA<RoundedRectangleBorder>());
+      expect(
+        (ds as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(20),
+      );
+
+      final ThemeData sb = withSnackBarElevation(base, 8);
+      expect(sb.snackBarTheme.elevation, 8);
+      // 스낵바 모양·배경색 등 나머지 설정은 그대로다.
+      expect(sb.snackBarTheme.shape, base.snackBarTheme.shape);
+      expect(sb.snackBarTheme.backgroundColor, base.snackBarTheme.backgroundColor);
+
+      final ThemeData tb = withTabLabelScale(base, 1.2);
+      expect(tb.tabBarTheme.labelStyle!.fontSize, closeTo(14 * 1.2, 0.001));
+      expect(tb.tabBarTheme.unselectedLabelStyle!.fontSize, closeTo(12 * 1.2, 0.001));
+
+      // 프리셋 기본값 읽기가 sane하다.
+      expect(presetDialogRadius(p), greaterThanOrEqualTo(0));
+      expect(presetSnackBarElevation(p), greaterThanOrEqualTo(0));
+    }
+  });
+
+  testWidgets('앱은 다이얼로그 모서리·스낵바 그림자·탭 라벨 배율을 라이트/다크 테마에 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'dialogRadius': 20.0,
+      'snackBarElevation': 8.0,
+      'tabLabelScale': 1.2,
+    });
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    for (final ThemeData t in <ThemeData>[app().theme!, app().darkTheme!]) {
+      expect(
+        (t.dialogTheme.shape! as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(20),
+      );
+      expect(t.snackBarTheme.elevation, 8);
+      expect(t.tabBarTheme.labelStyle!.fontSize, closeTo(14 * 1.2, 0.001));
+    }
+  });
+
+  testWidgets('설정 화면에서 다이얼로그 모서리·스낵바 그림자·탭 라벨을 바꾼다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    // 프리셋 기본 토글을 끄면 값이 프리셋 기본으로 바뀌고 슬라이더가 활성화된다.
+    await tester.tap(find.byKey(const Key('dialog_radius_preset_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.dialogRadius, greaterThanOrEqualTo(0));
+    await tester.tap(find.byKey(const Key('snackbar_elevation_preset_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.snackBarElevation, greaterThanOrEqualTo(0));
+
+    expect(find.byKey(const Key('dialog_radius_slider')), findsOneWidget);
+    expect(find.byKey(const Key('snackbar_elevation_slider')), findsOneWidget);
+    expect(find.byKey(const Key('tab_label_scale_slider')), findsOneWidget);
+  });
 }

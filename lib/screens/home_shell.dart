@@ -559,7 +559,8 @@ class _TabButtonState extends State<_TabButton> {
               overflow: TextOverflow.ellipsis,
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 11,
+                // 설정의 탭 라벨 크기 배율을 반영한다(1.0이 기본 = 현재 모습).
+                fontSize: 11 * SettingsStore.instance.tabLabelScale,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 color: color,
               ),

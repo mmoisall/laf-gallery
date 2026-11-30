@@ -259,6 +259,21 @@ const Map<String, String> _en = <String, String>{
   '내비게이션 바 그림자': 'Nav bar shadow',
   '하단 내비게이션 바의 그림자(입체감) 크기입니다.':
       'Shadow (elevation) size of the bottom navigation bar.',
+  '다이얼로그 모서리 프리셋 기본값': 'Dialog preset corners',
+  '켜져 있으면 선택한 테마 스타일의 다이얼로그 기본 모서리를 따릅니다.':
+      'When on, follows the dialog default corners of the selected theme style.',
+  '다이얼로그 모서리 둥글기': 'Dialog corner radius',
+  '대화 상자(다이얼로그)의 모서리 둥글기를 조절합니다.':
+      'Adjusts the corner roundness of dialogs.',
+  '스낵바 그림자 프리셋 기본값': 'Snackbar shadow preset',
+  '켜져 있으면 선택한 테마 스타일의 기본 스낵바 그림자를 따릅니다.':
+      'When on, follows the default snackbar shadow of the selected theme style.',
+  '스낵바 그림자': 'Snackbar shadow',
+  '하단에 잠깐 나타나는 알림(스낵바)의 그림자(입체감) 크기입니다.':
+      'Shadow (elevation) size of the snackbar that briefly appears at the bottom.',
+  '탭 라벨 크기': 'Tab label size',
+  '상단 탭 바의 글자 크기를 조절합니다. 100%가 원래 크기입니다.':
+      'Adjusts the label text size of the top tab bar. 100% is the original size.',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

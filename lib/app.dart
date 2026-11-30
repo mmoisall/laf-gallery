@@ -118,6 +118,11 @@ class LafGalleryApp extends StatelessWidget {
         lightTheme = withNavLabelScale(lightTheme, navLabelScale);
         darkTheme = withNavLabelScale(darkTheme, navLabelScale);
 
+        // 탭 바 라벨 글자 크기를 배율로 키운다(1.0이 기본 = 현재 모습).
+        final double tabLabelScale = SettingsStore.instance.tabLabelScale;
+        lightTheme = withTabLabelScale(lightTheme, tabLabelScale);
+        darkTheme = withTabLabelScale(darkTheme, tabLabelScale);
+
         // 슬라이더 트랙 높이를 맞춘다(4가 기본 = 현재 모습).
         final double sliderTrackHeight = SettingsStore.instance.sliderTrackHeight;
         lightTheme = withSliderTrackHeight(lightTheme, sliderTrackHeight);
@@ -160,6 +165,15 @@ class LafGalleryApp extends StatelessWidget {
         final double navBarElevation = SettingsStore.instance.navBarElevation;
         lightTheme = withNavBarElevation(lightTheme, navBarElevation);
         darkTheme = withNavBarElevation(darkTheme, navBarElevation);
+
+        // 다이얼로그 모서리 둥글기와 스낵바 그림자를 맞춘다(-1이면 프리셋 기본값 = 현재 모습).
+        final double dialogRadius = SettingsStore.instance.dialogRadius;
+        lightTheme = withDialogRadius(lightTheme, dialogRadius);
+        darkTheme = withDialogRadius(darkTheme, dialogRadius);
+
+        final double snackBarElevation = SettingsStore.instance.snackBarElevation;
+        lightTheme = withSnackBarElevation(lightTheme, snackBarElevation);
+        darkTheme = withSnackBarElevation(darkTheme, snackBarElevation);
 
         final ThemeMode themeMode = SettingsStore.instance.themeMode;
         final bool themeAnimation = SettingsStore.instance.themeAnimation;

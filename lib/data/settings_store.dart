@@ -184,6 +184,9 @@ class SettingsStore extends ChangeNotifier {
   /// 내비게이션 라벨 글자 크기 배율(0.7~1.3). 1.0이 기본(현재 모습).
   double _navLabelScale = 1;
 
+  /// 상단 탭 바 라벨 글자 크기 배율(0.7~1.3). 1.0이 기본(현재 모습).
+  double _tabLabelScale = 1;
+
   /// 슬라이더 트랙 높이(2~8dp). 4가 기본(현재 모습).
   double _sliderTrackHeight = 4;
 
@@ -207,6 +210,12 @@ class SettingsStore extends ChangeNotifier {
 
   /// 내비게이션 바 그림자(0~8dp). -1이면 프리셋 기본값(현재 모습).
   double _navBarElevation = -1;
+
+  /// 다이얼로그 모서리 둥글기(0~36). -1이면 프리셋 기본값(현재 모습).
+  double _dialogRadius = -1;
+
+  /// 스낵바 그림자(0~12dp). -1이면 프리셋 기본값(현재 모습).
+  double _snackBarElevation = -1;
 
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
@@ -452,6 +461,9 @@ class SettingsStore extends ChangeNotifier {
   /// 내비게이션 라벨 글자 크기 배율([setNavLabelScale]로 조절). 1.0이면 원래 크기.
   double get navLabelScale => _navLabelScale;
 
+  /// 상단 탭 바 라벨 글자 크기 배율([setTabLabelScale]로 조절). 1.0이면 원래 크기.
+  double get tabLabelScale => _tabLabelScale;
+
   /// 슬라이더 트랙 높이([setSliderTrackHeight]로 조절). 4가 기본.
   double get sliderTrackHeight => _sliderTrackHeight;
 
@@ -475,6 +487,12 @@ class SettingsStore extends ChangeNotifier {
 
   /// 내비게이션 바 그림자(-1=프리셋 기본값).
   double get navBarElevation => _navBarElevation;
+
+  /// 다이얼로그 모서리 둥글기(-1=프리셋 기본값).
+  double get dialogRadius => _dialogRadius;
+
+  /// 스낵바 그림자(-1=프리셋 기본값).
+  double get snackBarElevation => _snackBarElevation;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -738,6 +756,7 @@ class SettingsStore extends ChangeNotifier {
     s._appBarTitleSize = _appBarTitleSizeVal(p.getDouble('appBarTitleSize'));
     s._cardBorder = p.getBool('cardBorder') ?? false;
     s._navLabelScale = _navLabelScaleVal(p.getDouble('navLabelScale'));
+    s._tabLabelScale = _tabLabelScaleVal(p.getDouble('tabLabelScale'));
     s._sliderTrackHeight = _sliderTrackHeightVal(
       p.getDouble('sliderTrackHeight'),
     );
@@ -750,6 +769,10 @@ class SettingsStore extends ChangeNotifier {
     s._chipRadius = _chipRadiusVal(p.getDouble('chipRadius'));
     s._bottomSheetRadius = _bottomSheetRadiusVal(p.getDouble('bottomSheetRadius'));
     s._navBarElevation = _navBarElevationVal(p.getDouble('navBarElevation'));
+    s._dialogRadius = _dialogRadiusVal(p.getDouble('dialogRadius'));
+    s._snackBarElevation = _snackBarElevationVal(
+      p.getDouble('snackBarElevation'),
+    );
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -1030,6 +1053,12 @@ class SettingsStore extends ChangeNotifier {
     return v.clamp(0.7, 1.3);
   }
 
+  /// 탭 라벨 글자 배율을 0.7~1.3으로 자른다(비정상 값은 1 = 원래 크기).
+  static double _tabLabelScaleVal(double? v) {
+    if (v == null || !v.isFinite) return 1;
+    return v.clamp(0.7, 1.3);
+  }
+
   /// 슬라이더 트랙 높이를 2~8로 자른다(비정상 값은 4 = 현재 모습).
   static double _sliderTrackHeightVal(double? v) {
     if (v == null || !v.isFinite) return 4;
@@ -1076,6 +1105,18 @@ class SettingsStore extends ChangeNotifier {
   static double _navBarElevationVal(double? v) {
     if (v == null || !v.isFinite || v < 0) return -1;
     return v.clamp(0, 8);
+  }
+
+  /// 다이얼로그 모서리 둥글기를 -1 또는 0~36으로 자른다(비정상 값은 -1 = 프리셋 기본값).
+  static double _dialogRadiusVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(0, 36);
+  }
+
+  /// 스낵바 그림자를 -1 또는 0~12로 자른다(비정상 값은 -1 = 프리셋 기본값).
+  static double _snackBarElevationVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(0, 12);
   }
 
   /// 전체(모든 탭) 라벨 글자 배율.
@@ -1472,6 +1513,15 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 상단 탭 바 라벨 글자 크기 배율을 정한다(0.7~1.3, 1.0=원래 크기·즉시 적용·저장).
+  void setTabLabelScale(double v) {
+    final double next = _tabLabelScaleVal(v);
+    if (_tabLabelScale == next) return;
+    _tabLabelScale = next;
+    _persist();
+    notifyListeners();
+  }
+
   /// 슬라이더 트랙 높이를 정한다(2~8, 4=현재 모습·즉시 적용·저장).
   void setSliderTrackHeight(double v) {
     final double next = _sliderTrackHeightVal(v);
@@ -1540,6 +1590,24 @@ class SettingsStore extends ChangeNotifier {
     final double next = _navBarElevationVal(v);
     if (_navBarElevation == next) return;
     _navBarElevation = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 다이얼로그 모서리 둥글기를 정한다(-1 = 프리셋 기본값, 0~36으로 제한·즉시 적용·저장).
+  void setDialogRadius(double v) {
+    final double next = _dialogRadiusVal(v);
+    if (_dialogRadius == next) return;
+    _dialogRadius = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 스낵바 그림자를 정한다(-1 = 프리셋 기본값, 0~12로 제한·즉시 적용·저장).
+  void setSnackBarElevation(double v) {
+    final double next = _snackBarElevationVal(v);
+    if (_snackBarElevation == next) return;
+    _snackBarElevation = next;
     _persist();
     notifyListeners();
   }
@@ -2005,6 +2073,7 @@ class SettingsStore extends ChangeNotifier {
       p.setDouble('appBarTitleSize', _appBarTitleSize);
       p.setBool('cardBorder', _cardBorder);
       p.setDouble('navLabelScale', _navLabelScale);
+      p.setDouble('tabLabelScale', _tabLabelScale);
       p.setDouble('sliderTrackHeight', _sliderTrackHeight);
       p.setDouble('cardMarginScale', _cardMarginScale);
       p.setDouble('snackBarRadius', _snackBarRadius);
@@ -2013,6 +2082,8 @@ class SettingsStore extends ChangeNotifier {
       p.setDouble('chipRadius', _chipRadius);
       p.setDouble('bottomSheetRadius', _bottomSheetRadius);
       p.setDouble('navBarElevation', _navBarElevation);
+      p.setDouble('dialogRadius', _dialogRadius);
+      p.setDouble('snackBarElevation', _snackBarElevation);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

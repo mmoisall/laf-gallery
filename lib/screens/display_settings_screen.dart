@@ -336,6 +336,32 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             ),
           ),
           SettingsQuickToggle(
+            key: const Key('dialog_radius_preset_toggle'),
+            icon: Icons.rectangle_outlined,
+            title: tr('다이얼로그 모서리 프리셋 기본값'),
+            value: s.dialogRadius < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.dialogRadius < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 다이얼로그 기본 모서리를 따릅니다.'),
+            onTap: () => s.setDialogRadius(
+              // 꺼질 때는 현재 프리셋의 기본 모서리로 시작해 모습이 뛰지 않게 한다.
+              s.dialogRadius < 0 ? presetDialogRadius(s.themePreset) : -1,
+            ),
+          ),
+          SettingsQuickToggle(
+            key: const Key('snackbar_elevation_preset_toggle'),
+            icon: Icons.mode_comment_outlined,
+            title: tr('스낵바 그림자 프리셋 기본값'),
+            value: s.snackBarElevation < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.snackBarElevation < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 기본 스낵바 그림자를 따릅니다.'),
+            onTap: () => s.setSnackBarElevation(
+              // 꺼질 때는 현재 프리셋의 기본 그림자로 시작해 모습이 뛰지 않게 한다.
+              s.snackBarElevation < 0
+                  ? presetSnackBarElevation(s.themePreset)
+                  : -1,
+            ),
+          ),
+          SettingsQuickToggle(
             key: const Key('card_border_toggle'),
             icon: Icons.check_box_outline_blank,
             title: tr('카드 테두리 표시'),
@@ -602,6 +628,19 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         onChanged: s.setNavLabelScale,
       ),
       SettingsSliderRow(
+        key: const Key('tab_label_scale_slider'),
+        icon: Icons.text_fields,
+        title: tr('탭 라벨 크기'),
+        valueText: '${(s.tabLabelScale * 100).round()}%',
+        value: s.tabLabelScale,
+        min: 0.7,
+        max: 1.3,
+        divisions: 12,
+        sliderLabel: tr('탭 라벨 크기'),
+        hint: tr('상단 탭 바의 글자 크기를 조절합니다. 100%가 원래 크기입니다.'),
+        onChanged: s.setTabLabelScale,
+      ),
+      SettingsSliderRow(
         key: const Key('slider_track_height_slider'),
         icon: Icons.linear_scale,
         title: tr('슬라이더 트랙 높이'),
@@ -730,6 +769,38 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         sliderLabel: tr('내비게이션 바 그림자'),
         hint: tr('하단 내비게이션 바의 그림자(입체감) 크기입니다.'),
         onChanged: s.navBarElevation < 0 ? null : s.setNavBarElevation,
+      ),
+      SettingsSliderRow(
+        key: const Key('dialog_radius_slider'),
+        icon: Icons.rectangle_outlined,
+        title: tr('다이얼로그 모서리 둥글기'),
+        valueText: s.dialogRadius < 0 ? tr('프리셋 기본') : '${s.dialogRadius.round()}',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.dialogRadius < 0 ? presetDialogRadius(s.themePreset) : s.dialogRadius,
+        min: 0,
+        max: 36,
+        divisions: 36,
+        sliderLabel: tr('다이얼로그 모서리 둥글기'),
+        hint: tr('대화 상자(다이얼로그)의 모서리 둥글기를 조절합니다.'),
+        onChanged: s.dialogRadius < 0 ? null : s.setDialogRadius,
+      ),
+      SettingsSliderRow(
+        key: const Key('snackbar_elevation_slider'),
+        icon: Icons.mode_comment_outlined,
+        title: tr('스낵바 그림자'),
+        valueText: s.snackBarElevation < 0
+            ? tr('프리셋 기본')
+            : '${s.snackBarElevation.round()}dp',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.snackBarElevation < 0
+            ? presetSnackBarElevation(s.themePreset)
+            : s.snackBarElevation,
+        min: 0,
+        max: 12,
+        divisions: 12,
+        sliderLabel: tr('스낵바 그림자'),
+        hint: tr('하단에 잠깐 나타나는 알림(스낵바)의 그림자(입체감) 크기입니다.'),
+        onChanged: s.snackBarElevation < 0 ? null : s.setSnackBarElevation,
       ),
     ];
   }

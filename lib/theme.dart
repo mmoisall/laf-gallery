@@ -468,6 +468,55 @@ ThemeData withNavBarElevation(ThemeData t, double e) {
   );
 }
 
+/// Material 3 기본 다이얼로그 모서리 둥글기(프리셋이 건드리지 않는 공통 기본값은 28).
+const double defaultDialogRadius = 28;
+
+/// Material 3 기본 스낵바 그림자(프리셋이 건드리지 않아 공통 기본값).
+const double defaultSnackBarElevation = 6;
+
+/// 프리셋이 기본으로 쓰는 다이얼로그 모서리 둥글기(설정 화면 표시용).
+double presetDialogRadius(AppThemePreset p) => _shapeRadius(
+  buildLightTheme(p).dialogTheme.shape,
+  defaultDialogRadius,
+);
+
+/// 프리셋이 기본으로 쓰는 스낵바 그림자(설정 화면 표시용).
+double presetSnackBarElevation(AppThemePreset p) =>
+    buildLightTheme(p).snackBarTheme.elevation ?? defaultSnackBarElevation;
+
+/// 다이얼로그 모서리를 [r]로 맞춘다(테두리 선은 유지). 음수면 프리셋 기본값 유지(현재 모습).
+ThemeData withDialogRadius(ThemeData t, double r) {
+  if (r < 0) return t;
+  return t.copyWith(
+    dialogTheme: t.dialogTheme.copyWith(
+      shape: _roundedShape(t.dialogTheme.shape, r),
+    ),
+  );
+}
+
+/// 스낵바 그림자를 [e]로 맞춘다(모양·테두리·배경색은 유지). 음수면 프리셋 기본값 유지(현재 모습).
+ThemeData withSnackBarElevation(ThemeData t, double e) {
+  if (e < 0) return t;
+  return t.copyWith(snackBarTheme: t.snackBarTheme.copyWith(elevation: e));
+}
+
+/// 탭 바 라벨 글자 크기를 [scale]배로 키운다(1.0이 기본 = 현재 모습).
+/// Material TabBar가 쓰이지 않는 커스텀 상단 탭 바와 함께 쓰기 위해
+/// tabBarTheme의 라벨 스타일도 함께 맞춘다.
+ThemeData withTabLabelScale(ThemeData t, double scale) {
+  if (scale == 1) return t;
+  TextStyle scaled(TextStyle? s, double fallback) =>
+      (s ?? TextStyle(fontSize: fallback)).copyWith(
+        fontSize: (s?.fontSize ?? fallback) * scale,
+      );
+  return t.copyWith(
+    tabBarTheme: t.tabBarTheme.copyWith(
+      labelStyle: scaled(t.tabBarTheme.labelStyle, 14),
+      unselectedLabelStyle: scaled(t.tabBarTheme.unselectedLabelStyle, 12),
+    ),
+  );
+}
+
 /// 앱 테마 프리셋.
 ///
 /// [classic]은 지금까지의 기본 모습 그대로다(호환 보존). 변형 프리셋은
