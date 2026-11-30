@@ -1,5 +1,13 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-30 11:00 테마 버전 작업 (1.143.0+173, 커밋 2e3f5a8)
+
+- **칩 모서리 둥글기 슬라이더(0~28, 프리셋 기본값 토글)**: `chipRadius` 저장(-1=프리셋 기본값). `withChipRadius`로 `chipTheme.shape`의 모서리만 변경(테두리 선 유지). M3 공통 기본 8. 라이트/다크 모두 적용.
+- **바텀시트 모서리 둥글기 슬라이더(0~32, 프리셋 기본값 토글)**: `bottomSheetRadius` 저장(-1=프리셋 기본값). `withBottomSheetRadius`로 `bottomSheetTheme.shape`의 모서리만 변경(테두리 선 유지). M3 공통 기본 28(`defaultBottomSheetRadius`). 라이트/다크 모두 적용.
+- **내비게이션 바 그림자 슬라이더(0~8dp, 프리셋 기본값 토글)**: `navBarElevation` 저장(-1=프리셋 기본값). `withNavBarElevation`으로 `navigationBarTheme.elevation`만 변경(높이 등 나머지 유지). 라이트/다크 모두 적용.
+- 화면 설정 퀵 그리드에 세 프리셋 기본값 토글, 슬라이더에 세 항목 추가(ko/en 문구 포함).
+- 검증: `flutter test --concurrency=1` **710/710 통과**, `flutter analyze` 15건(기존 경고와 동일). MuMu 11 실기 미실시.
+
 ## 2026-11-30 10:52 테마 버전 작업 (1.142.0+172, 커밋 40a6873)
 
 - **스낵바 모서리 둥글기 슬라이더(0~28, 프리셋 기본값 토글)**: `snackBarRadius` 저장(-1=프리셋 기본값). `withSnackBarRadius`로 `snackBarTheme.shape`의 모서리만 변경(테두리 선·배경색 유지). 라이트/다크 모두 적용.
