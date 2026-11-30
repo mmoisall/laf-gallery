@@ -304,6 +304,60 @@ ThemeData withCardBorder(ThemeData t, bool show) {
   );
 }
 
+/// 내비게이션 바·레일 라벨 글자 크기를 [scale]배로 키운다(1.0이 기본 = 현재 모습).
+ThemeData withNavLabelScale(ThemeData t, double scale) {
+  if (scale == 1) return t;
+  TextStyle scaled(TextStyle? s) => (s ?? const TextStyle()).copyWith(
+    fontSize: (s?.fontSize ?? 12) * scale,
+  );
+  NavigationRailThemeData rail = t.navigationRailTheme;
+  if (rail.unselectedLabelTextStyle != null) {
+    rail = rail.copyWith(
+      unselectedLabelTextStyle: scaled(rail.unselectedLabelTextStyle),
+    );
+  }
+  if (rail.selectedLabelTextStyle != null) {
+    rail = rail.copyWith(
+      selectedLabelTextStyle: scaled(rail.selectedLabelTextStyle),
+    );
+  }
+  return t.copyWith(
+    navigationBarTheme: t.navigationBarTheme.copyWith(
+      labelTextStyle: WidgetStateProperty.all(
+        scaled(t.navigationBarTheme.labelTextStyle?.resolve(<WidgetState>{})),
+      ),
+    ),
+    navigationRailTheme: rail,
+  );
+}
+
+/// Material 3 기본 슬라이더 트랙 높이(프리셋이 건드리지 않아 공통 기본값).
+const double defaultSliderTrackHeight = 4;
+
+/// 슬라이더 트랙(바) 높이를 [h]dp로 맞춘다(기본 4 = 현재 모습).
+ThemeData withSliderTrackHeight(ThemeData t, double h) {
+  if (h == defaultSliderTrackHeight) return t;
+  return t.copyWith(sliderTheme: t.sliderTheme.copyWith(trackHeight: h));
+}
+
+/// 카드 바깥 여백을 [scale]배로 키운다(1.0이 기본 = 현재 모습).
+/// Material 기본 카드 여백은 4dp.
+ThemeData withCardMarginScale(ThemeData t, double scale) {
+  if (scale == 1) return t;
+  final EdgeInsetsGeometry g = t.cardTheme.margin ?? const EdgeInsets.all(4);
+  final EdgeInsets m = g is EdgeInsets ? g : const EdgeInsets.all(4);
+  return t.copyWith(
+    cardTheme: t.cardTheme.copyWith(
+      margin: EdgeInsets.only(
+        left: m.left * scale,
+        top: m.top * scale,
+        right: m.right * scale,
+        bottom: m.bottom * scale,
+      ),
+    ),
+  );
+}
+
 /// 앱 테마 프리셋.
 ///
 /// [classic]은 지금까지의 기본 모습 그대로다(호환 보존). 변형 프리셋은

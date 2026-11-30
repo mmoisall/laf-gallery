@@ -214,6 +214,15 @@ const Map<String, String> _en = <String, String>{
       'Adjusts the title text size of the top app bar.',
   '카드 테두리 표시': 'Show card borders',
   '카드에 옅은 테두리 선을 표시합니다.': 'Shows a subtle outline around cards.',
+  '내비게이션 라벨 크기': 'Nav label size',
+  '아래 탭 바와 내비게이션 레일의 글자 크기를 조절합니다. 100%가 원래 크기입니다.':
+      'Adjusts the label text size of the bottom tab bar and navigation rail. 100% is the original size.',
+  '슬라이더 트랙 높이': 'Slider track height',
+  '슬라이더의 바(트랙) 두께를 조절합니다. 4dp가 현재 모습입니다.':
+      'Adjusts the thickness of the slider track. 4dp is the current look.',
+  '카드 여백': 'Card margin',
+  '카드 바깥 여백(간격)을 키우거나 줄입니다. 100%가 원래 여백입니다.':
+      'Scales the outer margin around cards. 100% is the original margin.',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

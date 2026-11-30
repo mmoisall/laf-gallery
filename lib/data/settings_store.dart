@@ -181,6 +181,15 @@ class SettingsStore extends ChangeNotifier {
   /// 카드 테두리 표시 여부. 기본 꺼짐(현재 모습).
   bool _cardBorder = false;
 
+  /// 내비게이션 라벨 글자 크기 배율(0.7~1.3). 1.0이 기본(현재 모습).
+  double _navLabelScale = 1;
+
+  /// 슬라이더 트랙 높이(2~8dp). 4가 기본(현재 모습).
+  double _sliderTrackHeight = 4;
+
+  /// 카드 바깥 여백 배율(0.8~1.3). 1.0이 기본(현재 모습).
+  double _cardMarginScale = 1;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -421,6 +430,15 @@ class SettingsStore extends ChangeNotifier {
 
   /// 카드 테두리 표시 여부.
   bool get cardBorder => _cardBorder;
+
+  /// 내비게이션 라벨 글자 크기 배율([setNavLabelScale]로 조절). 1.0이면 원래 크기.
+  double get navLabelScale => _navLabelScale;
+
+  /// 슬라이더 트랙 높이([setSliderTrackHeight]로 조절). 4가 기본.
+  double get sliderTrackHeight => _sliderTrackHeight;
+
+  /// 카드 여백 배율([setCardMarginScale]로 조절). 1.0이면 원래 여백.
+  double get cardMarginScale => _cardMarginScale;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -683,6 +701,11 @@ class SettingsStore extends ChangeNotifier {
     s._appBarHeight = _appBarHeightVal(p.getDouble('appBarHeight'));
     s._appBarTitleSize = _appBarTitleSizeVal(p.getDouble('appBarTitleSize'));
     s._cardBorder = p.getBool('cardBorder') ?? false;
+    s._navLabelScale = _navLabelScaleVal(p.getDouble('navLabelScale'));
+    s._sliderTrackHeight = _sliderTrackHeightVal(
+      p.getDouble('sliderTrackHeight'),
+    );
+    s._cardMarginScale = _cardMarginScaleVal(p.getDouble('cardMarginScale'));
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -955,6 +978,24 @@ class SettingsStore extends ChangeNotifier {
   static double _appBarTitleSizeVal(double? v) {
     if (v == null || !v.isFinite || v < 0) return -1;
     return v.clamp(16, 30);
+  }
+
+  /// 내비 라벨 글자 배율을 0.7~1.3으로 자른다(비정상 값은 1 = 원래 크기).
+  static double _navLabelScaleVal(double? v) {
+    if (v == null || !v.isFinite) return 1;
+    return v.clamp(0.7, 1.3);
+  }
+
+  /// 슬라이더 트랙 높이를 2~8로 자른다(비정상 값은 4 = 현재 모습).
+  static double _sliderTrackHeightVal(double? v) {
+    if (v == null || !v.isFinite) return 4;
+    return v.clamp(2, 8);
+  }
+
+  /// 카드 여백 배율을 0.8~1.3으로 자른다(비정상 값은 1 = 원래 여백).
+  static double _cardMarginScaleVal(double? v) {
+    if (v == null || !v.isFinite) return 1;
+    return v.clamp(0.8, 1.3);
   }
 
   /// 전체(모든 탭) 라벨 글자 배율.
@@ -1338,6 +1379,33 @@ class SettingsStore extends ChangeNotifier {
   void setCardBorder(bool v) {
     if (_cardBorder == v) return;
     _cardBorder = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 내비게이션 라벨 글자 크기 배율을 정한다(0.7~1.3, 1.0=원래 크기·즉시 적용·저장).
+  void setNavLabelScale(double v) {
+    final double next = _navLabelScaleVal(v);
+    if (_navLabelScale == next) return;
+    _navLabelScale = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 슬라이더 트랙 높이를 정한다(2~8, 4=현재 모습·즉시 적용·저장).
+  void setSliderTrackHeight(double v) {
+    final double next = _sliderTrackHeightVal(v);
+    if (_sliderTrackHeight == next) return;
+    _sliderTrackHeight = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 카드 여백 배율을 정한다(0.8~1.3, 1.0=원래 여백·즉시 적용·저장).
+  void setCardMarginScale(double v) {
+    final double next = _cardMarginScaleVal(v);
+    if (_cardMarginScale == next) return;
+    _cardMarginScale = next;
     _persist();
     notifyListeners();
   }
@@ -1802,6 +1870,9 @@ class SettingsStore extends ChangeNotifier {
       p.setDouble('appBarHeight', _appBarHeight);
       p.setDouble('appBarTitleSize', _appBarTitleSize);
       p.setBool('cardBorder', _cardBorder);
+      p.setDouble('navLabelScale', _navLabelScale);
+      p.setDouble('sliderTrackHeight', _sliderTrackHeight);
+      p.setDouble('cardMarginScale', _cardMarginScale);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

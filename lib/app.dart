@@ -112,6 +112,22 @@ class LafGalleryApp extends StatelessWidget {
         final bool cardBorder = SettingsStore.instance.cardBorder;
         lightTheme = withCardBorder(lightTheme, cardBorder);
         darkTheme = withCardBorder(darkTheme, cardBorder);
+
+        // 내비게이션 라벨 글자 크기를 배율로 키운다(1.0이 기본 = 현재 모습).
+        final double navLabelScale = SettingsStore.instance.navLabelScale;
+        lightTheme = withNavLabelScale(lightTheme, navLabelScale);
+        darkTheme = withNavLabelScale(darkTheme, navLabelScale);
+
+        // 슬라이더 트랙 높이를 맞춘다(4가 기본 = 현재 모습).
+        final double sliderTrackHeight = SettingsStore.instance.sliderTrackHeight;
+        lightTheme = withSliderTrackHeight(lightTheme, sliderTrackHeight);
+        darkTheme = withSliderTrackHeight(darkTheme, sliderTrackHeight);
+
+        // 카드 바깥 여백을 배율로 키운다(1.0이 기본 = 현재 모습).
+        final double cardMarginScale = SettingsStore.instance.cardMarginScale;
+        lightTheme = withCardMarginScale(lightTheme, cardMarginScale);
+        darkTheme = withCardMarginScale(darkTheme, cardMarginScale);
+
         final ThemeMode themeMode = SettingsStore.instance.themeMode;
         final bool themeAnimation = SettingsStore.instance.themeAnimation;
         return MaterialApp(

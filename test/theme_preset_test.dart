@@ -1676,4 +1676,151 @@ void main() {
     await tester.pump();
     expect(SettingsStore.instance.cardBorder, isTrue);
   });
+
+  test('내비 라벨 크기·슬라이더 트랙 높이·카드 여백 설정을 저장·복원하고 범위를 자른다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.navLabelScale, 1);
+    expect(SettingsStore.instance.sliderTrackHeight, 4);
+    expect(SettingsStore.instance.cardMarginScale, 1);
+
+    // 같은 값이면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setNavLabelScale(1);
+    expect(notified, 0, reason: '같은 값은 알림 없음');
+
+    SettingsStore.instance.setNavLabelScale(1.2);
+    SettingsStore.instance.setSliderTrackHeight(6);
+    SettingsStore.instance.setCardMarginScale(1.1);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('navLabelScale'), 1.2);
+    expect(prefs.getDouble('sliderTrackHeight'), 6);
+    expect(prefs.getDouble('cardMarginScale'), 1.1);
+
+    await _initStores(<String, Object>{'navLabelScale': 0.5});
+    expect(SettingsStore.instance.navLabelScale, 0.7);
+    await _initStores(<String, Object>{'navLabelScale': 9.0});
+    expect(SettingsStore.instance.navLabelScale, 1.3);
+    await _initStores(<String, Object>{'sliderTrackHeight': 0.0});
+    expect(SettingsStore.instance.sliderTrackHeight, 2);
+    await _initStores(<String, Object>{'sliderTrackHeight': 99.0});
+    expect(SettingsStore.instance.sliderTrackHeight, 8);
+    await _initStores(<String, Object>{'cardMarginScale': 0.1});
+    expect(SettingsStore.instance.cardMarginScale, 0.8);
+    await _initStores(<String, Object>{'cardMarginScale': 5.0});
+    expect(SettingsStore.instance.cardMarginScale, 1.3);
+  });
+
+  test('withNavLabelScale·withSliderTrackHeight·withCardMarginScale는 기본값이면 테마 그대로다', () {
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData base = buildLightTheme(p);
+      expect(withNavLabelScale(base, 1), base);
+      expect(withSliderTrackHeight(base, defaultSliderTrackHeight), base);
+      expect(withCardMarginScale(base, 1), base);
+
+      final ThemeData scaled = withNavLabelScale(base, 1.2);
+      final double? baseNavSize = base.navigationBarTheme.labelTextStyle
+          ?.resolve(<WidgetState>{})?.fontSize;
+      expect(
+        scaled.navigationBarTheme.labelTextStyle
+            ?.resolve(<WidgetState>{})?.fontSize,
+        baseNavSize! * 1.2,
+      );
+      final double? baseRailSize =
+          base.navigationRailTheme.unselectedLabelTextStyle?.fontSize;
+      if (baseRailSize != null) {
+        expect(
+          scaled.navigationRailTheme.unselectedLabelTextStyle?.fontSize,
+          baseRailSize * 1.2,
+        );
+      }
+
+      expect(withSliderTrackHeight(base, 6).sliderTheme.trackHeight, 6);
+
+      final ThemeData spaced = withCardMarginScale(base, 1.2);
+      final EdgeInsetsGeometry bg =
+          base.cardTheme.margin ?? const EdgeInsets.all(4);
+      final EdgeInsets bm = bg is EdgeInsets ? bg : const EdgeInsets.all(4);
+      final EdgeInsetsGeometry sg =
+          spaced.cardTheme.margin ?? const EdgeInsets.all(4);
+      final EdgeInsets sm = sg is EdgeInsets ? sg : const EdgeInsets.all(4);
+      expect(sm.left, closeTo(bm.left * 1.2, 1e-9));
+      expect(sm.top, closeTo(bm.top * 1.2, 1e-9));
+      // 카드 색·모양은 그대로다.
+      expect(spaced.cardTheme.color, base.cardTheme.color);
+      expect(spaced.cardTheme.shape, base.cardTheme.shape);
+    }
+  });
+
+  testWidgets('앱은 내비 라벨 크기·슬라이더 트랙 높이·카드 여백 설정을 라이트/다크 테마에 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'navLabelScale': 1.2,
+      'sliderTrackHeight': 6.0,
+      'cardMarginScale': 1.1,
+    });
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+
+    final double? baseNavSize = buildLightTheme(
+      SettingsStore.instance.themePreset,
+    ).navigationBarTheme.labelTextStyle?.resolve(<WidgetState>{})?.fontSize;
+    expect(
+      app().theme!.navigationBarTheme.labelTextStyle
+          ?.resolve(<WidgetState>{})?.fontSize,
+      closeTo(baseNavSize! * 1.2, 1e-9),
+    );
+    expect(
+      app().darkTheme!.navigationBarTheme.labelTextStyle
+          ?.resolve(<WidgetState>{})?.fontSize,
+      closeTo(baseNavSize * 1.2, 1e-9),
+    );
+    expect(app().theme!.sliderTheme.trackHeight, 6);
+    expect(app().darkTheme!.sliderTheme.trackHeight, 6);
+    final EdgeInsetsGeometry tm =
+        app().theme!.cardTheme.margin ?? const EdgeInsets.all(4);
+    expect((tm as EdgeInsets).left, closeTo(4 * 1.1, 1e-9));
+    final EdgeInsetsGeometry dm =
+        app().darkTheme!.cardTheme.margin ?? const EdgeInsets.all(4);
+    expect((dm as EdgeInsets).left, closeTo(4 * 1.1, 1e-9));
+  });
+
+  testWidgets('설정 화면에서 내비 라벨 크기·슬라이더 트랙 높이·카드 여백을 바꾼다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('nav_label_scale_slider')), findsOneWidget);
+    SettingsSliderRow navLabel() =>
+        tester.widget(find.byKey(const Key('nav_label_scale_slider')));
+    navLabel().onChanged!(1.2);
+    await tester.pump();
+    expect(SettingsStore.instance.navLabelScale, 1.2);
+
+    SettingsSliderRow track() =>
+        tester.widget(find.byKey(const Key('slider_track_height_slider')));
+    track().onChanged!(6);
+    await tester.pump();
+    expect(SettingsStore.instance.sliderTrackHeight, 6);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('slider_track_height_slider')),
+        matching: find.text('6dp'),
+      ),
+      findsOneWidget,
+    );
+
+    SettingsSliderRow margin() =>
+        tester.widget(find.byKey(const Key('card_margin_scale_slider')));
+    margin().onChanged!(1.1);
+    await tester.pump();
+    expect(SettingsStore.instance.cardMarginScale, 1.1);
+  });
 }
