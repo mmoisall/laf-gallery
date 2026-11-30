@@ -148,6 +148,7 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
                 ),
                 cardRadius: s.cardRadius >= 0 ? s.cardRadius : null,
                 cardElevation: s.cardElevation >= 0 ? s.cardElevation : null,
+                bgTint: s.bgTint,
               );
               if (v != null) s.setThemePreset(v);
             },
@@ -227,6 +228,35 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
               if (v != null) s.setNavIndicatorShape(v);
             },
           ),
+          SettingsQuickChoice(
+            key: const Key('nav_label_choice'),
+            icon: Icons.short_text_outlined,
+            title: tr('내비게이션 라벨 표시'),
+            value: navLabelBehaviorLabel(s.navLabelBehavior),
+            info: tr('아래 탭 바와 옆 레일의 글자 표시 방식입니다.'),
+            onTap: () async {
+              final NavLabelBehavior? v =
+                  await showSettingsChoiceSheet<NavLabelBehavior>(
+                    context,
+                    title: tr('내비게이션 라벨 표시'),
+                    selected: s.navLabelBehavior,
+                    options: <(NavLabelBehavior, String)>[
+                      for (final NavLabelBehavior v in NavLabelBehavior.values)
+                        (v, navLabelBehaviorLabel(v)),
+                    ],
+                  );
+              if (v != null) s.setNavLabelBehavior(v);
+            },
+          ),
+          SettingsQuickToggle(
+            key: const Key('ripple_toggle'),
+            icon: Icons.water_drop,
+            title: tr('터치 효과(리플)'),
+            value: s.ripple ? tr('켜짐') : tr('꺼짐'),
+            on: s.ripple,
+            info: tr('탭할 때 퍼지는 물결 효과를 켜고 끕니다.'),
+            onTap: () => s.setRipple(!s.ripple),
+          ),
         ],
       ),
       SettingsSliderRow(
@@ -288,6 +318,19 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         sliderLabel: tr('카드 그림자'),
         hint: tr('카드·대화 상자의 입체감(그림자 크기)을 조절합니다.'),
         onChanged: s.cardElevation < 0 ? null : s.setCardElevation,
+      ),
+      SettingsSliderRow(
+        key: const Key('bg_tint_slider'),
+        icon: Icons.format_color_fill_outlined,
+        title: tr('배경 틴트'),
+        valueText: '${(s.bgTint * 100).round()}%',
+        value: s.bgTint,
+        min: 0,
+        max: 0.12,
+        divisions: 12,
+        sliderLabel: tr('배경 틴트'),
+        hint: tr('배경을 강조 색으로 살짝 물들입니다. 0%가 원래 배경입니다.'),
+        onChanged: s.setBgTint,
       ),
     ];
   }
@@ -378,6 +421,7 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
     required Color seed,
     double? cardRadius,
     double? cardElevation,
+    double? bgTint,
   }) {
     final Brightness brightness = Theme.of(context).brightness;
     return showModalBottomSheet<AppThemePreset>(
@@ -406,6 +450,7 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
                   seed: seed,
                   customRadius: cardRadius,
                   customElevation: cardElevation,
+                  bgTint: bgTint,
                 ),
                 title: Text(themePresetLabel(p)),
                 subtitle: Text(themePresetDescription(p)),
@@ -1132,19 +1177,25 @@ class _ThemePresetPreview extends StatelessWidget {
   /// 직접 지정한 카드 그림자(없으면 null). 있으면 프리셋 기본 대신 이 값을 축소해 보여 준다.
   final double? customElevation;
 
+  /// 배경 틴트(없으면 null). 있으면 미리보기 배경도 강조 색으로 물들여 보여 준다.
+  final double? bgTint;
+
   const _ThemePresetPreview({
     required this.preset,
     required this.brightness,
     required this.seed,
     this.customRadius,
     this.customElevation,
+    this.bgTint,
   });
 
   @override
   Widget build(BuildContext context) {
-    final ThemeData theme = brightness == Brightness.light
+    final ThemeData built = brightness == Brightness.light
         ? buildLightTheme(preset, seed)
         : buildDarkTheme(preset, seed);
+    // 배경 틴트가 있으면 미리보기 바탕도 그만큼 물들인다.
+    final ThemeData theme = withBackgroundTint(built, seed, bgTint ?? 0);
     final ColorScheme scheme = theme.colorScheme;
     // 카드 반경은 프리셋 반경을 미리보기 크기에 맞게 축소해 담는다.
     // 직접 지정한 모서리가 있으면(0~28) 같은 비율로 축소한다.

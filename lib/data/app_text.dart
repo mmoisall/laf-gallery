@@ -170,6 +170,18 @@ const Map<String, String> _en = <String, String>{
   '카드 그림자 프리셋 기본값': 'Preset card shadow',
   '켜져 있으면 선택한 테마 스타일의 기본 그림자를 따릅니다.':
       'When on, follows the default shadow of the selected theme style.',
+  '배경 틴트': 'Background tint',
+  '배경을 강조 색으로 살짝 물들입니다. 0%가 원래 배경입니다.':
+      'Tints the background slightly with the accent color. 0% is the original background.',
+  '내비게이션 라벨 표시': 'Nav labels',
+  '아래 탭 바와 옆 레일의 글자 표시 방식입니다.':
+      'How labels are shown on the bottom tab bar and side rail.',
+  '항상': 'Always',
+  '선택한 항목만': 'Selected only',
+  '숨김': 'Hidden',
+  '터치 효과(리플)': 'Touch ripple',
+  '탭할 때 퍼지는 물결 효과를 켜고 끕니다.':
+      'Toggles the spreading ripple effect when tapping.',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

@@ -90,6 +90,74 @@ ThemeData withNavIndicatorShape(ThemeData t, NavIndicatorShape shape) {
   );
 }
 
+/// 내비게이션(탭 바·레일)의 라벨 표시 방식.
+enum NavLabelBehavior {
+  /// 항상 표시(현재 기본 모습: 탭 바는 항상, 레일은 확장 여부에 따름).
+  always,
+
+  /// 선택한 항목만 표시.
+  selected,
+
+  /// 표시하지 않음.
+  never,
+}
+
+/// 라벨 표시 방식 이름(설정 화면·선택 시트에서 쓴다).
+String navLabelBehaviorLabel(NavLabelBehavior v) => switch (v) {
+  NavLabelBehavior.always => tr('항상'),
+  NavLabelBehavior.selected => tr('선택한 항목만'),
+  NavLabelBehavior.never => tr('숨김'),
+};
+
+/// 내비게이션 바·레일의 라벨 표시 방식을 바꾼다(항상이 기본 = 현재 모습).
+ThemeData withNavLabelBehavior(ThemeData t, NavLabelBehavior b) {
+  final NavigationDestinationLabelBehavior navBehavior = switch (b) {
+    NavLabelBehavior.always => NavigationDestinationLabelBehavior.alwaysShow,
+    NavLabelBehavior.selected =>
+      NavigationDestinationLabelBehavior.onlyShowSelected,
+    NavLabelBehavior.never => NavigationDestinationLabelBehavior.alwaysHide,
+  };
+  // '항상'일 때는 레일을 건드리지 않는다(확장 레일은 라벨 없음이 기본이라 null을 유지해야 한다).
+  NavigationRailThemeData rail = t.navigationRailTheme;
+  if (b != NavLabelBehavior.always) {
+    rail = rail.copyWith(
+      labelType: b == NavLabelBehavior.selected
+          ? NavigationRailLabelType.selected
+          : NavigationRailLabelType.none,
+    );
+  }
+  return t.copyWith(
+    navigationBarTheme: t.navigationBarTheme.copyWith(
+      labelBehavior: navBehavior,
+    ),
+    navigationRailTheme: rail,
+  );
+}
+
+/// 배경 계열(스캐폴드·앱바·내비바·레일)을 시드 색으로 [tint](0~1)만큼 물들인다.
+/// 0이면(기본) 테마를 그대로 돌려 현재 모습을 유지한다.
+ThemeData withBackgroundTint(ThemeData t, Color seed, double tint) {
+  if (tint <= 0) return t;
+  final Color overlay = seed.withValues(alpha: tint.clamp(0.0, 1.0));
+  Color? blend(Color? c) => c == null ? null : Color.alphaBlend(overlay, c);
+  return t.copyWith(
+    scaffoldBackgroundColor: blend(t.scaffoldBackgroundColor),
+    appBarTheme: t.appBarTheme.copyWith(
+      backgroundColor: blend(t.appBarTheme.backgroundColor),
+    ),
+    navigationBarTheme: t.navigationBarTheme.copyWith(
+      backgroundColor: blend(t.navigationBarTheme.backgroundColor),
+    ),
+    navigationRailTheme: t.navigationRailTheme.copyWith(
+      backgroundColor: blend(t.navigationRailTheme.backgroundColor),
+    ),
+  );
+}
+
+/// 터치 스플래시(리플) 효과를 켜고 끈다. 켜짐(기본)이면 테마를 그대로 돌려 현재 모습을 유지한다.
+ThemeData withRipple(ThemeData t, bool enabled) =>
+    enabled ? t : t.copyWith(splashFactory: NoSplash.splashFactory);
+
 /// 앱 테마 프리셋.
 ///
 /// [classic]은 지금까지의 기본 모습 그대로다(호환 보존). 변형 프리셋은

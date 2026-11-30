@@ -145,6 +145,15 @@ class SettingsStore extends ChangeNotifier {
   /// 내비게이션 바·레일 인디케이터 모양([NavIndicatorShape] 인덱스). 0=알약.
   int _navIndicator = 0;
 
+  /// 내비게이션(탭 바·레일) 라벨 표시 방식([NavLabelBehavior] 인덱스). 0=항상(현재 모습).
+  int _navLabel = 0;
+
+  /// 배경을 강조 색으로 물들이는 정도(0~0.12). 0이 기본(현재 모습).
+  double _bgTint = 0;
+
+  /// 터치 스플래시(리플) 효과 사용 여부. 기본 켜짐(현재 모습).
+  bool _ripple = true;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -344,6 +353,20 @@ class SettingsStore extends ChangeNotifier {
         ? 0
         : _navIndicator];
   }
+
+  /// 내비게이션(탭 바·레일) 라벨 표시 방식.
+  NavLabelBehavior get navLabelBehavior {
+    final int len = NavLabelBehavior.values.length;
+    return NavLabelBehavior.values[(_navLabel < 0 || _navLabel >= len)
+        ? 0
+        : _navLabel];
+  }
+
+  /// 배경 틴트(강조 색 물들이기) 정도([setBgTint]로 조절). 0이면 원래 배경.
+  double get bgTint => _bgTint;
+
+  /// 터치 스플래시(리플) 효과 사용 여부.
+  bool get ripple => _ripple;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -590,6 +613,13 @@ class SettingsStore extends ChangeNotifier {
             savedNavIndicator < NavIndicatorShape.values.length
         ? savedNavIndicator
         : 0;
+    final int savedNavLabel = p.getInt('navLabel') ?? 0;
+    s._navLabel =
+        savedNavLabel >= 0 && savedNavLabel < NavLabelBehavior.values.length
+        ? savedNavLabel
+        : 0;
+    s._bgTint = _bgTintVal(p.getDouble('bgTint'));
+    s._ripple = p.getBool('ripple') ?? true;
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -814,6 +844,12 @@ class SettingsStore extends ChangeNotifier {
   static double _cardElevationVal(double? v) {
     if (v == null || !v.isFinite || v < 0) return -1;
     return v.clamp(0, 8);
+  }
+
+  /// 배경 틴트를 0~0.12로 자른다(비정상 값은 0 = 원래 배경).
+  static double _bgTintVal(double? v) {
+    if (v == null || !v.isFinite || v <= 0) return 0;
+    return v.clamp(0, 0.12);
   }
 
   /// 전체(모든 탭) 라벨 글자 배율.
@@ -1093,6 +1129,31 @@ class SettingsStore extends ChangeNotifier {
   void setNavIndicatorShape(NavIndicatorShape v) {
     if (_navIndicator == v.index) return;
     _navIndicator = v.index;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 내비게이션(탭 바·레일) 라벨 표시 방식을 바꾼다(즉시 적용·저장).
+  void setNavLabelBehavior(NavLabelBehavior v) {
+    if (_navLabel == v.index) return;
+    _navLabel = v.index;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 배경 틴트(강조 색 물들이기)를 정한다(0~0.12, 0=원래 배경·즉시 적용·저장).
+  void setBgTint(double v) {
+    final double next = _bgTintVal(v);
+    if (_bgTint == next) return;
+    _bgTint = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 터치 스플래시(리플) 효과를 켜고 끈다(즉시 적용·저장).
+  void setRipple(bool v) {
+    if (_ripple == v) return;
+    _ripple = v;
     _persist();
     notifyListeners();
   }
@@ -1545,6 +1606,9 @@ class SettingsStore extends ChangeNotifier {
       p.setBool('darkAmoled', _darkAmoled);
       p.setDouble('seedSaturation', _seedSaturation);
       p.setInt('navIndicator', _navIndicator);
+      p.setInt('navLabel', _navLabel);
+      p.setDouble('bgTint', _bgTint);
+      p.setBool('ripple', _ripple);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

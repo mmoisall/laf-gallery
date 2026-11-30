@@ -979,4 +979,200 @@ void main() {
     expect(sliderText('프리셋 기본'), findsOneWidget);
     expect(slider().onChanged, isNull);
   });
+
+  test('배경 틴트·라벨 표시·리플 설정을 저장·복원하고 범위를 자른다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.bgTint, 0);
+    expect(SettingsStore.instance.navLabelBehavior, NavLabelBehavior.always);
+    expect(SettingsStore.instance.ripple, isTrue);
+
+    // 같은 값이면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setBgTint(0);
+    expect(notified, 0, reason: '같은 값은 알림 없음');
+
+    SettingsStore.instance.setBgTint(0.08);
+    SettingsStore.instance.setNavLabelBehavior(NavLabelBehavior.never);
+    SettingsStore.instance.setRipple(false);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('bgTint'), 0.08);
+    expect(prefs.getInt('navLabel'), NavLabelBehavior.never.index);
+    expect(prefs.getBool('ripple'), isFalse);
+
+    await _initStores(<String, Object>{'bgTint': 0.05});
+    expect(SettingsStore.instance.bgTint, 0.05);
+    await _initStores(<String, Object>{'bgTint': 99.0});
+    expect(SettingsStore.instance.bgTint, 0.12);
+    await _initStores(<String, Object>{'bgTint': -1.0});
+    expect(SettingsStore.instance.bgTint, 0);
+    await _initStores(<String, Object>{'navLabel': 1});
+    expect(SettingsStore.instance.navLabelBehavior, NavLabelBehavior.selected);
+    await _initStores(<String, Object>{'navLabel': 99});
+    expect(SettingsStore.instance.navLabelBehavior, NavLabelBehavior.always);
+    await _initStores(<String, Object>{'ripple': false});
+    expect(SettingsStore.instance.ripple, isFalse);
+    await _initStores(<String, Object>{'ripple': true});
+    expect(SettingsStore.instance.ripple, isTrue);
+  });
+
+  test('withBackgroundTint는 배경 계열만 시드 색으로 물들이고 0이면 변화 없다', () {
+    const Color seed = Color(0xFF3D6BFF);
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData base = buildLightTheme(p);
+      final ThemeData darkBase = buildDarkTheme(p);
+
+      // 0이면 테마를 그대로 쓴다(현재 모습 유지).
+      expect(withBackgroundTint(base, seed, 0).scaffoldBackgroundColor,
+          base.scaffoldBackgroundColor);
+
+      final ThemeData tinted = withBackgroundTint(base, seed, 0.1);
+      final ThemeData tintedDark = withBackgroundTint(darkBase, seed, 0.1);
+      Color blend(Color c) => Color.alphaBlend(seed.withValues(alpha: 0.1), c);
+      expect(tinted.scaffoldBackgroundColor, blend(base.scaffoldBackgroundColor),
+          reason: '$p 라이트 스캐폴드');
+      expect(
+        tinted.appBarTheme.backgroundColor,
+        blend(base.appBarTheme.backgroundColor!),
+        reason: '$p 앱바',
+      );
+      expect(
+        tinted.navigationBarTheme.backgroundColor,
+        blend(base.navigationBarTheme.backgroundColor!),
+        reason: '$p 내비바',
+      );
+      // 레일 배경은 프리셋에 따라 null일 수 있다(null이면 그대로 null).
+      if (base.navigationRailTheme.backgroundColor == null) {
+        expect(tinted.navigationRailTheme.backgroundColor, isNull,
+            reason: '$p 레일');
+      } else {
+        expect(
+          tinted.navigationRailTheme.backgroundColor,
+          blend(base.navigationRailTheme.backgroundColor!),
+          reason: '$p 레일',
+        );
+      }
+      expect(tintedDark.scaffoldBackgroundColor,
+          blend(darkBase.scaffoldBackgroundColor), reason: '$p 다크 스캐폴드');
+      // 카드 색·강조 색은 그대로다.
+      expect(tinted.cardTheme.color, base.cardTheme.color, reason: '$p 카드 색 유지');
+      expect(tinted.colorScheme.primary, base.colorScheme.primary,
+          reason: '$p 강조 색 유지');
+    }
+  });
+
+  test('withNavLabelBehavior는 탭 바 라벨만 바꾸고 기본(항상)은 레일을 건드리지 않는다', () {
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData base = buildLightTheme(p);
+      final ThemeData always = withNavLabelBehavior(base, NavLabelBehavior.always);
+      expect(
+        always.navigationBarTheme.labelBehavior,
+        NavigationDestinationLabelBehavior.alwaysShow,
+      );
+      // '항상'일 때 레일 labelType은 원래(null)를 유지한다.
+      expect(always.navigationRailTheme.labelType, base.navigationRailTheme.labelType);
+
+      final ThemeData selected =
+          withNavLabelBehavior(base, NavLabelBehavior.selected);
+      expect(
+        selected.navigationBarTheme.labelBehavior,
+        NavigationDestinationLabelBehavior.onlyShowSelected,
+      );
+      expect(selected.navigationRailTheme.labelType, NavigationRailLabelType.selected);
+
+      final ThemeData never = withNavLabelBehavior(base, NavLabelBehavior.never);
+      expect(
+        never.navigationBarTheme.labelBehavior,
+        NavigationDestinationLabelBehavior.alwaysHide,
+      );
+      expect(never.navigationRailTheme.labelType, NavigationRailLabelType.none);
+      // 배경·카드 색은 그대로다.
+      expect(never.scaffoldBackgroundColor, base.scaffoldBackgroundColor);
+      expect(never.cardTheme.color, base.cardTheme.color);
+    }
+  });
+
+  test('withRipple은 꺼질 때만 스플래시 팩토리를 바꾼다', () {
+    final ThemeData base = buildLightTheme();
+    // 켜짐(기본)은 테마를 그대로 쓴다.
+    expect(withRipple(base, true).splashFactory, base.splashFactory);
+    expect(withRipple(base, false).splashFactory, NoSplash.splashFactory);
+  });
+
+  testWidgets('앱은 배경 틴트·라벨 표시·리플 설정을 라이트/다크 테마에 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'bgTint': 0.1,
+      'navLabel': NavLabelBehavior.never.index,
+      'ripple': false,
+    });
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    final Color seed = scaleSeedSaturation(
+      seedColorAt(SettingsStore.instance.themeSeed),
+      SettingsStore.instance.seedSaturation,
+    );
+    final ThemeData baseLight = buildLightTheme();
+    final ThemeData baseDark = buildDarkTheme();
+    Color blend(Color c) => Color.alphaBlend(seed.withValues(alpha: 0.1), c);
+    expect(app().theme!.scaffoldBackgroundColor, blend(baseLight.scaffoldBackgroundColor));
+    expect(
+      app().darkTheme!.scaffoldBackgroundColor,
+      blend(baseDark.scaffoldBackgroundColor),
+    );
+    expect(
+      app().theme!.navigationBarTheme.labelBehavior,
+      NavigationDestinationLabelBehavior.alwaysHide,
+    );
+    expect(
+      app().darkTheme!.navigationRailTheme.labelType,
+      NavigationRailLabelType.none,
+    );
+    expect(app().theme!.splashFactory, NoSplash.splashFactory);
+    expect(app().darkTheme!.splashFactory, NoSplash.splashFactory);
+  });
+
+  testWidgets('설정 화면에서 배경 틴트·라벨 표시·리플을 바꾼다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    // 배경 틴트 슬라이더로 값을 바꾼다.
+    expect(find.byKey(const Key('bg_tint_slider')), findsOneWidget);
+    SettingsSliderRow tint() =>
+        tester.widget(find.byKey(const Key('bg_tint_slider')));
+    expect(tint().value, 0);
+    tint().onChanged!(0.08);
+    await tester.pump();
+    expect(SettingsStore.instance.bgTint, 0.08);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('bg_tint_slider')),
+        matching: find.text('8%'),
+      ),
+      findsOneWidget,
+    );
+
+    // 라벨 표시 선택 시트를 연다.
+    expect(find.byKey(const Key('nav_label_choice')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('nav_label_choice')));
+    await tester.pumpAndSettle();
+    expect(find.text('선택한 항목만'), findsWidgets);
+    await tester.tap(find.text('숨김').last);
+    await tester.pumpAndSettle();
+    expect(SettingsStore.instance.navLabelBehavior, NavLabelBehavior.never);
+
+    // 리플 토글을 끈다.
+    expect(find.byKey(const Key('ripple_toggle')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('ripple_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.ripple, isFalse);
+  });
 }

@@ -54,6 +54,10 @@ class LafGalleryApp extends StatelessWidget {
           cardRadius,
           cardElevation,
         );
+        // 배경 틴트를 적용한다(AMOLED보다 먼저 해서 완전한 검정은 검정 그대로 유지).
+        final double bgTint = SettingsStore.instance.bgTint;
+        lightTheme = withBackgroundTint(lightTheme, seed, bgTint);
+        darkTheme = withBackgroundTint(darkTheme, seed, bgTint);
         // 완전한 검정(AMOLED) 설정이 켜져 있으면 다크 테마 배경만 검정으로 바꾼다.
         if (SettingsStore.instance.darkAmoled) {
           darkTheme = amoledDarkTheme(darkTheme);
@@ -62,6 +66,14 @@ class LafGalleryApp extends StatelessWidget {
         final NavIndicatorShape navShape = SettingsStore.instance.navIndicatorShape;
         lightTheme = withNavIndicatorShape(lightTheme, navShape);
         darkTheme = withNavIndicatorShape(darkTheme, navShape);
+        // 내비게이션 라벨 표시 방식을 적용한다(항상이 기본 = 현재 모습).
+        final NavLabelBehavior navLabel = SettingsStore.instance.navLabelBehavior;
+        lightTheme = withNavLabelBehavior(lightTheme, navLabel);
+        darkTheme = withNavLabelBehavior(darkTheme, navLabel);
+        // 터치 스플래시(리플) 효과를 끈다(기본 켜짐 = 현재 모습).
+        final bool ripple = SettingsStore.instance.ripple;
+        lightTheme = withRipple(lightTheme, ripple);
+        darkTheme = withRipple(darkTheme, ripple);
         final ThemeMode themeMode = SettingsStore.instance.themeMode;
         final bool themeAnimation = SettingsStore.instance.themeAnimation;
         return MaterialApp(
