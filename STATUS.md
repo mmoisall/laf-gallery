@@ -1,5 +1,13 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-30 10:09 테마 버전 작업 (1.139.0+169, 커밋 095cdce)
+
+- **내비게이션 바 높이 슬라이더(48~96dp, 프리셋 기본값 토글)**: `navBarHeight` 저장(-1=프리셋 기본값). `withNavBarHeight`로 `navigationBarTheme.height`만 변경. 프리셋 기본 높이는 컴팩트만 64, 나머지 Material 기본 80(`presetNavBarHeight`). 라이트/다크 모두 적용.
+- **버튼 모서리 둥글기 슬라이더(0~28, 기본값 토글)**: `buttonRadius` 저장(-1=기본값). `withButtonRadius`로 채움·외곽선·텍스트·엘리베이티드 버튼 모양을 통일(외곽선 테두리 선은 유지, 외곽선 버튼 기본 테두리 색은 강조 색 유지). M3 기본 20(`defaultButtonRadius`). 라이트/다크 모두 적용.
+- **구분선 표시 토글(기본 켜짐=현재 모습)**: `showDividers` 저장. 꺼지면 `withDividers`가 `dividerColor`·`dividerTheme.color`를 투명으로. 라이트/다크 모두 적용.
+- 화면 설정 퀵 그리드에 세 토글, 슬라이더에 앱바 높이·버튼 모서리 추가(ko/en 문구 포함).
+- 검증: `flutter test --concurrency=1` **693/693 통과**, `flutter analyze` 15건(기존 경고와 동일). MuMu 11 실기 미실시.
+
 ## 2026-11-30 10:02 테마 버전 작업 (1.138.0+168, 커밋 3f5a64c)
 
 - **강조 색 밝기(명도) 슬라이더(70~130%, 기본 100%)**: `seedLightness` 저장. `scaleSeedLightness`로 시드 색을 HSL로 변환해 명도만 배율 조정(색조·채도 유지, 1.0이면 원본 그대로 반환). 앱의 시드 계산과 프리셋 선택 시트 시드에 연동.
