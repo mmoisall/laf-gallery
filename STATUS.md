@@ -1,5 +1,14 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-30 13:03 테마 버전 작업 (1.144.0+174, 커밋 1e26b1f)
+
+- **다이얼로그 모서리 둥글기 슬라이더(0~36, 프리셋 기본값 토글)**: `dialogRadius` 저장(-1=프리셋 기본값). `withDialogRadius`로 `dialogTheme.shape`의 모서리만 변경(테두리 선 유지). M3 공통 기본 28(`defaultDialogRadius`). 라이트/다크 모두 적용.
+- **스낵바 그림자 슬라이더(0~12dp, 프리셋 기본값 토글)**: `snackBarElevation` 저장(-1=프리셋 기본값). `withSnackBarElevation`으로 `snackBarTheme.elevation`만 변경(모양·배경색 유지). 공통 기본 6(`defaultSnackBarElevation`). 라이트/다크 모두 적용.
+- **탭 라벨 크기 배율 슬라이더(70~130%, 기본 100%)**: `tabLabelScale` 저장. `withTabLabelScale`로 `tabBarTheme` 라벨 스타일 fontSize만 배율 적용하고, 커스텀 상단 탭 바(`home_shell._TabButton`) 라벨에도 배율 적용(1.0=현재 모습). 라이트/다크 모두 적용.
+- 화면 설정 퀵 그리드에 프리셋 기본값 토글 2개, 슬라이더에 세 항목 추가(ko/en 문구 포함).
+- 검증: `flutter test --concurrency=1` **714/714 통과**, `flutter analyze` 15건(기존 경고와 동일). MuMu 11 실기 미실시.
+
+
 ## 2026-11-30 11:00 테마 버전 작업 (1.143.0+173, 커밋 2e3f5a8)
 
 - **칩 모서리 둥글기 슬라이더(0~28, 프리셋 기본값 토글)**: `chipRadius` 저장(-1=프리셋 기본값). `withChipRadius`로 `chipTheme.shape`의 모서리만 변경(테두리 선 유지). M3 공통 기본 8. 라이트/다크 모두 적용.
