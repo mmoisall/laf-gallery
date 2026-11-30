@@ -516,4 +516,128 @@ void main() {
       buildDarkTheme().colorScheme.primary,
     );
   });
+
+  test('카드 모서리 둥글기를 저장·복원하고 범위 밖 값은 프리셋 기본값으로 돌아간다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.cardRadius, -1);
+
+    // 같은 값이면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setCardRadius(-1);
+    expect(notified, 0, reason: '같은 값은 알림 없음');
+
+    SettingsStore.instance.setCardRadius(10);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('cardRadius'), 10);
+
+    await _initStores(<String, Object>{'cardRadius': 28.0});
+    expect(SettingsStore.instance.cardRadius, 28);
+    await _initStores(<String, Object>{'cardRadius': 99.0});
+    expect(SettingsStore.instance.cardRadius, 28);
+    await _initStores(<String, Object>{'cardRadius': -5.0});
+    expect(SettingsStore.instance.cardRadius, -1);
+    await _initStores(<String, Object>{'cardRadius': 0.0});
+    expect(SettingsStore.instance.cardRadius, 0);
+  });
+
+  test('직접 지정한 카드 모서리가 카드·대화 상자·바텀시트에 적용되고 테두리는 유지된다', () {
+    double shapeRadius(ShapeBorder? s) =>
+        ((s! as RoundedRectangleBorder).borderRadius as BorderRadius).topLeft.x;
+
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData t = buildLightTheme(p, kSeed, 8);
+      final ThemeData td = buildDarkTheme(p, kSeed, 8);
+      expect(shapeRadius(t.cardTheme.shape), 8, reason: '$p 라이트 카드');
+      expect(shapeRadius(td.cardTheme.shape), 8, reason: '$p 다크 카드');
+      expect(shapeRadius(t.dialogTheme.shape), 8, reason: '$p 대화 상자');
+      expect(shapeRadius(t.bottomSheetTheme.shape), 8, reason: '$p 바텀시트');
+      // 고대비 프리셋의 테두리 선은 유지된다.
+      if (p == AppThemePreset.highContrast) {
+        expect(
+          (t.cardTheme.shape! as RoundedRectangleBorder).side,
+          isNot(BorderSide.none),
+        );
+      }
+      // null이나 음수면 프리셋 기본 모서리를 그대로 쓴다.
+      expect(
+        cardRadius(buildLightTheme(p, kSeed, null).cardTheme),
+        presetCardRadius(p),
+        reason: '$p null',
+      );
+      expect(
+        cardRadius(buildDarkTheme(p, kSeed, -1).cardTheme),
+        presetCardRadius(p),
+        reason: '$p 음수',
+      );
+    }
+    // 프리셋 기본 카드 모서리와 presetCardRadius()가 일치한다.
+    for (final AppThemePreset p in AppThemePreset.values) {
+      expect(cardRadius(buildLightTheme(p).cardTheme), presetCardRadius(p));
+      expect(cardRadius(buildDarkTheme(p).cardTheme), presetCardRadius(p));
+    }
+  });
+
+  testWidgets('앱은 직접 지정한 카드 모서리를 라이트/다크 테마에 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{'cardRadius': 8.0});
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    double shapeRadius(ShapeBorder? s) =>
+        ((s! as RoundedRectangleBorder).borderRadius as BorderRadius).topLeft.x;
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    expect(shapeRadius(app().theme!.cardTheme.shape), 8);
+    expect(shapeRadius(app().darkTheme!.cardTheme.shape), 8);
+    expect(shapeRadius(app().theme!.dialogTheme.shape), 8);
+    expect(shapeRadius(app().theme!.bottomSheetTheme.shape), 8);
+  });
+
+  testWidgets('설정 화면에서 카드 모서리 프리셋 기본값을 끄고 둥글기를 조절한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'themePreset': AppThemePreset.soft.index,
+    });
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    Slider slider() => tester.widget<Slider>(
+      find.descendant(
+        of: find.byKey(const Key('card_radius_slider')),
+        matching: find.byType(Slider),
+      ),
+    );
+    Finder sliderText(String t) => find.descendant(
+      of: find.byKey(const Key('card_radius_slider')),
+      matching: find.text(t),
+    );
+
+    // 기본은 프리셋 기본값(켜짐), 슬라이더는 비활성화된다.
+    expect(find.byKey(const Key('card_radius_preset_toggle')), findsOneWidget);
+    expect(sliderText('프리셋 기본'), findsOneWidget);
+    expect(slider().onChanged, isNull);
+
+    // 끄면 현재 프리셋(부드러움=28)의 기본 모서리가 들어가고 슬라이더가 활성화된다.
+    await tester.tap(find.byKey(const Key('card_radius_preset_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.cardRadius, 28);
+    expect(slider().onChanged, isNotNull);
+    expect(sliderText('28'), findsOneWidget);
+
+    slider().onChanged!(6);
+    await tester.pump();
+    expect(SettingsStore.instance.cardRadius, 6);
+    expect(sliderText('6'), findsOneWidget);
+
+    // 다시 켜면 프리셋 기본값(-1)으로 돌아간다.
+    await tester.tap(find.byKey(const Key('card_radius_preset_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.cardRadius, -1);
+    expect(sliderText('프리셋 기본'), findsOneWidget);
+    expect(slider().onChanged, isNull);
+  });
 }

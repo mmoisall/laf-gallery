@@ -89,35 +89,64 @@ String themePresetDescription(AppThemePreset p) => switch (p) {
   AppThemePreset.highContrast => tr('높은 대비와 굵은 글자로 가독성 향상'),
 };
 
-/// 라이트 테마. [preset]/[seed]를 생략하면 기본 프리셋·기본 시드(기존 호출 호환).
+/// 프리셋이 기본으로 쓰는 카드 모서리 둥글기(설정 화면에서 프리셋 기본값 표시에 쓴다).
+double presetCardRadius(AppThemePreset p) => switch (p) {
+  AppThemePreset.classic => 20,
+  AppThemePreset.soft => 28,
+  AppThemePreset.compact => 12,
+  AppThemePreset.vivid => 16,
+  AppThemePreset.highContrast => 20,
+};
+
+/// 라이트 테마. [preset]/[seed]/[cardRadius]를 생략하면 기본 프리셋·기본 시드·
+/// 프리셋 기본 모서리(기존 호출 호환).
 ThemeData buildLightTheme([
   AppThemePreset preset = AppThemePreset.classic,
   Color seed = kSeed,
-]) => _presetTheme(preset, Brightness.light, seed);
+  double? cardRadius,
+]) => _presetTheme(preset, Brightness.light, seed, cardRadius);
 
-/// 다크 테마. [preset]/[seed]를 생략하면 기본 프리셋·기본 시드(기존 호출 호환).
+/// 다크 테마. [preset]/[seed]/[cardRadius]를 생략하면 기본 프리셋·기본 시드·
+/// 프리셋 기본 모서리(기존 호출 호환).
 ThemeData buildDarkTheme([
   AppThemePreset preset = AppThemePreset.classic,
   Color seed = kSeed,
-]) => _presetTheme(preset, Brightness.dark, seed);
+  double? cardRadius,
+]) => _presetTheme(preset, Brightness.dark, seed, cardRadius);
 
 ThemeData _presetTheme(
   AppThemePreset preset,
   Brightness brightness,
-  Color seed,
-) {
-  switch (preset) {
-    case AppThemePreset.classic:
-      return _base(_seedScheme(seed, brightness));
-    case AppThemePreset.soft:
-      return _softTheme(brightness, seed);
-    case AppThemePreset.compact:
-      return _compactTheme(brightness, seed);
-    case AppThemePreset.vivid:
-      return _vividTheme(brightness, seed);
-    case AppThemePreset.highContrast:
-      return _highContrastTheme(brightness, seed);
-  }
+  Color seed, [
+  double? cardRadius,
+]) {
+  final ThemeData t = switch (preset) {
+    AppThemePreset.classic => _base(_seedScheme(seed, brightness)),
+    AppThemePreset.soft => _softTheme(brightness, seed),
+    AppThemePreset.compact => _compactTheme(brightness, seed),
+    AppThemePreset.vivid => _vividTheme(brightness, seed),
+    AppThemePreset.highContrast => _highContrastTheme(brightness, seed),
+  };
+  // cardRadius가 null이거나 음수면 프리셋 기본 모서리를 그대로 쓴다.
+  if (cardRadius == null || cardRadius < 0) return t;
+  return _withCornerRadius(t, cardRadius);
+}
+
+/// 카드·대화 상자·바텀시트 모서리를 [r]로 통일한다(테두리 선은 유지).
+ThemeData _withCornerRadius(ThemeData t, double r) {
+  RoundedRectangleBorder rounded(ShapeBorder? s) => s is RoundedRectangleBorder
+      ? RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(r),
+          side: s.side,
+        )
+      : RoundedRectangleBorder(borderRadius: BorderRadius.circular(r));
+  return t.copyWith(
+    cardTheme: t.cardTheme.copyWith(shape: rounded(t.cardTheme.shape)),
+    dialogTheme: t.dialogTheme.copyWith(shape: rounded(t.dialogTheme.shape)),
+    bottomSheetTheme: t.bottomSheetTheme.copyWith(
+      shape: rounded(t.bottomSheetTheme.shape),
+    ),
+  );
 }
 
 ColorScheme _seedScheme(Color seed, Brightness brightness) =>

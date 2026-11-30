@@ -143,6 +143,7 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
                 context,
                 selected: s.themePreset,
                 seed: seedColorAt(s.themeSeed),
+                cardRadius: s.cardRadius >= 0 ? s.cardRadius : null,
               );
               if (v != null) s.setThemePreset(v);
             },
@@ -169,6 +170,18 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             info: tr('밝기·스타일·강조 색을 바꿀 때 색이 부드럽게 이어집니다.'),
             onTap: () => s.setThemeAnimation(!s.themeAnimation),
           ),
+          SettingsQuickToggle(
+            key: const Key('card_radius_preset_toggle'),
+            icon: Icons.rounded_corner_outlined,
+            title: tr('카드 모서리 프리셋 기본값'),
+            value: s.cardRadius < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.cardRadius < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 기본 모서리를 따릅니다.'),
+            onTap: () => s.setCardRadius(
+              // 꺼질 때는 현재 프리셋의 기본 모서리로 시작해 모습이 뛰지 않게 한다.
+              s.cardRadius < 0 ? presetCardRadius(s.themePreset) : -1,
+            ),
+          ),
         ],
       ),
       SettingsSliderRow(
@@ -183,6 +196,22 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         sliderLabel: tr('UI 글자 크기'),
         hint: tr('앱 안의 모든 글자 크기를 키우거나 줄입니다.'),
         onChanged: s.setUiTextScale,
+      ),
+      SettingsSliderRow(
+        key: const Key('card_radius_slider'),
+        icon: Icons.rounded_corner,
+        title: tr('카드 모서리 둥글기'),
+        valueText: s.cardRadius < 0
+            ? tr('프리셋 기본')
+            : '${s.cardRadius.round()}',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.cardRadius < 0 ? presetCardRadius(s.themePreset) : s.cardRadius,
+        min: 0,
+        max: 28,
+        divisions: 28,
+        sliderLabel: tr('카드 모서리 둥글기'),
+        hint: tr('카드·대화 상자·바텀시트 모서리의 둥글기를 조절합니다.'),
+        onChanged: s.cardRadius < 0 ? null : s.setCardRadius,
       ),
     ];
   }
@@ -271,6 +300,7 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
     BuildContext context, {
     required AppThemePreset selected,
     required Color seed,
+    double? cardRadius,
   }) {
     final Brightness brightness = Theme.of(context).brightness;
     return showModalBottomSheet<AppThemePreset>(
@@ -297,6 +327,7 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
                   preset: p,
                   brightness: brightness,
                   seed: seed,
+                  customRadius: cardRadius,
                 ),
                 title: Text(themePresetLabel(p)),
                 subtitle: Text(themePresetDescription(p)),
@@ -1017,10 +1048,14 @@ class _ThemePresetPreview extends StatelessWidget {
   final Brightness brightness;
   final Color seed;
 
+  /// 직접 지정한 카드 모서리(없으면 null). 있으면 프리셋 기본 대신 이 값을 축소해 보여 준다.
+  final double? customRadius;
+
   const _ThemePresetPreview({
     required this.preset,
     required this.brightness,
     required this.seed,
+    this.customRadius,
   });
 
   @override
@@ -1030,13 +1065,18 @@ class _ThemePresetPreview extends StatelessWidget {
         : buildDarkTheme(preset, seed);
     final ColorScheme scheme = theme.colorScheme;
     // 카드 반경은 프리셋 반경을 미리보기 크기에 맞게 축소해 담는다.
-    final double cardRadius = switch (preset) {
-      AppThemePreset.soft => 11,
-      AppThemePreset.compact => 5,
-      AppThemePreset.vivid => 7,
-      AppThemePreset.highContrast => 8,
-      AppThemePreset.classic => 8,
-    };
+    // 직접 지정한 모서리가 있으면(0~28) 같은 비율로 축소한다.
+    final double? custom = customRadius;
+    final double cardRadius =
+        custom != null && custom >= 0
+            ? (custom * 11 / 28).clamp(0.0, 11.0)
+            : switch (preset) {
+                AppThemePreset.soft => 11,
+                AppThemePreset.compact => 5,
+                AppThemePreset.vivid => 7,
+                AppThemePreset.highContrast => 8,
+                AppThemePreset.classic => 8,
+              };
     return Container(
       key: Key('theme_preset_preview_${preset.name}'),
       width: 48,

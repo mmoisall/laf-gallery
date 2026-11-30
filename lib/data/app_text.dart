@@ -145,6 +145,13 @@ const Map<String, String> _en = <String, String>{
   '테마 전환 애니메이션': 'Theme transition animation',
   '밝기·스타일·강조 색을 바꿀 때 색이 부드럽게 이어집니다.':
       'Colors ease smoothly when brightness, style or accent changes.',
+  '카드 모서리 둥글기': 'Card corner radius',
+  '카드·대화 상자·바텀시트 모서리의 둥글기를 조절합니다.':
+      'Adjusts the roundness of card, dialog and bottom sheet corners.',
+  '카드 모서리 프리셋 기본값': 'Preset corner radius',
+  '켜져 있으면 선택한 테마 스타일의 기본 모서리를 따릅니다.':
+      'When on, follows the default corners of the selected theme style.',
+  '프리셋 기본': 'Preset default',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

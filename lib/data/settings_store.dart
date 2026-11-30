@@ -130,6 +130,9 @@ class SettingsStore extends ChangeNotifier {
   /// 테마 전환 애니메이션(밝기·스타일·강조 색 변경을 부드럽게 보간). 기본 꺼짐.
   bool _themeAnimation = false;
 
+  /// 카드·대화 상자·바텀시트 모서리 둥글기(0~28). -1이면 테마 프리셋 기본값을 따른다.
+  double _cardRadius = -1;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -309,6 +312,9 @@ class SettingsStore extends ChangeNotifier {
 
   /// 테마 전환 애니메이션 사용 여부.
   bool get themeAnimation => _themeAnimation;
+
+  /// 카드 모서리 둥글기([setCardRadius]로 조절). -1이면 프리셋 기본값.
+  double get cardRadius => _cardRadius;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -545,6 +551,7 @@ class SettingsStore extends ChangeNotifier {
         : 0;
     s._uiTextScale = _uiScale(p.getDouble('uiTextScale'));
     s._themeAnimation = p.getBool('themeAnimation') ?? false;
+    s._cardRadius = _cardRadiusVal(p.getDouble('cardRadius'));
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -751,6 +758,12 @@ class SettingsStore extends ChangeNotifier {
   static double _uiScale(double? v) {
     if (v == null || !v.isFinite || v <= 0) return 1;
     return v.clamp(0.8, 1.3);
+  }
+
+  /// 카드 모서리 둥글기를 0~28로 자른다(음수·비정상 값은 -1 = 프리셋 기본값).
+  static double _cardRadiusVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(0, 28);
   }
 
   /// 전체(모든 탭) 라벨 글자 배율.
@@ -1005,6 +1018,15 @@ class SettingsStore extends ChangeNotifier {
   void setThemeAnimation(bool v) {
     if (_themeAnimation == v) return;
     _themeAnimation = v;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 카드 모서리 둥글기를 정한다(-1 = 프리셋 기본값, 0~28로 제한·즉시 적용·저장).
+  void setCardRadius(double v) {
+    final double next = _cardRadiusVal(v);
+    if (_cardRadius == next) return;
+    _cardRadius = next;
     _persist();
     notifyListeners();
   }
@@ -1434,6 +1456,7 @@ class SettingsStore extends ChangeNotifier {
       p.setInt('themeSeed', _themeSeed);
       p.setDouble('uiTextScale', _uiTextScale);
       p.setBool('themeAnimation', _themeAnimation);
+      p.setDouble('cardRadius', _cardRadius);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

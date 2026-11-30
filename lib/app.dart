@@ -29,13 +29,19 @@ class LafGalleryApp extends StatelessWidget {
         // 글자를 그리는 함수가 전역 값을 읽으므로, 언어가 바뀌면 트리를 새로 만든다.
         setAppTextEnglish(english);
         final Locale locale = Locale(english ? 'en' : 'ko');
+        // 카드 모서리 -1(프리셋 기본값)은 null로 넘겨 프리셋 값을 쓰게 한다.
+        final double? cardRadius = SettingsStore.instance.cardRadius >= 0
+            ? SettingsStore.instance.cardRadius
+            : null;
         final ThemeData lightTheme = buildLightTheme(
           SettingsStore.instance.themePreset,
           seedColorAt(SettingsStore.instance.themeSeed),
+          cardRadius,
         );
         final ThemeData darkTheme = buildDarkTheme(
           SettingsStore.instance.themePreset,
           seedColorAt(SettingsStore.instance.themeSeed),
+          cardRadius,
         );
         final ThemeMode themeMode = SettingsStore.instance.themeMode;
         final bool themeAnimation = SettingsStore.instance.themeAnimation;
