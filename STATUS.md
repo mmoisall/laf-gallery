@@ -1,5 +1,13 @@
 # LAF Gallery — MuMu 실기 테스트 상태
 
+## 2026-11-30 10:52 테마 버전 작업 (1.142.0+172, 커밋 40a6873)
+
+- **스낵바 모서리 둥글기 슬라이더(0~28, 프리셋 기본값 토글)**: `snackBarRadius` 저장(-1=프리셋 기본값). `withSnackBarRadius`로 `snackBarTheme.shape`의 모서리만 변경(테두리 선·배경색 유지). 라이트/다크 모두 적용.
+- **FAB 모서리 둥글기 슬라이더(0~28, 프리셋 기본값 토글)**: `fabRadius` 저장(-1=프리셋 기본값). `withFabRadius`로 `floatingActionButtonTheme.shape`의 모서리만 변경(테두리 선 유지). M3 공통 기본 16(`defaultFabRadius`). 라이트/다크 모두 적용.
+- **앱바 스크롤 그림자 슬라이더(0~8dp, 프리셋 기본값 토글)**: `appBarScrolledElevation` 저장(-1=프리셋 기본값). `withAppBarScrolledElevation`로 `appBarTheme.scrolledUnderElevation`만 변경(평상시 elevation 유지). 공통 기본 3(`defaultAppBarScrolledElevation`). 라이트/다크 모두 적용.
+- 화면 설정 퀵 그리드에 세 프리셋 기본값 토글, 슬라이더에 세 항목 추가(ko/en 문구 포함).
+- 검증: `flutter test --concurrency=1` **706/706 통과**, `flutter analyze` 15건(기존 경고와 동일). MuMu 11 실기 미실시.
+
 ## 2026-11-30 10:40 테마 버전 작업 (1.141.0+171, 커밋 a91baa5)
 
 - **내비게이션 라벨 글자 크기 배율 슬라이더(70~130%, 기본 100%)**: `navLabelScale` 저장. `withNavLabelScale`로 내비게이션 바 `labelTextStyle`과 내비게이션 레일 선택/미선택 라벨 스타일의 `fontSize`만 배율 적용. 라이트/다크 모두 적용.
