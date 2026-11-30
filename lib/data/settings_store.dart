@@ -199,6 +199,15 @@ class SettingsStore extends ChangeNotifier {
   /// 앱바 스크롤 시 그림자(0~8dp). -1이면 프리셋 기본값(현재 모습).
   double _appBarScrolledElevation = -1;
 
+  /// 칩 모서리 둥글기(0~28). -1이면 프리셋 기본값(현재 모습).
+  double _chipRadius = -1;
+
+  /// 바텀시트 모서리 둥글기(0~32). -1이면 프리셋 기본값(현재 모습).
+  double _bottomSheetRadius = -1;
+
+  /// 내비게이션 바 그림자(0~8dp). -1이면 프리셋 기본값(현재 모습).
+  double _navBarElevation = -1;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -457,6 +466,15 @@ class SettingsStore extends ChangeNotifier {
 
   /// 앱바 스크롤 시 그림자(-1=프리셋 기본값).
   double get appBarScrolledElevation => _appBarScrolledElevation;
+
+  /// 칩 모서리 둥글기(-1=프리셋 기본값).
+  double get chipRadius => _chipRadius;
+
+  /// 바텀시트 모서리 둥글기(-1=프리셋 기본값).
+  double get bottomSheetRadius => _bottomSheetRadius;
+
+  /// 내비게이션 바 그림자(-1=프리셋 기본값).
+  double get navBarElevation => _navBarElevation;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -729,6 +747,9 @@ class SettingsStore extends ChangeNotifier {
     s._appBarScrolledElevation = _appBarScrolledElevationVal(
       p.getDouble('appBarScrolledElevation'),
     );
+    s._chipRadius = _chipRadiusVal(p.getDouble('chipRadius'));
+    s._bottomSheetRadius = _bottomSheetRadiusVal(p.getDouble('bottomSheetRadius'));
+    s._navBarElevation = _navBarElevationVal(p.getDouble('navBarElevation'));
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -1035,6 +1056,24 @@ class SettingsStore extends ChangeNotifier {
 
   /// 앱바 스크롤 그림자를 -1 또는 0~8로 자른다(비정상 값은 -1 = 프리셋 기본값).
   static double _appBarScrolledElevationVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(0, 8);
+  }
+
+  /// 칩 모서리 둥글기를 -1 또는 0~28로 자른다(비정상 값은 -1 = 프리셋 기본값).
+  static double _chipRadiusVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(0, 28);
+  }
+
+  /// 바텀시트 모서리 둥글기를 -1 또는 0~32로 자른다(비정상 값은 -1 = 프리셋 기본값).
+  static double _bottomSheetRadiusVal(double? v) {
+    if (v == null || !v.isFinite || v < 0) return -1;
+    return v.clamp(0, 32);
+  }
+
+  /// 내비게이션 바 그림자를 -1 또는 0~8로 자른다(비정상 값은 -1 = 프리셋 기본값).
+  static double _navBarElevationVal(double? v) {
     if (v == null || !v.isFinite || v < 0) return -1;
     return v.clamp(0, 8);
   }
@@ -1474,6 +1513,33 @@ class SettingsStore extends ChangeNotifier {
     final double next = _appBarScrolledElevationVal(v);
     if (_appBarScrolledElevation == next) return;
     _appBarScrolledElevation = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 칩 모서리 둥글기를 정한다(-1 = 프리셋 기본값, 0~28로 제한·즉시 적용·저장).
+  void setChipRadius(double v) {
+    final double next = _chipRadiusVal(v);
+    if (_chipRadius == next) return;
+    _chipRadius = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 바텀시트 모서리 둥글기를 정한다(-1 = 프리셋 기본값, 0~32로 제한·즉시 적용·저장).
+  void setBottomSheetRadius(double v) {
+    final double next = _bottomSheetRadiusVal(v);
+    if (_bottomSheetRadius == next) return;
+    _bottomSheetRadius = next;
+    _persist();
+    notifyListeners();
+  }
+
+  /// 내비게이션 바 그림자를 정한다(-1 = 프리셋 기본값, 0~8로 제한·즉시 적용·저장).
+  void setNavBarElevation(double v) {
+    final double next = _navBarElevationVal(v);
+    if (_navBarElevation == next) return;
+    _navBarElevation = next;
     _persist();
     notifyListeners();
   }
@@ -1944,6 +2010,9 @@ class SettingsStore extends ChangeNotifier {
       p.setDouble('snackBarRadius', _snackBarRadius);
       p.setDouble('fabRadius', _fabRadius);
       p.setDouble('appBarScrolledElevation', _appBarScrolledElevation);
+      p.setDouble('chipRadius', _chipRadius);
+      p.setDouble('bottomSheetRadius', _bottomSheetRadius);
+      p.setDouble('navBarElevation', _navBarElevation);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

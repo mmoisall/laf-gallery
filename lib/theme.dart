@@ -425,6 +425,49 @@ ThemeData withAppBarScrolledElevation(ThemeData t, double e) {
   );
 }
 
+/// Material 3 기본 바텀시트 모서리 둥글기(프리셋이 건드리지 않아 공통 기본값).
+const double defaultBottomSheetRadius = 28;
+
+/// 프리셋이 기본으로 쓰는 칩 모서리 둥글기(설정 화면 표시용). M3 기본 8.
+double presetChipRadius(AppThemePreset p) =>
+    _shapeRadius(buildLightTheme(p).chipTheme.shape, 8);
+
+/// 프리셋이 기본으로 쓰는 바텀시트 모서리 둥글기(설정 화면 표시용).
+double presetBottomSheetRadius(AppThemePreset p) => _shapeRadius(
+  buildLightTheme(p).bottomSheetTheme.shape,
+  defaultBottomSheetRadius,
+);
+
+/// 프리셋이 기본으로 쓰는 내비게이션 바 그림자(설정 화면 표시용).
+double presetNavBarElevation(AppThemePreset p) =>
+    buildLightTheme(p).navigationBarTheme.elevation ?? 3;
+
+/// 칩 모서리를 [r]로 맞춘다(테두리 선은 유지). 음수면 프리셋 기본값 유지(현재 모습).
+ThemeData withChipRadius(ThemeData t, double r) {
+  if (r < 0) return t;
+  return t.copyWith(
+    chipTheme: t.chipTheme.copyWith(shape: _roundedShape(t.chipTheme.shape, r)),
+  );
+}
+
+/// 바텀시트 모서리를 [r]로 맞춘다(테두리 선은 유지). 음수면 프리셋 기본값 유지(현재 모습).
+ThemeData withBottomSheetRadius(ThemeData t, double r) {
+  if (r < 0) return t;
+  return t.copyWith(
+    bottomSheetTheme: t.bottomSheetTheme.copyWith(
+      shape: _roundedShape(t.bottomSheetTheme.shape, r),
+    ),
+  );
+}
+
+/// 내비게이션 바 그림자를 [e]로 맞춘다. 음수면 프리셋 기본값 유지(현재 모습).
+ThemeData withNavBarElevation(ThemeData t, double e) {
+  if (e < 0) return t;
+  return t.copyWith(
+    navigationBarTheme: t.navigationBarTheme.copyWith(elevation: e),
+  );
+}
+
 /// 앱 테마 프리셋.
 ///
 /// [classic]은 지금까지의 기본 모습 그대로다(호환 보존). 변형 프리셋은

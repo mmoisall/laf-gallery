@@ -148,6 +148,19 @@ class LafGalleryApp extends StatelessWidget {
           appBarScrolledElevation,
         );
 
+        // 칩·바텀시트 모서리 둥글기와 내비게이션 바 그림자를 맞춘다(-1이면 프리셋 기본값 = 현재 모습).
+        final double chipRadius = SettingsStore.instance.chipRadius;
+        lightTheme = withChipRadius(lightTheme, chipRadius);
+        darkTheme = withChipRadius(darkTheme, chipRadius);
+
+        final double bottomSheetRadius = SettingsStore.instance.bottomSheetRadius;
+        lightTheme = withBottomSheetRadius(lightTheme, bottomSheetRadius);
+        darkTheme = withBottomSheetRadius(darkTheme, bottomSheetRadius);
+
+        final double navBarElevation = SettingsStore.instance.navBarElevation;
+        lightTheme = withNavBarElevation(lightTheme, navBarElevation);
+        darkTheme = withNavBarElevation(darkTheme, navBarElevation);
+
         final ThemeMode themeMode = SettingsStore.instance.themeMode;
         final bool themeAnimation = SettingsStore.instance.themeAnimation;
         return MaterialApp(

@@ -1968,4 +1968,140 @@ void main() {
       findsOneWidget,
     );
   });
+
+  test('칩·바텀시트 모서리와 내비바 그림자 설정을 저장·복원하고 범위를 자른다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.chipRadius, -1);
+    expect(SettingsStore.instance.bottomSheetRadius, -1);
+    expect(SettingsStore.instance.navBarElevation, -1);
+
+    // 같은 값이면 알림이 없다.
+    int notified = 0;
+    void listener() => notified++;
+    SettingsStore.instance.addListener(listener);
+    SettingsStore.instance.setChipRadius(-1);
+    expect(notified, 0, reason: '같은 값은 알림 없음');
+
+    SettingsStore.instance.setChipRadius(20);
+    SettingsStore.instance.setBottomSheetRadius(28);
+    SettingsStore.instance.setNavBarElevation(5);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getDouble('chipRadius'), 20);
+    expect(prefs.getDouble('bottomSheetRadius'), 28);
+    expect(prefs.getDouble('navBarElevation'), 5);
+
+    await _initStores(<String, Object>{'chipRadius': 99.0});
+    expect(SettingsStore.instance.chipRadius, 28);
+    await _initStores(<String, Object>{'chipRadius': -5.0});
+    expect(SettingsStore.instance.chipRadius, -1);
+    await _initStores(<String, Object>{'bottomSheetRadius': 100.0});
+    expect(SettingsStore.instance.bottomSheetRadius, 32);
+    await _initStores(<String, Object>{'bottomSheetRadius': -3.0});
+    expect(SettingsStore.instance.bottomSheetRadius, -1);
+    await _initStores(<String, Object>{'navBarElevation': 42.0});
+    expect(SettingsStore.instance.navBarElevation, 8);
+    await _initStores(<String, Object>{'navBarElevation': -2.0});
+    expect(SettingsStore.instance.navBarElevation, -1);
+  });
+
+  test('withChipRadius·withBottomSheetRadius·withNavBarElevation은 음수면 테마 그대로다', () {
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData base = buildLightTheme(p);
+      expect(withChipRadius(base, -1), base);
+      expect(withBottomSheetRadius(base, -1), base);
+      expect(withNavBarElevation(base, -1), base);
+
+      final ShapeBorder cs = withChipRadius(base, 20).chipTheme.shape!;
+      expect(cs, isA<RoundedRectangleBorder>());
+      expect(
+        (cs as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(20),
+      );
+
+      final ShapeBorder bs =
+          withBottomSheetRadius(base, 28).bottomSheetTheme.shape!;
+      expect(
+        (bs as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(28),
+      );
+
+      final ThemeData nav = withNavBarElevation(base, 5);
+      expect(nav.navigationBarTheme.elevation, 5);
+      // 내비바 높이 등 나머지 설정은 그대로다.
+      expect(nav.navigationBarTheme.height, base.navigationBarTheme.height);
+
+      // 프리셋 기본값 읽기가 sane하다.
+      expect(presetChipRadius(p), greaterThanOrEqualTo(0));
+      expect(presetBottomSheetRadius(p), greaterThanOrEqualTo(0));
+      expect(presetNavBarElevation(p), greaterThanOrEqualTo(0));
+    }
+  });
+
+  testWidgets('앱은 칩·바텀시트 모서리와 내비바 그림자를 라이트/다크 테마에 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'chipRadius': 20.0,
+      'bottomSheetRadius': 28.0,
+      'navBarElevation': 5.0,
+    });
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    for (final ThemeData t in <ThemeData>[app().theme!, app().darkTheme!]) {
+      expect(
+        (t.chipTheme.shape! as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(20),
+      );
+      expect(
+        (t.bottomSheetTheme.shape! as RoundedRectangleBorder).borderRadius,
+        BorderRadius.circular(28),
+      );
+      expect(t.navigationBarTheme.elevation, 5);
+    }
+  });
+
+  testWidgets('설정 화면에서 칩·바텀시트 모서리와 내비바 그림자를 바꾼다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    // 프리셋 기본 토글을 끄면 슬라이더가 활성화된다.
+    await tester.tap(find.byKey(const Key('chip_radius_preset_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.chipRadius, isNot(-1));
+
+    SettingsSliderRow chip() =>
+        tester.widget(find.byKey(const Key('chip_radius_slider')));
+    chip().onChanged!(20);
+    await tester.pump();
+    expect(SettingsStore.instance.chipRadius, 20);
+
+    await tester.tap(find.byKey(const Key('bottomsheet_radius_preset_toggle')));
+    await tester.pump();
+    SettingsSliderRow sheet() =>
+        tester.widget(find.byKey(const Key('bottomsheet_radius_slider')));
+    sheet().onChanged!(28);
+    await tester.pump();
+    expect(SettingsStore.instance.bottomSheetRadius, 28);
+
+    await tester.tap(find.byKey(const Key('navbar_elevation_preset_toggle')));
+    await tester.pump();
+    SettingsSliderRow nav() =>
+        tester.widget(find.byKey(const Key('navbar_elevation_slider')));
+    nav().onChanged!(5);
+    await tester.pump();
+    expect(SettingsStore.instance.navBarElevation, 5);
+    expect(
+      find.descendant(
+        of: find.byKey(const Key('navbar_elevation_slider')),
+        matching: find.text('5dp'),
+      ),
+      findsOneWidget,
+    );
+  });
 }

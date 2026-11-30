@@ -298,6 +298,44 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
             ),
           ),
           SettingsQuickToggle(
+            key: const Key('chip_radius_preset_toggle'),
+            icon: Icons.label_outline,
+            title: tr('칩 모서리 프리셋 기본값'),
+            value: s.chipRadius < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.chipRadius < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 칩 기본 모서리를 따릅니다.'),
+            onTap: () => s.setChipRadius(
+              // 꺼질 때는 현재 프리셋의 기본 모서리로 시작해 모습이 뛰지 않게 한다.
+              s.chipRadius < 0 ? presetChipRadius(s.themePreset) : -1,
+            ),
+          ),
+          SettingsQuickToggle(
+            key: const Key('bottomsheet_radius_preset_toggle'),
+            icon: Icons.vertical_align_bottom,
+            title: tr('바텀시트 모서리 프리셋 기본값'),
+            value: s.bottomSheetRadius < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.bottomSheetRadius < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 바텀시트 기본 모서리를 따릅니다.'),
+            onTap: () => s.setBottomSheetRadius(
+              // 꺼질 때는 현재 프리셋의 기본 모서리로 시작해 모습이 뛰지 않게 한다.
+              s.bottomSheetRadius < 0
+                  ? presetBottomSheetRadius(s.themePreset)
+                  : -1,
+            ),
+          ),
+          SettingsQuickToggle(
+            key: const Key('navbar_elevation_preset_toggle'),
+            icon: Icons.border_bottom,
+            title: tr('내비게이션 바 그림자 프리셋 기본값'),
+            value: s.navBarElevation < 0 ? tr('켜짐') : tr('꺼짐'),
+            on: s.navBarElevation < 0,
+            info: tr('켜져 있으면 선택한 테마 스타일의 기본 내비게이션 바 그림자를 따릅니다.'),
+            onTap: () => s.setNavBarElevation(
+              // 꺼질 때는 현재 프리셋의 기본 그림자로 시작해 모습이 뛰지 않게 한다.
+              s.navBarElevation < 0 ? presetNavBarElevation(s.themePreset) : -1,
+            ),
+          ),
+          SettingsQuickToggle(
             key: const Key('card_border_toggle'),
             icon: Icons.check_box_outline_blank,
             title: tr('카드 테두리 표시'),
@@ -642,6 +680,56 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
         onChanged: s.appBarScrolledElevation < 0
             ? null
             : s.setAppBarScrolledElevation,
+      ),
+      SettingsSliderRow(
+        key: const Key('chip_radius_slider'),
+        icon: Icons.label_outline,
+        title: tr('칩 모서리 둥글기'),
+        valueText: s.chipRadius < 0 ? tr('프리셋 기본') : '${s.chipRadius.round()}',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.chipRadius < 0 ? presetChipRadius(s.themePreset) : s.chipRadius,
+        min: 0,
+        max: 28,
+        divisions: 28,
+        sliderLabel: tr('칩 모서리 둥글기'),
+        hint: tr('칩(필터·태그)의 모서리 둥글기를 조절합니다.'),
+        onChanged: s.chipRadius < 0 ? null : s.setChipRadius,
+      ),
+      SettingsSliderRow(
+        key: const Key('bottomsheet_radius_slider'),
+        icon: Icons.vertical_align_bottom,
+        title: tr('바텀시트 모서리 둥글기'),
+        valueText: s.bottomSheetRadius < 0
+            ? tr('프리셋 기본')
+            : '${s.bottomSheetRadius.round()}',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.bottomSheetRadius < 0
+            ? presetBottomSheetRadius(s.themePreset)
+            : s.bottomSheetRadius,
+        min: 0,
+        max: 32,
+        divisions: 32,
+        sliderLabel: tr('바텀시트 모서리 둥글기'),
+        hint: tr('하단에서 올라오는 시트(바텀시트)의 모서리 둥글기를 조절합니다.'),
+        onChanged: s.bottomSheetRadius < 0 ? null : s.setBottomSheetRadius,
+      ),
+      SettingsSliderRow(
+        key: const Key('navbar_elevation_slider'),
+        icon: Icons.border_bottom,
+        title: tr('내비게이션 바 그림자'),
+        valueText: s.navBarElevation < 0
+            ? tr('프리셋 기본')
+            : '${s.navBarElevation.round()}dp',
+        // 프리셋 기본 모드에서는 현재 프리셋 값을 보여 주고 슬라이더는 비활성화한다.
+        value: s.navBarElevation < 0
+            ? presetNavBarElevation(s.themePreset)
+            : s.navBarElevation,
+        min: 0,
+        max: 8,
+        divisions: 8,
+        sliderLabel: tr('내비게이션 바 그림자'),
+        hint: tr('하단 내비게이션 바의 그림자(입체감) 크기입니다.'),
+        onChanged: s.navBarElevation < 0 ? null : s.setNavBarElevation,
       ),
     ];
   }

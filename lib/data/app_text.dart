@@ -241,6 +241,24 @@ const Map<String, String> _en = <String, String>{
   '앱바 스크롤 그림자': 'App bar scrolled shadow',
   '스크롤 시 앱바 아래로 내용이 비칠 때의 그림자 크기입니다.':
       'Shadow size on the app bar when content scrolls beneath it.',
+  '칩 모서리 프리셋 기본값': 'Chip preset corners',
+  '켜져 있으면 선택한 테마 스타일의 칩 기본 모서리를 따릅니다.':
+      'When on, follows the chip default corners of the selected theme style.',
+  '칩 모서리 둥글기': 'Chip corner radius',
+  '칩(필터·태그)의 모서리 둥글기를 조절합니다.':
+      'Adjusts the corner roundness of chips (filters/tags).',
+  '바텀시트 모서리 프리셋 기본값': 'Bottom sheet preset corners',
+  '켜져 있으면 선택한 테마 스타일의 바텀시트 기본 모서리를 따릅니다.':
+      'When on, follows the bottom sheet default corners of the selected theme style.',
+  '바텀시트 모서리 둥글기': 'Bottom sheet corner radius',
+  '하단에서 올라오는 시트(바텀시트)의 모서리 둥글기를 조절합니다.':
+      'Adjusts the corner roundness of sheets rising from the bottom.',
+  '내비게이션 바 그림자 프리셋 기본값': 'Nav bar shadow preset',
+  '켜져 있으면 선택한 테마 스타일의 기본 내비게이션 바 그림자를 따릅니다.':
+      'When on, follows the default navigation bar shadow of the selected theme style.',
+  '내비게이션 바 그림자': 'Nav bar shadow',
+  '하단 내비게이션 바의 그림자(입체감) 크기입니다.':
+      'Shadow (elevation) size of the bottom navigation bar.',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',
