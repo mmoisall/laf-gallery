@@ -152,6 +152,9 @@ const Map<String, String> _en = <String, String>{
   '켜져 있으면 선택한 테마 스타일의 기본 모서리를 따릅니다.':
       'When on, follows the default corners of the selected theme style.',
   '프리셋 기본': 'Preset default',
+  '다크 모드 완전한 검정': 'Pure black in dark mode',
+  '다크 모드에서 배경을 완전한 검정으로 바꿔 OLED 화면의 배터리를 아낍니다.':
+      'Uses a pure black background in dark mode to save battery on OLED screens.',
   '테마 스타일': 'Theme style',
   '색·글자·카드 모양 묶음입니다. 밝기(시스템/라이트/다크)와 함께 적용됩니다.':
       'A bundle of colors, type and card shapes. Applies with the system/light/dark brightness setting.',

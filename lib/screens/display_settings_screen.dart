@@ -182,6 +182,15 @@ class _DisplaySettingsScreenState extends State<DisplaySettingsScreen> {
               s.cardRadius < 0 ? presetCardRadius(s.themePreset) : -1,
             ),
           ),
+          SettingsQuickToggle(
+            key: const Key('dark_amoled_toggle'),
+            icon: Icons.contrast_outlined,
+            title: tr('다크 모드 완전한 검정'),
+            value: s.darkAmoled ? tr('켜짐') : tr('꺼짐'),
+            on: s.darkAmoled,
+            info: tr('다크 모드에서 배경을 완전한 검정으로 바꿔 OLED 화면의 배터리를 아낍니다.'),
+            onTap: () => s.setDarkAmoled(!s.darkAmoled),
+          ),
         ],
       ),
       SettingsSliderRow(

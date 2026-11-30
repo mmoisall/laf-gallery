@@ -640,4 +640,72 @@ void main() {
     expect(sliderText('프리셋 기본'), findsOneWidget);
     expect(slider().onChanged, isNull);
   });
+
+  test('다크 모드 완전한 검정 설정을 저장·복원한다', () async {
+    await _initStores();
+    expect(SettingsStore.instance.darkAmoled, isFalse);
+
+    SettingsStore.instance.setDarkAmoled(true);
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('darkAmoled'), isTrue);
+
+    await _initStores(<String, Object>{'darkAmoled': true});
+    expect(SettingsStore.instance.darkAmoled, isTrue);
+    await _initStores(<String, Object>{'darkAmoled': false});
+    expect(SettingsStore.instance.darkAmoled, isFalse);
+  });
+
+  test('amoledDarkTheme는 다크 테마의 배경 계열만 검정으로 바꾼다', () {
+    for (final AppThemePreset p in AppThemePreset.values) {
+      final ThemeData base = buildDarkTheme(p);
+      final ThemeData d = amoledDarkTheme(base);
+      expect(d.scaffoldBackgroundColor, Colors.black, reason: '$p 스캐폴드');
+      expect(d.appBarTheme.backgroundColor, Colors.black, reason: '$p 앱바');
+      expect(d.navigationBarTheme.backgroundColor, Colors.black, reason: '$p 내비바');
+      expect(
+        d.navigationRailTheme.backgroundColor,
+        Colors.black,
+        reason: '$p 레일',
+      );
+      // 카드 색은 원래 표면 기반 색을 유지한다.
+      expect(d.cardTheme.color, base.cardTheme.color, reason: '$p 카드 색 유지');
+      // 라이트 테마는 검정이 아니다.
+      expect(buildLightTheme(p).scaffoldBackgroundColor, isNot(Colors.black));
+    }
+  });
+
+  testWidgets('앱은 다크 모드 완전한 검정을 다크 테마에만 적용한다', (WidgetTester tester) async {
+    await _initStores(<String, Object>{
+      'darkAmoled': true,
+      'themeMode': ThemeMode.dark.index,
+    });
+    await tester.pumpWidget(const LafGalleryApp());
+    await tester.pump();
+
+    MaterialApp app() => tester.widget(find.byType(MaterialApp));
+    expect(app().darkTheme!.scaffoldBackgroundColor, Colors.black);
+    expect(app().theme!.scaffoldBackgroundColor, isNot(Colors.black));
+    // 실제 적용된 테마(다크 모드)도 검정이다.
+    expect(
+      Theme.of(tester.element(find.byType(HomeShell))).scaffoldBackgroundColor,
+      Colors.black,
+    );
+  });
+
+  testWidgets('설정 화면에서 다크 모드 완전한 검정을 켠다', (WidgetTester tester) async {
+    await _initStores();
+    tester.view.physicalSize = const Size(700, 9000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      const MaterialApp(home: DisplaySettingsScreen(initialSection: 0)),
+    );
+    await tester.pump();
+
+    expect(find.byKey(const Key('dark_amoled_toggle')), findsOneWidget);
+    expect(find.text('다크 모드 완전한 검정'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('dark_amoled_toggle')));
+    await tester.pump();
+    expect(SettingsStore.instance.darkAmoled, isTrue);
+  });
 }

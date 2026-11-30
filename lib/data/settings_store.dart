@@ -133,6 +133,9 @@ class SettingsStore extends ChangeNotifier {
   /// 카드·대화 상자·바텀시트 모서리 둥글기(0~28). -1이면 테마 프리셋 기본값을 따른다.
   double _cardRadius = -1;
 
+  /// 다크 모드에서 배경을 완전한 검정(AMOLED)으로 쓸지 여부. 기본 꺼짐.
+  bool _darkAmoled = false;
+
   /// 앱 표시 언어(시스템 따름 / 한국어 / English).
   AppLanguage _appLanguage = AppLanguage.system;
   int _galleryColumns = 4;
@@ -315,6 +318,9 @@ class SettingsStore extends ChangeNotifier {
 
   /// 카드 모서리 둥글기([setCardRadius]로 조절). -1이면 프리셋 기본값.
   double get cardRadius => _cardRadius;
+
+  /// 다크 모드 완전한 검정(AMOLED) 배경 사용 여부.
+  bool get darkAmoled => _darkAmoled;
 
   AppLanguage get appLanguage => _appLanguage;
 
@@ -552,6 +558,7 @@ class SettingsStore extends ChangeNotifier {
     s._uiTextScale = _uiScale(p.getDouble('uiTextScale'));
     s._themeAnimation = p.getBool('themeAnimation') ?? false;
     s._cardRadius = _cardRadiusVal(p.getDouble('cardRadius'));
+    s._darkAmoled = p.getBool('darkAmoled') ?? false;
     s._appLanguage =
         AppLanguage.values[(p.getInt('appLanguage') ?? 0).clamp(
           0,
@@ -1022,6 +1029,14 @@ class SettingsStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 다크 모드 완전한 검정(AMOLED) 배경을 켜고 끈다(즉시 적용·저장).
+  void setDarkAmoled(bool v) {
+    if (_darkAmoled == v) return;
+    _darkAmoled = v;
+    _persist();
+    notifyListeners();
+  }
+
   /// 카드 모서리 둥글기를 정한다(-1 = 프리셋 기본값, 0~28로 제한·즉시 적용·저장).
   void setCardRadius(double v) {
     final double next = _cardRadiusVal(v);
@@ -1457,6 +1472,7 @@ class SettingsStore extends ChangeNotifier {
       p.setDouble('uiTextScale', _uiTextScale);
       p.setBool('themeAnimation', _themeAnimation);
       p.setDouble('cardRadius', _cardRadius);
+      p.setBool('darkAmoled', _darkAmoled);
       p.setInt('appLanguage', _appLanguage.index);
       p.setInt('galleryColumns', _galleryColumns);
       p.setInt('galleryAxis', _galleryAxis.index);

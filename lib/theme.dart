@@ -132,6 +132,19 @@ ThemeData _presetTheme(
   return _withCornerRadius(t, cardRadius);
 }
 
+/// 다크 테마의 배경 계열을 완전한 검정(AMOLED)으로 바꾼다.
+/// 카드·대화 상자 등 표면 컴포넌트 색은 그대로 둬 검정 배경 위에서도 구분되게 한다.
+ThemeData amoledDarkTheme(ThemeData t) => t.copyWith(
+  scaffoldBackgroundColor: Colors.black,
+  appBarTheme: t.appBarTheme.copyWith(backgroundColor: Colors.black),
+  navigationBarTheme: t.navigationBarTheme.copyWith(
+    backgroundColor: Colors.black,
+  ),
+  navigationRailTheme: t.navigationRailTheme.copyWith(
+    backgroundColor: Colors.black,
+  ),
+);
+
 /// 카드·대화 상자·바텀시트 모서리를 [r]로 통일한다(테두리 선은 유지).
 ThemeData _withCornerRadius(ThemeData t, double r) {
   RoundedRectangleBorder rounded(ShapeBorder? s) => s is RoundedRectangleBorder

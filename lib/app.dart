@@ -38,11 +38,15 @@ class LafGalleryApp extends StatelessWidget {
           seedColorAt(SettingsStore.instance.themeSeed),
           cardRadius,
         );
-        final ThemeData darkTheme = buildDarkTheme(
+        ThemeData darkTheme = buildDarkTheme(
           SettingsStore.instance.themePreset,
           seedColorAt(SettingsStore.instance.themeSeed),
           cardRadius,
         );
+        // 완전한 검정(AMOLED) 설정이 켜져 있으면 다크 테마 배경만 검정으로 바꾼다.
+        if (SettingsStore.instance.darkAmoled) {
+          darkTheme = amoledDarkTheme(darkTheme);
+        }
         final ThemeMode themeMode = SettingsStore.instance.themeMode;
         final bool themeAnimation = SettingsStore.instance.themeAnimation;
         return MaterialApp(
