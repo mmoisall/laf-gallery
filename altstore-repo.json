@@ -17,12 +17,21 @@
                      "iconURL":  "https://raw.githubusercontent.com/mmoisall/laf-gallery/main/icon.png",
                      "tintColor":  "#5B8DEF",
                      "category":  "photo-video",
-                     "version":  "1.129.149",
-                     "versionDate":  "2026-12-31T00:10:00Z",
-                     "versionDescription":  "설정 탭 전면 재구성, 플로팅 바 터치 관통, 리퀴드 글래스 좌표 추적·애니메이션 정리, 전 화면 규격 통일, GPU 디코드 최적화",
-                     "downloadURL":  "https://github.com/mmoisall/laf-gallery/releases/download/v1.129.149/LAF-Gallery-ios-1.129.149-unsigned.ipa",
-                     "size":  15929982,
+                     "version":  "1.129.150",
+                     "versionDate":  "2026-12-31T07:55:00Z",
+                     "versionDescription":  "iOS/iPadOS 26 네이티브 UIGlassEffect를 상단 분할 캡슐·탭바·하단바·모달 시트까지 전면 확장 (cornerRadius·isInteractive·tintColor 연동)",
+                     "downloadURL":  "https://github.com/mmoisall/laf-gallery/releases/download/v1.129.150/LAF-Gallery-ios-1.129.150-unsigned.ipa",
+                     "size":  15932604,
                      "versions":  [
+                                      {
+                                          "version":  "1.129.150",
+                                          "buildVersion":  "314",
+                                          "date":  "2026-12-31T07:55:00Z",
+                                          "localizedDescription":  "iOS/iPadOS 26 네이티브 UIGlassEffect를 상단 분할 캡슐·탭바·하단바·모달 시트까지 전면 확장 (cornerRadius·isInteractive·tintColor 연동)",
+                                          "downloadURL":  "https://github.com/mmoisall/laf-gallery/releases/download/v1.129.150/LAF-Gallery-ios-1.129.150-unsigned.ipa",
+                                          "size":  15932604,
+                                          "minOSVersion":  "15.0"
+                                      },
                                       {
                                           "version":  "1.129.149",
                                           "buildVersion":  "313",
