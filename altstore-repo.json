@@ -17,12 +17,21 @@
                      "iconURL":  "https://raw.githubusercontent.com/mmoisall/laf-gallery/main/icon.png",
                      "tintColor":  "#5B8DEF",
                      "category":  "photo-video",
-                     "version":  "1.129.150",
-                     "versionDate":  "2026-12-31T07:55:00Z",
-                     "versionDescription":  "iOS/iPadOS 26 네이티브 UIGlassEffect를 상단 분할 캡슐·탭바·하단바·모달 시트까지 전면 확장 (cornerRadius·isInteractive·tintColor 연동)",
-                     "downloadURL":  "https://github.com/mmoisall/laf-gallery/releases/download/v1.129.150/LAF-Gallery-ios-1.129.150-unsigned.ipa",
-                     "size":  15932604,
+                     "version":  "1.129.151",
+                     "versionDate":  "2026-12-31",
+                     "versionDescription":  "iPadOS 26 좌상단 윈도우 버튼(신호등) 겹침 해소, iOS 메인갤러리 ph:// 고속 조회 전환(0건 표시 수정), iOS 즐겨찾기 수정.",
+                     "downloadURL":  "https://github.com/mmoisall/laf-gallery/releases/download/v1.129.151/LAF-Gallery-ios-1.129.151-unsigned.ipa",
+                     "size":  15933695,
                      "versions":  [
+                                      {
+                                          "version":  "1.129.151",
+                                          "buildVersion":  "315",
+                                          "date":  "2026-12-31",
+                                          "localizedDescription":  "iPadOS 26 좌상단 윈도우 버튼(신호등) 겹침 해소, iOS 메인갤러리 ph:// 고속 조회 전환(0건 표시 수정), iOS 즐겨찾기 수정.",
+                                          "downloadURL":  "https://github.com/mmoisall/laf-gallery/releases/download/v1.129.151/LAF-Gallery-ios-1.129.151-unsigned.ipa",
+                                          "size":  15933695,
+                                          "minOSVersion":  "15.0"
+                                      },
                                       {
                                           "version":  "1.129.150",
                                           "buildVersion":  "314",
