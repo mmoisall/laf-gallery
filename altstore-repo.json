@@ -1,0 +1,49 @@
+{
+    "name":  "LAF Gallery",
+    "subtitle":  "사진 · 만화 · 책 갤러리 (iOS)",
+    "description":  "LAF Gallery 공식 iOS IPA 저장소 (AltStore / SideStore / KravaSigner 호환)",
+    "identifier":  "com.laf.lafGallery.repo",
+    "sourceURL":  "https://raw.githubusercontent.com/mmoisall/laf-gallery/main/altstore-repo.json",
+    "iconURL":  "https://raw.githubusercontent.com/mmoisall/laf-gallery/main/icon.png",
+    "website":  "https://github.com/mmoisall/laf-gallery",
+    "tintColor":  "#5B8DEF",
+    "apps":  [
+                 {
+                     "name":  "LAF Gallery",
+                     "bundleIdentifier":  "com.laf.lafGallery",
+                     "developerName":  "LAF",
+                     "subtitle":  "사진 · 만화 · 책 · 네트워크 갤러리",
+                     "localizedDescription":  "로컬·네트워크(SMB/FTP/WebDAV)·압축 만화·PDF·동영상을 지원하는 리퀴드 글래스 갤러리 앱입니다.",
+                     "iconURL":  "https://raw.githubusercontent.com/mmoisall/laf-gallery/main/icon.png",
+                     "tintColor":  "#5B8DEF",
+                     "category":  "photo-video",
+                     "version":  "1.129.149",
+                     "versionDate":  "2026-12-31T00:10:00Z",
+                     "versionDescription":  "설정 탭 전면 재구성, 플로팅 바 터치 관통, 리퀴드 글래스 좌표 추적·애니메이션 정리, 전 화면 규격 통일, GPU 디코드 최적화",
+                     "downloadURL":  "https://github.com/mmoisall/laf-gallery/releases/download/v1.129.149/LAF-Gallery-ios-1.129.149-unsigned.ipa",
+                     "size":  15929982,
+                     "versions":  [
+                                      {
+                                          "version":  "1.129.149",
+                                          "buildVersion":  "313",
+                                          "date":  "2026-12-31T00:10:00Z",
+                                          "localizedDescription":  "설정 탭 전면 재구성, 플로팅 바 터치 관통, 리퀴드 글래스 좌표 추적·애니메이션 정리, 전 화면 규격 통일, GPU 디코드 최적화",
+                                          "downloadURL":  "https://github.com/mmoisall/laf-gallery/releases/download/v1.129.149/LAF-Gallery-ios-1.129.149-unsigned.ipa",
+                                          "size":  15929982,
+                                          "minOSVersion":  "15.0"
+                                      }
+                                  ],
+                     "appPermissions":  {
+                                            "entitlements":  [
+
+                                                             ],
+                                            "privacy":  {
+                                                            "NSPhotoLibraryUsageDescription":  "사진 및 동영상 갤러리를 표시하기 위해 사진 보관함 접근 권한이 필요합니다."
+                                                        }
+                                        }
+                 }
+             ],
+    "news":  [
+
+             ]
+}
