@@ -17,12 +17,21 @@
                      "iconURL":  "https://raw.githubusercontent.com/mmoisall/laf-gallery/main/icon.png",
                      "tintColor":  "#5B8DEF",
                      "category":  "photo-video",
-                     "version":  "1.129.151",
-                     "versionDate":  "2026-12-31",
-                     "versionDescription":  "iPadOS 26 좌상단 윈도우 버튼(신호등) 겹침 해소, iOS 메인갤러리 ph:// 고속 조회 전환(0건 표시 수정), iOS 즐겨찾기 수정.",
-                     "downloadURL":  "https://github.com/mmoisall/laf-gallery/releases/download/v1.129.151/LAF-Gallery-ios-1.129.151-unsigned.ipa",
-                     "size":  15933695,
+                     "version":  "1.129.152",
+                     "versionDate":  "2027-01-02",
+                     "versionDescription":  "탐색기 분할 헤더 투과, 넓은 화면 상단 탭바 고정, 리딩모드 더블탭 줌/동영상 리플·상하 관성·하단바 끝단 접기/투척 관성·바로가기 이동, 최근 항목 네트워크/기기사진 영구 썸네일·배지 정리, PDF·ZIP 개별 페이지 복사(iOS 이미지 클립보드)·공유, 삭제 후 스크롤 튐 방지.",
+                     "downloadURL":  "https://github.com/mmoisall/laf-gallery/releases/download/v1.129.152/LAF-Gallery-ios-1.129.152-unsigned.ipa",
+                     "size":  16298350,
                      "versions":  [
+                                      {
+                                          "version":  "1.129.152",
+                                          "buildVersion":  "316",
+                                          "date":  "2027-01-02",
+                                          "localizedDescription":  "탐색기 분할 헤더 투과, 넓은 화면 상단 탭바 고정, 리딩모드 더블탭 줌/동영상 리플·상하 관성·하단바 끝단 접기/투척 관성·바로가기 이동, 최근 항목 네트워크/기기사진 영구 썸네일·배지 정리, PDF·ZIP 개별 페이지 복사(iOS 이미지 클립보드)·공유, 삭제 후 스크롤 튐 방지.",
+                                          "downloadURL":  "https://github.com/mmoisall/laf-gallery/releases/download/v1.129.152/LAF-Gallery-ios-1.129.152-unsigned.ipa",
+                                          "size":  16298350,
+                                          "minOSVersion":  "15.0"
+                                      },
                                       {
                                           "version":  "1.129.151",
                                           "buildVersion":  "315",
